@@ -1,0 +1,479 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../core/fractional_index.dart';
+import '../../core/hlc.dart';
+import '../../core/ids.dart';
+import '../db/database.dart';
+
+/// Values for a newly imported track (id/hlc/deleted/addedAt are assigned here).
+class NewTrack {
+  const NewTrack({
+    required this.contentHash,
+    required this.title,
+    required this.fileExt,
+    required this.fileSize,
+    this.artist = '',
+    this.album = '',
+    this.albumArtist = '',
+    this.trackNo,
+    this.discNo,
+    this.year,
+    this.genre = '',
+    this.durationMs = 0,
+  });
+
+  final String contentHash;
+  final String title;
+  final String artist;
+  final String album;
+  final String albumArtist;
+  final int? trackNo;
+  final int? discNo;
+  final int? year;
+  final String genre;
+  final String fileExt;
+  final int fileSize;
+  final int durationMs;
+}
+
+class AlbumSummary {
+  const AlbumSummary(this.album, this.albumArtist, this.trackCount);
+  final String album;
+  final String albumArtist;
+  final int trackCount;
+}
+
+class ArtistSummary {
+  const ArtistSummary(this.artist, this.trackCount);
+  final String artist;
+  final int trackCount;
+}
+
+class PlaylistEntry {
+  const PlaylistEntry(this.item, this.track);
+  final PlaylistItem item;
+  final Track track;
+}
+
+/// All synced writes go through here: in ONE transaction the entity row is
+/// written and its (compacted) `changes` row is replaced. Each mutation calls
+/// `clock.send()` exactly once and stamps only the field groups it changes.
+class LibraryRepository {
+  LibraryRepository(this.db, this.clock,
+      {required this.deviceId, int Function()? nowMillis})
+      : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final AppDatabase db;
+  final HlcClock clock;
+  final String deviceId;
+  final int Function() _now;
+
+  /// Test hook: makes the next `_recordChange` throw after the entity write.
+  @visibleForTesting
+  bool debugFailNextChangeInsert = false;
+
+  static Future<void> seedClock(AppDatabase db, HlcClock clock) async {
+    final row = await db
+        .customSelect('SELECT MAX(hlc) AS h FROM changes')
+        .getSingle();
+    final h = row.readNullable<String>('h');
+    if (h != null) clock.seed(Hlc.parse(h));
+  }
+
+  // ---------------------------------------------------------------- changes
+
+  static String _max(Iterable<String?> hlcs) => hlcs
+      .whereType<String>()
+      .reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
+
+  Future<void> _recordChange(
+      String entity, String id, String hlc, Map<String, dynamic> json) async {
+    if (debugFailNextChangeInsert) {
+      debugFailNextChangeInsert = false;
+      throw StateError('injected change-log failure');
+    }
+    await (db.delete(db.changes)
+          ..where((c) => c.entity.equals(entity) & c.entityId.equals(id)))
+        .go();
+    await db.into(db.changes).insert(ChangesCompanion.insert(
+          entity: entity,
+          entityId: id,
+          hlc: hlc,
+          payload: jsonEncode(json),
+          originDevice: deviceId,
+        ));
+  }
+
+  Future<void> _recordTrack(Track t) => _recordChange(
+      'tracks', t.id, _max([t.hlc, t.tagsHlc, t.mbHlc]), t.toJson());
+
+  Future<void> _recordStats(TrackStat s) => _recordChange('track_stats', s.id,
+      _max([s.hlc, s.favoriteHlc, s.playbackHlc]), s.toJson());
+
+  // ----------------------------------------------------------------- tracks
+
+  Future<Track?> trackById(String id) =>
+      (db.select(db.tracks)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  Future<Track?> findLiveTrackByHash(String hash) => (db.select(db.tracks)
+        ..where((t) => t.contentHash.equals(hash) & t.deleted.equals(false)))
+      .getSingleOrNull();
+
+  /// Creates the track for [t]'s content. Returns the existing live track
+  /// unchanged if there is one; revives a tombstoned one with fresh stamps.
+  Future<Track> createTrack(NewTrack t) => db.transaction(() async {
+        final id = trackIdForHash(t.contentHash);
+        final existing = await trackById(id);
+        if (existing != null && !existing.deleted) return existing;
+        final h = clock.send().toString();
+        await db.into(db.tracks).insertOnConflictUpdate(TracksCompanion(
+              id: Value(id),
+              hlc: Value(h),
+              deleted: const Value(false),
+              contentHash: Value(t.contentHash),
+              fileExt: Value(t.fileExt),
+              fileSize: Value(t.fileSize),
+              addedAt: Value(_now()),
+              durationMs: Value(t.durationMs),
+              tagsHlc: Value(h),
+              title: Value(t.title),
+              artist: Value(t.artist),
+              album: Value(t.album),
+              albumArtist: Value(t.albumArtist),
+              trackNo: Value(t.trackNo),
+              discNo: Value(t.discNo),
+              year: Value(t.year),
+              genre: Value(t.genre),
+            ));
+        final row = (await trackById(id))!;
+        await _recordTrack(row);
+        return row;
+      });
+
+  Future<Track> updateTrackTags(
+    String id, {
+    String? title,
+    String? artist,
+    String? album,
+    String? albumArtist,
+    int? trackNo,
+    int? discNo,
+    int? year,
+    String? genre,
+  }) =>
+      db.transaction(() async {
+        final existing = await trackById(id);
+        if (existing == null) throw StateError('no track $id');
+        final h = clock.send().toString();
+        Value<T> v<T>(T? x) => x == null ? const Value.absent() : Value(x);
+        await (db.update(db.tracks)..where((t) => t.id.equals(id)))
+            .write(TracksCompanion(
+          tagsHlc: Value(h),
+          title: v(title),
+          artist: v(artist),
+          album: v(album),
+          albumArtist: v(albumArtist),
+          trackNo: v(trackNo),
+          discNo: v(discNo),
+          year: v(year),
+          genre: v(genre),
+        ));
+        final row = (await trackById(id))!;
+        await _recordTrack(row);
+        return row;
+      });
+
+  /// Tombstones the track. File cleanup is `LibraryService.deleteTrack`'s job.
+  Future<void> deleteTrack(String id) => db.transaction(() async {
+        final existing = await trackById(id);
+        if (existing == null) throw StateError('no track $id');
+        final h = clock.send().toString();
+        await (db.update(db.tracks)..where((t) => t.id.equals(id))).write(
+            TracksCompanion(hlc: Value(h), deleted: const Value(true)));
+        await _recordTrack((await trackById(id))!);
+      });
+
+  static const _order =
+      'ORDER BY artist, album, disc_no, track_no, title';
+
+  Stream<List<Track>> watchTracks({String? search}) {
+    final q = search?.trim() ?? '';
+    final where = q.isEmpty
+        ? ''
+        : r"AND (title LIKE ?1 ESCAPE '\' OR artist LIKE ?1 ESCAPE '\' OR album LIKE ?1 ESCAPE '\')";
+    final vars = q.isEmpty ? <Variable>[] : [Variable.withString('%${_escapeLike(q)}%')];
+    return db
+        .customSelect('SELECT * FROM tracks WHERE deleted = 0 $where $_order',
+            variables: vars, readsFrom: {db.tracks})
+        .watch()
+        .asyncMap((rows) => Future.wait(rows.map(db.tracks.mapFromRow)));
+  }
+
+  Stream<List<Track>> watchAlbumTracks(String album, String albumArtist) =>
+      (db.select(db.tracks)
+            ..where((t) =>
+                t.deleted.equals(false) &
+                t.album.equals(album) &
+                t.albumArtist.equals(albumArtist))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.discNo),
+              (t) => OrderingTerm(expression: t.trackNo),
+              (t) => OrderingTerm(expression: t.title),
+            ]))
+          .watch();
+
+  Stream<List<Track>> watchArtistTracks(String artist) => db
+      .customSelect(
+          'SELECT * FROM tracks WHERE deleted = 0 AND artist = ?1 $_order',
+          variables: [Variable.withString(artist)],
+          readsFrom: {db.tracks})
+      .watch()
+      .asyncMap((rows) => Future.wait(rows.map(db.tracks.mapFromRow)));
+
+  Stream<List<AlbumSummary>> watchAlbums() => db
+      .customSelect(
+          'SELECT album, album_artist, COUNT(*) AS n FROM tracks WHERE deleted = 0 '
+          'GROUP BY album, album_artist ORDER BY album, album_artist',
+          readsFrom: {db.tracks})
+      .watch()
+      .map((rows) => rows
+          .map((r) => AlbumSummary(r.read<String>('album'),
+              r.read<String>('album_artist'), r.read<int>('n')))
+          .toList());
+
+  Stream<List<ArtistSummary>> watchArtists() => db
+      .customSelect(
+          'SELECT artist, COUNT(*) AS n FROM tracks WHERE deleted = 0 '
+          'GROUP BY artist ORDER BY artist',
+          readsFrom: {db.tracks})
+      .watch()
+      .map((rows) => rows
+          .map((r) => ArtistSummary(r.read<String>('artist'), r.read<int>('n')))
+          .toList());
+
+  static String _escapeLike(String s) => s
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
+  /// Test helper: row i gets a unique padded-hex hash, title "Title i",
+  /// artist "Artist {i % 1000}", album "Album {i % 5000}". No change rows.
+  @visibleForTesting
+  Future<void> debugBulkInsertTracks(int n) async {
+    final h = clock.send().toString();
+    await db.batch((b) {
+      b.insertAll(db.tracks, [
+        for (var i = 0; i < n; i++)
+          () {
+            final hash = i.toRadixString(16).padLeft(64, '0');
+            return TracksCompanion.insert(
+              id: trackIdForHash(hash),
+              hlc: h,
+              contentHash: hash,
+              fileExt: 'mp3',
+              fileSize: 1000,
+              addedAt: 0,
+              tagsHlc: h,
+              title: 'Title $i',
+              artist: Value('Artist ${i % 1000}'),
+              album: Value('Album ${i % 5000}'),
+            );
+          }(),
+      ]);
+    });
+  }
+
+  // -------------------------------------------------------------- playlists
+
+  Future<Playlist> createPlaylist(String name) => db.transaction(() async {
+        final id = newId();
+        final h = clock.send().toString();
+        await db.into(db.playlists).insert(PlaylistsCompanion.insert(
+            id: id, hlc: h, name: name, createdAt: _now()));
+        final row = await _playlist(id);
+        await _recordChange('playlists', id, h, row.toJson());
+        return row;
+      });
+
+  Future<Playlist> _playlist(String id) =>
+      (db.select(db.playlists)..where((p) => p.id.equals(id))).getSingle();
+
+  Future<void> renamePlaylist(String id, String name) =>
+      db.transaction(() async {
+        final h = clock.send().toString();
+        await (db.update(db.playlists)..where((p) => p.id.equals(id)))
+            .write(PlaylistsCompanion(name: Value(name), hlc: Value(h)));
+        await _recordChange('playlists', id, h, (await _playlist(id)).toJson());
+      });
+
+  Future<void> deletePlaylist(String id) => db.transaction(() async {
+        final h = clock.send().toString();
+        await (db.update(db.playlists)..where((p) => p.id.equals(id))).write(
+            PlaylistsCompanion(deleted: const Value(true), hlc: Value(h)));
+        await _recordChange('playlists', id, h, (await _playlist(id)).toJson());
+        final items = await (db.select(db.playlistItems)
+              ..where((i) => i.playlistId.equals(id) & i.deleted.equals(false)))
+            .get();
+        for (final item in items) {
+          await _tombstoneItem(item.id, h);
+        }
+      });
+
+  Stream<List<Playlist>> watchPlaylists() => (db.select(db.playlists)
+        ..where((p) => p.deleted.equals(false))
+        ..orderBy([(p) => OrderingTerm(expression: p.name)]))
+      .watch();
+
+  Future<List<PlaylistItem>> _liveItems(String playlistId) =>
+      (db.select(db.playlistItems)
+            ..where((i) =>
+                i.playlistId.equals(playlistId) & i.deleted.equals(false))
+            ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+          .get();
+
+  Future<PlaylistItem> _item(String id) =>
+      (db.select(db.playlistItems)..where((i) => i.id.equals(id))).getSingle();
+
+  Future<PlaylistItem> addToPlaylist(String playlistId, String trackId) =>
+      db.transaction(() async {
+        final items = await _liveItems(playlistId);
+        final pos = between(items.isEmpty ? null : items.last.position, null);
+        final id = newId();
+        final h = clock.send().toString();
+        await db.into(db.playlistItems).insert(PlaylistItemsCompanion.insert(
+            id: id,
+            hlc: h,
+            playlistId: playlistId,
+            trackId: trackId,
+            position: pos));
+        final row = await _item(id);
+        await _recordChange('playlist_items', id, h, row.toJson());
+        return row;
+      });
+
+  /// Moves [itemId] to index [toIndex] among the playlist's live items.
+  Future<void> movePlaylistItem(String playlistId, String itemId, int toIndex) =>
+      db.transaction(() async {
+        final others =
+            (await _liveItems(playlistId)).where((i) => i.id != itemId).toList();
+        final idx = toIndex.clamp(0, others.length);
+        final before = idx == 0 ? null : others[idx - 1].position;
+        final after = idx == others.length ? null : others[idx].position;
+        final h = clock.send().toString();
+        await (db.update(db.playlistItems)..where((i) => i.id.equals(itemId)))
+            .write(PlaylistItemsCompanion(
+                position: Value(between(before, after)), hlc: Value(h)));
+        await _recordChange(
+            'playlist_items', itemId, h, (await _item(itemId)).toJson());
+      });
+
+  Future<void> removePlaylistItem(String itemId) => db.transaction(() async {
+        await _tombstoneItem(itemId, clock.send().toString());
+      });
+
+  Future<void> _tombstoneItem(String itemId, String h) async {
+    await (db.update(db.playlistItems)..where((i) => i.id.equals(itemId)))
+        .write(PlaylistItemsCompanion(deleted: const Value(true), hlc: Value(h)));
+    await _recordChange(
+        'playlist_items', itemId, h, (await _item(itemId)).toJson());
+  }
+
+  /// Live items joined with live tracks, in playlist order.
+  Stream<List<PlaylistEntry>> watchPlaylistTracks(String playlistId) {
+    final q = db.select(db.playlistItems).join([
+      innerJoin(db.tracks, db.tracks.id.equalsExp(db.playlistItems.trackId)),
+    ])
+      ..where(db.playlistItems.playlistId.equals(playlistId) &
+          db.playlistItems.deleted.equals(false) &
+          db.tracks.deleted.equals(false))
+      ..orderBy([OrderingTerm(expression: db.playlistItems.position)]);
+    return q.watch().map((rows) => rows
+        .map((r) => PlaylistEntry(
+            r.readTable(db.playlistItems), r.readTable(db.tracks)))
+        .toList());
+  }
+
+  // ------------------------------------------------------------------ stats
+
+  Future<TrackStat?> statsFor(String trackId) =>
+      (db.select(db.trackStats)..where((s) => s.id.equals(trackId)))
+          .getSingleOrNull();
+
+  Future<TrackStat> _upsertStats(
+      String trackId, TrackStatsCompanion Function(String h) build) {
+    return db.transaction(() async {
+      final h = clock.send().toString();
+      final existing = await statsFor(trackId);
+      final c = build(h);
+      if (existing == null) {
+        await db.into(db.trackStats).insert(c.copyWith(
+              id: Value(trackId),
+              hlc: Value(h),
+            ));
+      } else {
+        await (db.update(db.trackStats)..where((s) => s.id.equals(trackId)))
+            .write(c);
+      }
+      final row = (await statsFor(trackId))!;
+      await _recordStats(row);
+      return row;
+    });
+  }
+
+  Future<TrackStat> setFavorite(String trackId, bool favorite) =>
+      _upsertStats(
+          trackId,
+          (h) => TrackStatsCompanion(
+              favorite: Value(favorite), favoriteHlc: Value(h)));
+
+  Future<TrackStat> savePosition(String trackId, int positionMs) =>
+      _upsertStats(
+          trackId,
+          (h) => TrackStatsCompanion(
+              positionMs: Value(positionMs), playbackHlc: Value(h)));
+
+  /// Marks a counted play: sets lastPlayedAt and resets the saved position.
+  Future<TrackStat> markPlayed(String trackId, int atMillis) => _upsertStats(
+      trackId,
+      (h) => TrackStatsCompanion(
+          lastPlayedAt: Value(atMillis),
+          positionMs: const Value(0),
+          playbackHlc: Value(h)));
+
+  Future<void> incrementPlayCount(String trackId) => db.transaction(() async {
+        final h = clock.send().toString();
+        await db.customStatement(
+          'INSERT INTO track_play_counts(track_id, device_id, play_count, hlc) '
+          'VALUES (?, ?, 1, ?) ON CONFLICT(track_id, device_id) '
+          'DO UPDATE SET play_count = play_count + 1, hlc = excluded.hlc',
+          [trackId, deviceId, h],
+        );
+        final row = await (db.select(db.trackPlayCounts)
+              ..where((c) =>
+                  c.trackId.equals(trackId) & c.deviceId.equals(deviceId)))
+            .getSingle();
+        await _recordChange(
+            'track_play_counts', '$trackId|$deviceId', h, row.toJson());
+      });
+
+  Future<int> playCount(String trackId) async {
+    final r = await db.customSelect(
+        'SELECT COALESCE(SUM(play_count), 0) AS n FROM track_play_counts WHERE track_id = ?',
+        variables: [Variable.withString(trackId)]).getSingle();
+    return r.read<int>('n');
+  }
+
+  // ------------------------------------------------------------ device prefs
+
+  Future<String?> pref(String key) async => (await (db.select(db.devicePrefs)
+            ..where((p) => p.key.equals(key)))
+          .getSingleOrNull())
+      ?.value;
+
+  Future<void> setPref(String key, String value) => db
+      .into(db.devicePrefs)
+      .insertOnConflictUpdate(DevicePrefsCompanion.insert(key: key, value: value));
+}

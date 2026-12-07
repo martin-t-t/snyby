@@ -1,0 +1,49 @@
+name: release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+env:
+  FLUTTER_VERSION: __FLUTTER_VERSION__
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
+      - uses: dtolnay/rust-toolchain@__SHA_RUST__ # master
+        with: { toolchain: stable }
+      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SnyBy-windows.zip
+        shell: pwsh
+      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+        with: { name: SnyBy-windows, path: SnyBy-windows.zip }
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
+      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter build ios --release --no-codesign
+      - run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry SnyBy.ipa Payload
+      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+        with: { name: SnyBy-ios, path: SnyBy.ipa }
+  publish:
+    needs: [windows, ios]
+    runs-on: ubuntu-latest
+    permissions: { contents: write, id-token: write, attestations: write }
+    steps:
+      - uses: actions/download-artifact@__SHA_DOWNLOAD__ # v4
+        with: { merge-multiple: true }
+      - run: sha256sum SnyBy-windows.zip SnyBy.ipa > SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@__SHA_ATTEST__ # v2
+        with: { subject-path: 'SnyBy-windows.zip,SnyBy.ipa' }
+      - uses: softprops/action-gh-release@__SHA_GHRELEASE__ # v2
+        with: { files: 'SnyBy-windows.zip,SnyBy.ipa,SHA256SUMS.txt' }

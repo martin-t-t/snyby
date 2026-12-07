@@ -1,0 +1,212 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/core/hashing.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/library/content_store.dart';
+import 'package:snyby/library/importer.dart';
+import 'package:snyby/library/tag_reader.dart';
+
+void main() {
+  late Directory tmp;
+  late String music;
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late ContentStore store;
+  late Importer importer;
+  late LibraryService lib;
+  var hashCalls = 0;
+
+  Future<String> countingHasher(String path) {
+    hashCalls++;
+    return sha256File(path);
+  }
+
+  setUp(() async {
+    hashCalls = 0;
+    tmp = await Directory.systemTemp.createTemp('imp');
+    music = p.join(tmp.path, 'music');
+    Directory(p.join(music, 'sub')).createSync(recursive: true);
+    File('test/fixtures/audio/tone.mp3').copySync(p.join(music, 'a.mp3'));
+    File('test/fixtures/audio/tone.flac').copySync(p.join(music, 'sub', 'b.flac'));
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('d'), deviceId: 'd');
+    store = ContentStore(p.join(tmp.path, 'lib'));
+    importer = Importer(
+        db: db, repo: repo, store: store, tags: MetadataTagReader(), hasher: countingHasher);
+    lib = LibraryService(db: db, repo: repo, store: store);
+  });
+  tearDown(() async {
+    await db.close();
+    await tmp.delete(recursive: true);
+  });
+
+  Future<List<LocalFile>> localFiles() => db.select(db.localFiles).get();
+
+  test('copy import: track with tags, relative store path, resolvable', () async {
+    final r = await importer.importFile(p.join(music, 'a.mp3'));
+    expect(r.status, ImportStatus.imported);
+    final t = (await repo.trackById(r.trackId!))!;
+    expect(t.title, 'Tone');
+    final lf = (await localFiles()).single;
+    expect(lf.source, 'store');
+    expect(p.isAbsolute(lf.path), isFalse);
+    expect(lf.path, startsWith('objects/'));
+    final abs = await lib.resolvePath(t.contentHash);
+    expect(abs, isNotNull);
+    expect(p.isWithin(store.root, abs!), isTrue);
+  });
+
+  test('reference import: no copy, absolute external path', () async {
+    final src = p.join(music, 'a.mp3');
+    final r = await importer.importFile(src, mode: ImportMode.reference);
+    expect(r.status, ImportStatus.imported);
+    final lf = (await localFiles()).single;
+    expect(lf.source, 'external');
+    expect(lf.path, src);
+    expect(Directory(store.root).existsSync(), isFalse);
+  });
+
+  test('same content at two paths: one track, two index rows', () async {
+    File(p.join(music, 'a.mp3')).copySync(p.join(music, 'a-copy.mp3'));
+    await importer.importFile(p.join(music, 'a.mp3'), mode: ImportMode.reference);
+    final r = await importer.importFile(p.join(music, 'a-copy.mp3'),
+        mode: ImportMode.reference);
+    expect(r.status, ImportStatus.duplicate);
+    expect(await repo.watchTracks().first, hasLength(1));
+    expect(await localFiles(), hasLength(2));
+  });
+
+  test('empty, missing and non-audio files fail without writing', () async {
+    final empty = File(p.join(music, 'empty.mp3'))..writeAsBytesSync([]);
+    expect((await importer.importFile(empty.path)).status, ImportStatus.failed);
+    expect((await importer.importFile(p.join(music, 'nope.mp3'))).status,
+        ImportStatus.failed);
+    final txt = File(p.join(music, 'x.txt'))..writeAsStringSync('x');
+    expect((await importer.importFile(txt.path)).status, ImportStatus.failed);
+    expect(await repo.watchTracks().first, isEmpty);
+    expect(await localFiles(), isEmpty);
+  });
+
+  test('createTrack failure after copy removes the copied object', () async {
+    final failing = Importer(
+        db: db, repo: repo, store: store, tags: _ThrowingTags(), hasher: countingHasher);
+    final r = await failing.importFile(p.join(music, 'a.mp3'));
+    expect(r.status, ImportStatus.failed);
+    final objects = Directory(p.join(store.root, 'objects'));
+    expect(
+        objects.existsSync() ? objects.listSync(recursive: true).whereType<File>() : [],
+        isEmpty);
+    expect(await localFiles(), isEmpty);
+  });
+
+  test('folder import: progress, max 4 concurrent hashes, incremental rescan', () async {
+    for (var i = 0; i < 10; i++) {
+      File('test/fixtures/audio/tone.mp3')
+          .copySync(p.join(music, 'n$i.mp3'));
+      // Make each file's content unique.
+      File(p.join(music, 'n$i.mp3')).writeAsBytesSync([i], mode: FileMode.append);
+    }
+    var inFlight = 0, maxInFlight = 0;
+    final gated = Importer(
+      db: db,
+      repo: repo,
+      store: store,
+      tags: MetadataTagReader(),
+      hasher: (path) async {
+        inFlight++;
+        maxInFlight = inFlight > maxInFlight ? inFlight : maxInFlight;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final h = await sha256File(path);
+        inFlight--;
+        return h;
+      },
+    );
+    final progress = await gated.importFolder(music).toList();
+    expect(progress.last.processed, 12);
+    expect(progress.last.total, 12);
+    expect(maxInFlight, 4);
+    expect(await repo.watchTracks().first, hasLength(12));
+
+    hashCalls = 0;
+    final again = await importer.importFolder(music).toList();
+    expect(again.last.total, 0);
+    expect(hashCalls, 0);
+  });
+
+  test('missing files and unplugged roots are marked missing, not deleted', () async {
+    await importer.importFolder(music).toList();
+    File(p.join(music, 'a.mp3')).deleteSync();
+    await importer.importFolder(music).toList();
+    final rows = {for (final f in await localFiles()) p.basename(f.path): f};
+    expect(rows['a.mp3']!.missing, isTrue);
+    expect(rows['b.flac']!.missing, isFalse);
+    Directory(music).deleteSync(recursive: true);
+    await importer.importFolder(music).toList();
+    expect((await localFiles()).every((f) => f.missing), isTrue);
+    expect(await repo.watchTracks().first, hasLength(2));
+  });
+
+  test('ARCH-13: rescan never revives a deleted track', () async {
+    await importer.importFolder(music).toList();
+    final a = (await repo.watchTracks().first).firstWhere(
+        (t) => t.fileExt == 'mp3');
+    await lib.deleteTrack(a.id);
+    expect(File(p.join(music, 'a.mp3')).existsSync(), isTrue); // never deleted
+    hashCalls = 0;
+    await importer.importFolder(music).toList();
+    expect((await repo.trackById(a.id))!.deleted, isTrue);
+    expect(hashCalls, 0);
+    // Same content at a NEW path found by rescan: skipped, still deleted.
+    File(p.join(music, 'a.mp3')).copySync(p.join(music, 'moved.mp3'));
+    final res = await importer.importFolder(music).toList();
+    expect(res.last.last!.status, ImportStatus.skipped);
+    expect((await repo.trackById(a.id))!.deleted, isTrue);
+  });
+
+  test('user re-import revives a deleted track and makes it playable', () async {
+    final src = p.join(music, 'a.mp3');
+    final r = await importer.importFile(src, mode: ImportMode.reference);
+    await lib.deleteTrack(r.trackId!);
+    expect(await lib.resolvePath((await repo.trackById(r.trackId!))!.contentHash),
+        isNull);
+    final again = await importer.importFile(src,
+        mode: ImportMode.reference, origin: ImportOrigin.userImport);
+    expect(again.status, ImportStatus.revived);
+    final t = (await repo.trackById(r.trackId!))!;
+    expect(t.deleted, isFalse);
+    expect(await lib.resolvePath(t.contentHash), src);
+  });
+
+  test('deleting a store track removes the object and its index row', () async {
+    final r = await importer.importFile(p.join(music, 'a.mp3'));
+    final t = (await repo.trackById(r.trackId!))!;
+    final obj = store.objectPath(t.contentHash, t.fileExt);
+    expect(File(obj).existsSync(), isTrue);
+    await lib.deleteTrack(t.id);
+    expect(File(obj).existsSync(), isFalse);
+    expect(await localFiles(), isEmpty);
+  });
+
+  test('inbox: files are moved into the store and may revive deleted tracks', () async {
+    final inbox = Directory(p.join(tmp.path, 'lib', 'Inbox'))..createSync(recursive: true);
+    final first = await importer.importFile(p.join(music, 'a.mp3'));
+    await lib.deleteTrack(first.trackId!);
+    File(p.join(music, 'a.mp3')).copySync(p.join(inbox.path, 'a.mp3'));
+    final results = await importer.scanInbox(inbox.path);
+    expect(results.single.status, ImportStatus.revived);
+    expect(inbox.listSync(), isEmpty);
+    final t = (await repo.trackById(first.trackId!))!;
+    expect(await lib.resolvePath(t.contentHash), isNotNull);
+  });
+}
+
+class _ThrowingTags implements TagReader {
+  @override
+  Future<TrackTags> read(String path) => throw StateError('boom');
+  @override
+  Future<Null> readCover(String path) async => null;
+}

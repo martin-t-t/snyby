@@ -1,0 +1,289 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+import 'package:pool/pool.dart';
+
+import '../core/hashing.dart';
+import '../core/ids.dart';
+import '../data/db/database.dart';
+import '../data/repo/library_repository.dart';
+import 'content_store.dart';
+import 'scanner.dart';
+import 'tag_reader.dart';
+
+final _log = Logger('importer');
+
+enum ImportMode { copy, reference }
+
+/// Why an import happens. Only a deliberate user import may revive a track the
+/// user deleted; rescans never do (otherwise a deletion would be undone by the
+/// next scan and, in M2, propagate as a revival to every device).
+enum ImportOrigin { userImport, rescan }
+
+enum ImportStatus { imported, duplicate, revived, skipped, failed }
+
+class ImportResult {
+  const ImportResult(this.status, this.path, {this.trackId, this.reason});
+  final ImportStatus status;
+  final String path;
+  final String? trackId;
+  final String? reason;
+}
+
+class ImportProgress {
+  const ImportProgress(this.processed, this.total, this.last);
+  final int processed;
+  final int total;
+  final ImportResult? last;
+}
+
+typedef Hasher = Future<String> Function(String path);
+
+Future<String> isolateHasher(String path) => Isolate.run(() => sha256File(path));
+
+class Importer {
+  Importer({
+    required this.db,
+    required this.repo,
+    required this.store,
+    required this.tags,
+    Hasher? hasher,
+    this.maxConcurrentHashes = 4,
+  }) : hasher = hasher ?? isolateHasher;
+
+  final AppDatabase db;
+  final LibraryRepository repo;
+  final ContentStore store;
+  final TagReader tags;
+  final Hasher hasher;
+  final int maxConcurrentHashes;
+
+  // ------------------------------------------------------------ single file
+
+  Future<ImportResult> importFile(String path,
+      {ImportMode mode = ImportMode.copy,
+      ImportOrigin origin = ImportOrigin.userImport,
+      bool moveIntoStore = false}) async {
+    final String hash;
+    final int size;
+    final int mtime;
+    final String ext = p.extension(path).replaceFirst('.', '').toLowerCase();
+    try {
+      if (!ContentStore.isAudioExtension(ext)) {
+        return ImportResult(ImportStatus.failed, path, reason: 'not an audio file');
+      }
+      final stat = await File(path).stat();
+      if (stat.type != FileSystemEntityType.file) {
+        return ImportResult(ImportStatus.failed, path, reason: 'file not found');
+      }
+      if (stat.size == 0) {
+        return ImportResult(ImportStatus.failed, path, reason: 'empty file');
+      }
+      size = stat.size;
+      mtime = stat.modified.millisecondsSinceEpoch;
+      hash = await hasher(path);
+    } on FileSystemException catch (e) {
+      return ImportResult(ImportStatus.failed, path, reason: e.message);
+    }
+
+    final existing = await repo.trackById(_trackIdFor(hash));
+    final tombstoned = existing != null && existing.deleted;
+
+    if (tombstoned && origin == ImportOrigin.rescan) {
+      // Remember the path so later scans skip it without hashing.
+      if (mode == ImportMode.reference) {
+        await _upsertLocal(path, hash, 'external', size, mtime, excluded: true);
+      }
+      return ImportResult(ImportStatus.skipped, path, trackId: existing.id);
+    }
+
+    // Place the file.
+    String localPath;
+    String source;
+    var copiedNew = false;
+    if (mode == ImportMode.reference) {
+      localPath = path;
+      source = 'external';
+    } else {
+      final dest = store.objectPath(hash, ext);
+      copiedNew = !await File(dest).exists();
+      try {
+        moveIntoStore
+            ? await store.addMove(path, hash, ext)
+            : await store.addCopy(path, hash, ext);
+      } on FileSystemException catch (e) {
+        return ImportResult(ImportStatus.failed, path, reason: e.message);
+      }
+      localPath = store.relativeObjectPath(hash, ext);
+      source = 'store';
+    }
+
+    // Live duplicate: just index this path.
+    if (existing != null && !existing.deleted) {
+      await _upsertLocal(localPath, hash, source, size, mtime);
+      return ImportResult(ImportStatus.duplicate, path, trackId: existing.id);
+    }
+
+    try {
+      final t = await tags.read(path);
+      final track = await repo.createTrack(NewTrack(
+        contentHash: hash,
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        albumArtist: t.albumArtist,
+        trackNo: t.trackNo,
+        discNo: t.discNo,
+        year: t.year,
+        genre: t.genre,
+        durationMs: t.durationMs,
+        fileExt: ext,
+        fileSize: size,
+      ));
+      await _upsertLocal(localPath, hash, source, size, mtime);
+      if (tombstoned) {
+        // Revived by the user: make every indexed copy playable again.
+        await (db.update(db.localFiles)..where((f) => f.contentHash.equals(hash)))
+            .write(const LocalFilesCompanion(excluded: Value(false)));
+      }
+      return ImportResult(
+          tombstoned ? ImportStatus.revived : ImportStatus.imported, path,
+          trackId: track.id);
+    } catch (e, st) {
+      _log.warning('import failed for $path', e, st);
+      if (copiedNew) await store.remove(hash, ext);
+      return ImportResult(ImportStatus.failed, path, reason: '$e');
+    }
+  }
+
+  String _trackIdFor(String hash) => trackIdForHash(hash);
+
+  Future<void> _upsertLocal(
+      String path, String hash, String source, int size, int mtime,
+      {bool excluded = false}) {
+    return db.into(db.localFiles).insertOnConflictUpdate(LocalFilesCompanion.insert(
+          path: path,
+          contentHash: hash,
+          source: source,
+          size: size,
+          mtime: mtime,
+          missing: const Value(false),
+          excluded: Value(excluded),
+        ));
+  }
+
+  // ----------------------------------------------------------------- folders
+
+  /// Imports every new/changed audio file under [root]. Paths already indexed
+  /// with the same size+mtime are not re-hashed. Indexed paths under [root]
+  /// that are gone are marked `missing` (an unplugged drive is not a deletion).
+  Stream<ImportProgress> importFolder(String root,
+      {ImportMode mode = ImportMode.reference,
+      ImportOrigin origin = ImportOrigin.rescan}) async* {
+    final indexed = await (db.select(db.localFiles)
+          ..where((f) => f.source.equals('external')))
+        .get();
+    final under = indexed.where((f) => p.isWithin(root, f.path)).toList();
+    final known = {
+      for (final f in under)
+        // A user re-import must reach excluded files so it can revive them.
+        if (!(origin == ImportOrigin.userImport && f.excluded))
+          f.path: (f.size, f.mtime),
+    };
+
+    final candidates =
+        await const Scanner().scan(root, known: known).toList();
+    await _markMissing(root, under);
+
+    final pool = Pool(maxConcurrentHashes);
+    final total = candidates.length;
+    var processed = 0;
+    final controller = StreamController<ImportProgress>();
+    final futures = candidates.map((c) => pool.withResource(() async {
+          final r = await importFile(c.path, mode: mode, origin: origin);
+          processed++;
+          controller.add(ImportProgress(processed, total, r));
+        }));
+    unawaited(Future.wait(futures).whenComplete(() async {
+      await pool.close();
+      await controller.close();
+    }));
+    yield ImportProgress(0, total, null);
+    yield* controller.stream;
+  }
+
+  Future<void> _markMissing(String root, List<LocalFile> under) async {
+    final rootGone = !await Directory(root).exists();
+    for (final f in under) {
+      final gone = rootGone || !await File(f.path).exists();
+      if (gone != f.missing) {
+        await (db.update(db.localFiles)..where((x) => x.path.equals(f.path)))
+            .write(LocalFilesCompanion(missing: Value(gone)));
+      }
+    }
+  }
+
+  /// iOS: imports files dropped in `<root>/Inbox` (moved into the store).
+  /// A deliberate user action, so it may revive deleted tracks.
+  Future<List<ImportResult>> scanInbox(String inboxDir) async {
+    final files = await const Scanner().scan(inboxDir).toList();
+    final results = <ImportResult>[];
+    for (final f in files) {
+      results.add(await importFile(f.path,
+          mode: ImportMode.copy,
+          origin: ImportOrigin.userImport,
+          moveIntoStore: true));
+    }
+    return results;
+  }
+}
+
+/// Library-level operations that touch both the DB and files.
+class LibraryService {
+  LibraryService({required this.db, required this.repo, required this.store});
+
+  final AppDatabase db;
+  final LibraryRepository repo;
+  final ContentStore store;
+
+  /// Tombstones the track, deletes its store object and store index rows,
+  /// and keeps external rows as `excluded` (files on disk are never deleted).
+  Future<void> deleteTrack(String trackId) async {
+    final track = await repo.trackById(trackId);
+    if (track == null) return;
+    await repo.deleteTrack(trackId);
+    final rows = await (db.select(db.localFiles)
+          ..where((f) => f.contentHash.equals(track.contentHash)))
+        .get();
+    for (final r in rows) {
+      if (r.source == 'store') {
+        await (db.delete(db.localFiles)..where((f) => f.path.equals(r.path))).go();
+      } else {
+        await (db.update(db.localFiles)..where((f) => f.path.equals(r.path)))
+            .write(const LocalFilesCompanion(excluded: Value(true)));
+      }
+    }
+    await store.remove(track.contentHash, track.fileExt);
+  }
+
+  /// Absolute playable path for a track's content, or null if no usable copy.
+  Future<String?> resolvePath(String contentHash) async {
+    final rows = await (db.select(db.localFiles)
+          ..where((f) =>
+              f.contentHash.equals(contentHash) &
+              f.excluded.equals(false) &
+              f.missing.equals(false)))
+        .get();
+    // Prefer store copies, then external.
+    rows.sort((a, b) => a.source.compareTo(b.source) * -1);
+    for (final r in rows) {
+      final abs = r.source == 'store' ? store.resolveRelative(r.path) : r.path;
+      if (await File(abs).exists()) return abs;
+    }
+    return null;
+  }
+}
