@@ -1,7 +1,11 @@
 name: ci
 on:
-  push: { branches: [main] }
+  # Docs-only changes don't build: on a private repo every macOS minute counts 10x.
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md', 'tool/design/**']
   pull_request:
+    paths-ignore: ['docs/**', '**.md', 'tool/design/**']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency:
