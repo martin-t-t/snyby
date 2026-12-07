@@ -1,11 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
+import '../app/theme.dart';
+import '../player/play_queue.dart';
+import '../player/player_service.dart';
 import '../providers.dart';
+import 'widgets/track_list.dart';
+import 'widgets/uv_widgets.dart';
 
-/// Adaptive scaffold: NavigationRail on wide screens, NavigationBar otherwise,
-/// with a persistent mini player.
+/// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
+/// screens; floating mini player + bottom navigation on narrow ones.
 class Shell extends StatelessWidget {
   const Shell({super.key, required this.location, required this.child});
 
@@ -13,6 +18,11 @@ class Shell extends StatelessWidget {
   final Widget child;
 
   static const _tabs = ['/library', '/import', '/settings'];
+  static const _destinations = [
+    (Icons.library_music_outlined, Icons.library_music, 'Library'),
+    (Icons.download_outlined, Icons.download, 'Import'),
+    (Icons.settings_outlined, Icons.settings, 'Settings'),
+  ];
 
   int get _index {
     final i = _tabs.indexWhere((t) => location.startsWith(t));
@@ -23,48 +33,201 @@ class Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 720;
     void go(int i) => context.go(_tabs[i]);
-    const destinations = [
-      (Icons.library_music_outlined, Icons.library_music, 'Library'),
-      (Icons.download_outlined, Icons.download, 'Import'),
-      (Icons.settings_outlined, Icons.settings, 'Settings'),
-    ];
-    final body = Column(children: [
-      Expanded(child: child),
-      const MiniPlayer(),
-    ]);
     if (wide) {
       return Scaffold(
-        body: Row(children: [
-          NavigationRail(
-            selectedIndex: _index,
-            onDestinationSelected: go,
-            labelType: NavigationRailLabelType.all,
-            destinations: [
-              for (final d in destinations)
-                NavigationRailDestination(
-                    icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
-            ],
+        body: Column(children: [
+          Expanded(
+            child: Row(children: [
+              _Sidebar(index: _index, onSelect: go),
+              Expanded(child: child),
+            ]),
           ),
-          const VerticalDivider(width: 1),
-          Expanded(child: body),
+          const PlayerBar(),
         ]),
       );
     }
     return Scaffold(
-      body: SafeArea(bottom: false, child: body),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: go,
-        destinations: [
-          for (final d in destinations)
-            NavigationDestination(
-                icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
-        ],
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          Expanded(child: child),
+          const MiniPlayer(),
+        ]),
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: Uv.border))),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: go,
+          destinations: [
+            for (final d in _destinations)
+              NavigationDestination(
+                  icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+          ],
+        ),
       ),
     );
   }
 }
 
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.index, required this.onSelect});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
+      decoration: const BoxDecoration(
+        color: Uv.surface,
+        border: Border(right: BorderSide(color: Uv.border)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(12, 4, 12, 18),
+          child: SnyByBrand(),
+        ),
+        for (final (i, d) in Shell._destinations.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _NavItem(
+              icon: i == index ? d.$2 : d.$1,
+              label: d.$3,
+              selected: i == index,
+              onTap: () => onSelect(i),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem(
+      {required this.icon,
+      required this.label,
+      required this.selected,
+      required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? Uv.accentText : Uv.muted;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? Uv.tint : Colors.transparent,
+        borderRadius: BorderRadius.circular(Uv.radiusRow),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Uv.radiusRow),
+          onTap: onTap,
+          child: SizedBox(
+            height: 40,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 12),
+                Text(label,
+                    style: TextStyle(
+                        fontSize: 14,
+                        color: color,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop player bar: track | transport + progress | queue.
+class PlayerBar extends ConsumerWidget {
+  const PlayerBar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(playerStateProvider).value;
+    final t = state?.nowPlaying;
+    if (state == null || t == null) return const SizedBox.shrink();
+    final player = ref.read(playerProvider);
+    const muted = TextStyle(fontSize: 12, color: Uv.muted);
+    return Container(
+      height: 84,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: const BoxDecoration(
+        color: Uv.surface,
+        border: Border(top: BorderSide(color: Uv.border)),
+      ),
+      child: Row(children: [
+        Expanded(
+          flex: 10,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(Uv.radiusRow),
+            onTap: () => context.push('/now-playing'),
+            child: Row(children: [
+              const CoverPlaceholder(size: 52),
+              const SizedBox(width: 12),
+              Expanded(child: _TitleArtist(title: t.title, artist: t.artist)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 24),
+        Expanded(
+          flex: 14,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              _ShuffleButton(state: state, player: player),
+              IconButton(
+                  tooltip: 'Previous',
+                  icon: const Icon(Icons.skip_previous_rounded),
+                  onPressed: player.previous),
+              PlayPauseButton(
+                  playing: state.playing, onPressed: player.togglePlay),
+              IconButton(
+                  tooltip: 'Next',
+                  icon: const Icon(Icons.skip_next_rounded),
+                  onPressed: player.next),
+              _RepeatButton(state: state, player: player),
+            ]),
+            Row(children: [
+              Text(formatDuration(state.position), style: muted),
+              const SizedBox(width: 10),
+              Expanded(child: _Progress(state: state)),
+              const SizedBox(width: 10),
+              Text(formatDuration(state.duration), style: muted),
+            ]),
+          ]),
+        ),
+        const SizedBox(width: 24),
+        Expanded(
+          flex: 10,
+          child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            IconButton(
+              tooltip: 'Now playing',
+              color: Uv.muted,
+              icon: const Icon(Icons.queue_music_rounded),
+              onPressed: () => context.push('/now-playing'),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Phone mini player: floating tinted card above the navigation bar.
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key});
 
@@ -74,36 +237,117 @@ class MiniPlayer extends ConsumerWidget {
     final t = state?.nowPlaying;
     if (state == null || t == null) return const SizedBox.shrink();
     final player = ref.read(playerProvider);
-    final total = state.duration.inMilliseconds;
-    return Material(
-      elevation: 3,
-      child: InkWell(
-        onTap: () => context.push('/now-playing'),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          LinearProgressIndicator(
-              value: total > 0 ? state.position.inMilliseconds / total : 0,
-              minHeight: 2),
-          ListTile(
-            leading: const Icon(Icons.music_note),
-            title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(
-                  tooltip: 'Previous',
-                  icon: const Icon(Icons.skip_previous),
-                  onPressed: player.previous),
-              IconButton(
-                  tooltip: state.playing ? 'Pause' : 'Play',
-                  icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
-                  onPressed: player.togglePlay),
-              IconButton(
-                  tooltip: 'Next',
-                  icon: const Icon(Icons.skip_next),
-                  onPressed: player.next),
-            ]),
-          ),
-        ]),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Material(
+        color: Uv.tint,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push('/now-playing'),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(children: [
+                const CoverPlaceholder(size: 44),
+                const SizedBox(width: 10),
+                Expanded(child: _TitleArtist(title: t.title, artist: t.artist)),
+                IconButton(
+                    tooltip: 'Next',
+                    icon: const Icon(Icons.skip_next_rounded),
+                    onPressed: player.next),
+                PlayPauseButton(
+                    size: 44,
+                    playing: state.playing,
+                    onPressed: player.togglePlay),
+              ]),
+            ),
+            _Progress(state: state, height: 2, rounded: false),
+          ]),
+        ),
       ),
     );
   }
+}
+
+class _TitleArtist extends StatelessWidget {
+  const _TitleArtist({required this.title, required this.artist});
+
+  final String title;
+  final String artist;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w600, color: Uv.text)),
+          Text(artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: Uv.muted)),
+        ]);
+  }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({required this.state, this.height = 4, this.rounded = true});
+
+  final PlayerState state;
+  final double height;
+  final bool rounded;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = state.duration.inMilliseconds;
+    return LinearProgressIndicator(
+      value: total > 0
+          ? (state.position.inMilliseconds / total).clamp(0.0, 1.0)
+          : 0,
+      minHeight: height,
+      borderRadius: rounded ? BorderRadius.circular(height) : BorderRadius.zero,
+    );
+  }
+}
+
+class _ShuffleButton extends StatelessWidget {
+  const _ShuffleButton({required this.state, required this.player});
+
+  final PlayerState state;
+  final PlayerService player;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Shuffle',
+        isSelected: state.shuffle,
+        style: uvToggleStyle,
+        icon: const Icon(Icons.shuffle_rounded, size: 20),
+        onPressed: () => player.setShuffle(!state.shuffle),
+      );
+}
+
+class _RepeatButton extends StatelessWidget {
+  const _RepeatButton({required this.state, required this.player});
+
+  final PlayerState state;
+  final PlayerService player;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Repeat: ${state.repeat.name}',
+        isSelected: state.repeat != RepeatMode.off,
+        style: uvToggleStyle,
+        icon: Icon(
+            state.repeat == RepeatMode.one
+                ? Icons.repeat_one_rounded
+                : Icons.repeat_rounded,
+            size: 20),
+        onPressed: () => player.setRepeat(RepeatMode
+            .values[(state.repeat.index + 1) % RepeatMode.values.length]),
+      );
 }

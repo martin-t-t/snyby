@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart';
 
@@ -36,11 +37,12 @@ class _TracksPageState extends ConsumerState<TracksPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
         child: TextField(
-          decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
+          decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
               hintText: 'Search title, artist, album',
-              border: OutlineInputBorder(),
-              isDense: true),
+              border: _pill(Uv.border),
+              enabledBorder: _pill(Uv.border),
+              focusedBorder: _pill(Uv.accent)),
           onChanged: _onChanged,
         ),
       ),
@@ -54,3 +56,7 @@ class _TracksPageState extends ConsumerState<TracksPage> {
     ]);
   }
 }
+
+OutlineInputBorder _pill(Color c) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(999),
+    borderSide: BorderSide(color: c));
