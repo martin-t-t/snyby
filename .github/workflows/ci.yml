@@ -38,7 +38,7 @@ jobs:
         with: { name: SnyBy-windows, path: SnyBy-windows.zip }
   ios:
     needs: test
-    runs-on: macos-latest
+    runs-on: macos-15-intel # arm64 macOS queue kept timing out on this account
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
