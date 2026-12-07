@@ -77,7 +77,7 @@ All **synced entities** have: `id TEXT PK (UUID)`, `hlc TEXT`, `deleted INTEGER 
 | `playlist_items` | yes | id, playlist_id, track_id, position (fractional index string, for conflict-free reordering) |
 | `track_stats` | yes | id (= track_id) — **group `favorite`** (`favorite_hlc`): favorite — **group `playback`** (`playback_hlc`): last_played_at, position_ms |
 | `track_play_counts` | yes | (track_id, device_id) PK, play_count, hlc — per-device counter rows, effective value = SUM |
-| `download_requests` | yes (M3) | id, kind (ytdlp/torrent/url), query_or_url, status, requested_by_device, claimed_by_device, error, result_track_ids |
+| `download_requests` | yes (M3) | id, kind (ytdlp/torrent/url/lidarr), query_or_url, status, requested_by_device, claimed_by_device, error, result_track_ids |
 | `changes` | log | seq (autoinc, local), entity, entity_id, hlc (max of row's group HLCs), payload JSON (full row incl. per-group HLCs), origin_device — **one row per entity**: a write upserts it with a fresh `seq` (compaction; the payload is full state so older rows are redundant) |
 | `peers` | local | device_id, name, cert_fingerprint, last_seen, last_synced_seq_from_them |
 | `local_files` | local | path PK, content_hash (indexed), source ('store'/'external'), size, mtime, missing (bool), excluded (bool). `store` paths are **relative to libraryRoot** (iOS container paths change on reinstall/update); `external` paths are absolute (Windows only) |
@@ -132,6 +132,13 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 - **Torrent / URL**: `aria2c --enable-rpc --rpc-listen-all=false` (no `--rpc-allow-origin-all`) on a random localhost port; RPC secret passed via a temp `--conf-path` file, not argv; magnets/torrents added paused (metadata first), then `select-file` set to the **indexes** of audio files only; `--follow-torrent=false` for plain http URLs; magnets go only to aria2, never yt-dlp; file names confined to the job dir; seeding off (`--seed-time=0`); aria2 stopped when the queue is empty.
 - **Pipeline**: finished file → importer (hash, store, tags) → MetadataLookup (MusicBrainz, rate-limited 1 req/s, proper User-Agent `SnyBy/<ver> (+repo url)`) → track created → syncs out.
 - **Remote queue**: iOS creates `download_requests`; a PC claims one by writing `claimed_by_device` (LWW, lowest HLC wins on conflict — losers release).
+- **Lidarr connection (optional)**: for users who already run [Lidarr](https://lidarr.audio/docs/api/) on their PC or LAN. SnyBy never installs or configures Lidarr, its indexers or its download client; it only talks to an existing instance.
+  - *Setup*: Settings › Downloads › Lidarr: base URL (default `http://localhost:8686`) and API key. "Test connection" calls `GET /api/v1/system/status`. The key is stored with `flutter_secure_storage`, sent only in the `X-Api-Key` header, never in a URL, and redacted from logs. Plain `http` is accepted only for loopback and private LAN addresses.
+  - *Search & add*: the Downloads screen gains a "Lidarr" source. Artist/album search uses Lidarr's lookup endpoints; adding an artist or album posts it with the quality profile, metadata profile and root folder chosen once in setup (read from `/api/v1/qualityprofile`, `/metadataprofile`, `/rootfolder`), then triggers a search command.
+  - *Progress*: `GET /api/v1/queue` is polled every 10 s while the Downloads screen is open (60 s otherwise, off when idle) and shown next to yt-dlp/aria2 jobs, labelled "via Lidarr".
+  - *Import*: Lidarr's root folder is added to SnyBy as a referenced folder (reference mode, §4.3). Finished albums are picked up by a rescan triggered when a Lidarr queue item disappears, so they enter the normal import → MusicBrainz → sync pipeline. SnyBy never moves or deletes files inside that folder.
+  - *iOS*: requests queued from the iPhone can target Lidarr (`kind = lidarr`, query = artist or album); the claiming PC forwards them if it has a Lidarr connection, else leaves them unclaimed.
+  - Exact endpoints and payloads are re-checked against Lidarr's API docs at the start of M3. Lidarr's own metadata relies on Lidarr's online service; if Lidarr is unreachable the source is shown as unavailable and nothing else is affected.
 
 ### 4.7 Security
 
@@ -139,9 +146,10 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 - Defense in depth only: server listens on the active Wi-Fi interface, accepts private IPv4, IPv6 link-local and same-prefix IPv6 sources.
 - Device private key stored with `flutter_secure_storage` (iOS Keychain, Windows DPAPI-backed), never as a plain file.
 - Logs never contain pairing tokens, keys, RPC secrets or full URLs with credentials (redaction in the logger from M1), since logs get exported and shared.
-- CI: third-party actions pinned to commit SHAs, top-level `permissions: contents: read` (write only in the release job), `pubspec.lock` committed, release assets accompanied by SHA-256 sums + `actions/attest-build-provenance`.
+- CI: third-party actions pinned to commit SHAs, top-level `permissions: contents: read` (write only in the release job), `pubspec.lock` committed, release assets accompanied by SHA-256 sums (build provenance attestation dropped: it needs a paid plan on a private repo).
 - Path traversal: files are only served by validated hex hash lookups via `local_files`.
 - External binaries: checksum-verified, argv-only invocation, tmp dirs per job.
+- Lidarr (M3, optional): API key in secure storage, header-only, redacted from logs; only loopback/private-LAN hosts over plain http; responses treated as untrusted input (paths from Lidarr are never opened directly, only files found by scanning the referenced root folder).
 
 ## 5. Distribution
 
@@ -155,7 +163,7 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 |---|---|---|
 | **M1 Foundation** | Repo + CI (tests, Windows zip, unsigned IPA), iOS playback spike, HLC, DB schema with change log, content store, scanner/import (Windows folders, iOS Files picker), library UI, player with gapless + background + lock screen/SMTC, queue. | User installs on PC and iPhone, imports music, plays it offline with lock-screen controls. |
 | **M2 Sync** | Identity/certs, pairing QR, mDNS, mTLS server/client, change-log merge, file transfer, opt-out, sync status UI. | Adding/deleting/editing a track or playlist on any device propagates to all others on the same Wi-Fi. |
-| **M3 Downloader** | ToolManager, yt-dlp search/download, aria2 torrents/URLs, folder watch, MusicBrainz lookup, remote queue from iOS. | User searches/downloads on PC or queues from phone; track appears everywhere after sync. |
+| **M3 Downloader** | ToolManager, yt-dlp search/download, aria2 torrents/URLs, folder watch, MusicBrainz lookup, remote queue from iOS, optional Lidarr connection (search/add, queue view, auto-import of its root folder). | User searches/downloads on PC or queues from phone; track appears everywhere after sync. |
 | **M4 Polish** | Crossfade, EQ presets, tag editor (writes tags via `metadata_god`/`audiotags`), stats views, installer, SideStore source. | Feature-complete v1. |
 
 Each milestone gets its own detailed implementation plan when it starts.
@@ -178,3 +186,4 @@ Each milestone gets its own detailed implementation plan when it starts.
 | SideStore setup friction | Step-by-step doc in `docs/install-ios.md`. |
 | yt-dlp breakage when YouTube changes | One-click yt-dlp update in ToolManager. |
 | 50k-track scan time | Isolate hashing, incremental scan, progress UI. |
+| Lidarr API changes or instance offline | Optional feature behind a connection test; versioned `/api/v1` calls; failures shown on the Lidarr source only. |
