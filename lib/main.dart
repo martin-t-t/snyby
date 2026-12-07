@@ -38,19 +38,19 @@ Future<void> main() async {
   final services = await AppServices.create(
       paths: paths, engine: MediaKitEngine(), log: log);
 
-  final MediaSessionBridge session;
-  if (Platform.isWindows) {
-    await SMTCWindows.initialize();
-    session = SmtcBridge();
-  } else if (Platform.isIOS) {
-    session = AudioServiceBridge();
-  } else {
-    session = NoopMediaSession();
-  }
+  // Media keys / lock screen are optional: if the plugin fails, the app
+  // must still start.
+  MediaSessionBridge session = NoopMediaSession();
   try {
+    if (Platform.isWindows) {
+      await SMTCWindows.initialize();
+      session = SmtcBridge();
+    } else if (Platform.isIOS) {
+      session = AudioServiceBridge();
+    }
     await session.init(services.player);
   } catch (e, st) {
-    Logger('session').severe('media session init failed', e, st);
+    Logger('session').severe('media session init failed; continuing without it', e, st);
   }
   await services.player.restore();
   Logger('app').info('SnyBy started on ${Platform.operatingSystem}');

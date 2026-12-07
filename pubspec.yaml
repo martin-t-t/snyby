@@ -48,6 +48,9 @@ dependencies:
   audio_service: ^0.18.19
   audio_session: ^0.2.4
   smtc_windows: ^1.1.0
+  # smtc_windows' Rust side is generated with flutter_rust_bridge =2.11.1;
+  # the Dart runtime must match exactly or the app throws at startup.
+  flutter_rust_bridge: 2.11.1
   audio_metadata_reader: ^1.8.1
   file_picker: ^13.5.0
   collection: ^1.19.1
