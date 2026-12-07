@@ -51,13 +51,25 @@ class _TracksPageState extends ConsumerState<TracksPage> {
       Padding(
         padding: EdgeInsets.fromLTRB(pad.left, 16, pad.right, 0),
         child: Row(children: [
-          if (wide) SizedBox(width: 320, child: search) else Expanded(child: search),
+          // The search box shrinks below 320 px so narrow windows don't overflow.
+          Expanded(
+            child: wide
+                ? Row(children: [
+                    Flexible(
+                      flex: 3,
+                      child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: search),
+                    ),
+                    const SizedBox(width: 16),
+                    Flexible(
+                        child: MutedText(
+                            tracks.hasValue ? plural(list.length, 'track') : '',
+                            maxLines: 1)),
+                  ])
+                : search,
+          ),
           if (wide) ...[
-            const SizedBox(width: 16),
-            Expanded(
-                child: MutedText(
-                    tracks.hasValue ? plural(list.length, 'track') : '',
-                    maxLines: 1)),
             ...playShuffleActions(
               onPlay: list.isEmpty
                   ? null
