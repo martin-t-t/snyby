@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart';
+import '../widgets/uv_widgets.dart';
 
 class TracksPage extends ConsumerStatefulWidget {
   const TracksPage({super.key});
@@ -33,22 +34,49 @@ class _TracksPageState extends ConsumerState<TracksPage> {
   @override
   Widget build(BuildContext context) {
     final tracks = ref.watch(tracksProvider(_search));
+    final wide = isWide(context);
+    final pad = pagePadding(context);
+    final list = tracks.value ?? const [];
+    final player = ref.read(playerProvider);
+    final search = TextField(
+      decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          hintText: 'Search title, artist, album',
+          border: _pill(Uv.border),
+          enabledBorder: _pill(Uv.border),
+          focusedBorder: _pill(Uv.accent)),
+      onChanged: _onChanged,
+    );
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: TextField(
-          decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'Search title, artist, album',
-              border: _pill(Uv.border),
-              enabledBorder: _pill(Uv.border),
-              focusedBorder: _pill(Uv.accent)),
-          onChanged: _onChanged,
-        ),
+        padding: EdgeInsets.fromLTRB(pad.left, 16, pad.right, 0),
+        child: Row(children: [
+          if (wide) SizedBox(width: 320, child: search) else Expanded(child: search),
+          if (wide) ...[
+            const SizedBox(width: 16),
+            Expanded(
+                child: MutedText(
+                    tracks.hasValue ? plural(list.length, 'track') : '',
+                    maxLines: 1)),
+            ...playShuffleActions(
+              onPlay: list.isEmpty
+                  ? null
+                  : () => player.playTracks([for (final t in list) t.id]),
+              onShuffle: list.isEmpty
+                  ? null
+                  : () async {
+                      await player.playTracks([for (final t in list) t.id]);
+                      await player.setShuffle(true);
+                    },
+            ).expand((w) => [const SizedBox(width: 10), w]),
+          ],
+        ]),
       ),
       Expanded(
         child: tracks.when(
-          data: (list) => TrackList(tracks: list),
+          data: (list) => TrackList(
+              tracks: list,
+              padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, pad.bottom)),
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(child: Text('Error: $e')),
         ),
@@ -58,5 +86,4 @@ class _TracksPageState extends ConsumerState<TracksPage> {
 }
 
 OutlineInputBorder _pill(Color c) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(999),
-    borderSide: BorderSide(color: c));
+    borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: c));

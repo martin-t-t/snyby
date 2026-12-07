@@ -2,60 +2,143 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
+import '../../data/db/database.dart';
+import '../../data/repo/library_repository.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart';
+import '../widgets/uv_widgets.dart';
+
+Future<void> _createPlaylist(BuildContext context, WidgetRef ref) async {
+  final name = await promptText(context, 'New playlist', 'Name');
+  if (name != null && name.isNotEmpty) {
+    await ref.read(repoProvider).createPlaylist(name);
+  }
+}
+
+Future<void> _rename(BuildContext context, WidgetRef ref, Playlist pl) async {
+  final name = await promptText(context, 'Rename', 'Name', initial: pl.name);
+  if (name != null && name.isNotEmpty) {
+    await ref.read(repoProvider).renamePlaylist(pl.id, name);
+  }
+}
+
+Future<bool> _confirmDelete(BuildContext context, Playlist pl) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete “${pl.name}”?'),
+        content: const Text(
+            'The playlist is removed. Its tracks stay in your library.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    ) ??
+    false;
 
 class PlaylistsPage extends ConsumerWidget {
   const PlaylistsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final repo = ref.read(repoProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.add),
-        label: const Text('New playlist'),
-        onPressed: () async {
-          final name = await promptText(context, 'New playlist', 'Name');
-          if (name != null && name.isNotEmpty) await repo.createPlaylist(name);
-        },
-      ),
-      body: ref.watch(playlistsProvider).when(
-            data: (pls) => pls.isEmpty
-                ? const Center(child: Text('No playlists yet'))
-                : ListView.builder(
-                    itemCount: pls.length,
-                    itemBuilder: (context, i) {
-                      final pl = pls[i];
-                      return ListTile(
-                        leading: const Icon(Icons.queue_music),
-                        title: Text(pl.name),
-                        onTap: () => context.go('/library/playlist/${pl.id}'),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (v) async {
-                            if (v == 'rename') {
-                              final name = await promptText(context, 'Rename', 'Name',
-                                  initial: pl.name);
-                              if (name != null && name.isNotEmpty) {
-                                await repo.renamePlaylist(pl.id, name);
-                              }
-                            } else if (v == 'delete') {
-                              await repo.deletePlaylist(pl.id);
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'rename', child: Text('Rename')),
-                            PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error: $e')),
+    final pad = pagePadding(context);
+    return ref.watch(playlistsProvider).when(
+          data: (pls) => CoverGrid(
+            padding: EdgeInsets.fromLTRB(pad.left, 20, pad.right, pad.bottom),
+            itemCount: pls.length + 1,
+            itemBuilder: (context, i, size) {
+              if (i == pls.length) {
+                return _NewPlaylistTile(
+                    size: size, onTap: () => _createPlaylist(context, ref));
+              }
+              final pl = pls[i];
+              return CoverTile(
+                cover: CoverPlaceholder(size: size, radius: 12, seed: pl.name),
+                title: pl.name,
+                subtitle: 'Playlist',
+                onTap: () => context.go('/library/playlist/${pl.id}'),
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Playlist options',
+                  icon: const Icon(Icons.more_horiz_rounded,
+                      color: Uv.muted, size: 20),
+                  onSelected: (v) async {
+                    if (v == 'rename') {
+                      await _rename(context, ref, pl);
+                    } else if (v == 'delete' &&
+                        await _confirmDelete(context, pl)) {
+                      await ref.read(repoProvider).deletePlaylist(pl.id);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+              );
+            },
           ),
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text('Error: $e')),
+        );
+  }
+}
+
+class _NewPlaylistTile extends StatelessWidget {
+  const _NewPlaylistTile({required this.size, required this.onTap});
+
+  final double size;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topLeft,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: CustomPaint(
+          painter: _DashedBorder(),
+          child: SizedBox.square(
+            dimension: size,
+            child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.add_rounded, color: Uv.muted, size: 24),
+                  SizedBox(height: 8),
+                  MutedText('New playlist', size: 14),
+                ]),
+          ),
+        ),
+      ),
     );
   }
+}
+
+class _DashedBorder extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Uv.border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          Offset.zero & size, const Radius.circular(12)));
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 10) {
+        canvas.drawPath(m.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class PlaylistDetailPage extends ConsumerWidget {
@@ -68,40 +151,167 @@ class PlaylistDetailPage extends ConsumerWidget {
     final repo = ref.read(repoProvider);
     final player = ref.read(playerProvider);
     final entries = ref.watch(playlistTracksProvider(playlistId));
-    final name = ref
-            .watch(playlistsProvider)
-            .value
-            ?.where((p) => p.id == playlistId)
-            .firstOrNull
-            ?.name ??
-        'Playlist';
-    return Scaffold(
-      appBar: AppBar(title: Text(name)),
-      body: entries.when(
-        data: (list) => list.isEmpty
-            ? const Center(child: Text('Long-press a track › Add to playlist'))
-            : ReorderableListView.builder(
-                itemCount: list.length,
-                onReorderItem: (from, to) => repo.movePlaylistItem(
-                    playlistId, list[from].item.id, to),
-                itemBuilder: (context, i) {
-                  final e = list[i];
-                  return ListTile(
-                    key: ValueKey(e.item.id),
-                    title: Text(e.track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(e.track.artist, maxLines: 1),
-                    onTap: () => player
-                        .playTracks([for (final x in list) x.track.id], start: i),
-                    trailing: IconButton(
-                      tooltip: 'Remove from playlist',
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: () => repo.removePlaylistItem(e.item.id),
-                    ),
-                  );
+    final pl = ref
+        .watch(playlistsProvider)
+        .value
+        ?.where((p) => p.id == playlistId)
+        .firstOrNull;
+    final name = pl?.name ?? 'Playlist';
+    final list = entries.value ?? const [];
+    final ids = [for (final e in list) e.track.id];
+    final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
+    final pad = pagePadding(context);
+    final wide = isWide(context);
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(0, 0, 0, wide ? 16 : 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        BackLink('Playlists', onTap: () => backTo(context, '/library')),
+        const SizedBox(height: 12),
+        DetailHero(
+          cover: (size) => CoverPlaceholder(size: size, radius: 16, seed: name),
+          kind: 'Playlist',
+          title: name,
+          meta: [
+            plural(list.length, 'track'),
+            if (list.isNotEmpty)
+              formatTotal(list.map((e) => e.track.durationMs)),
+          ].join(' · '),
+          actions: [
+            ...playShuffleActions(
+              onPlay: ids.isEmpty ? null : () => player.playTracks(ids),
+              onShuffle: ids.isEmpty
+                  ? null
+                  : () async {
+                      await player.playTracks(ids);
+                      await player.setShuffle(true);
+                    },
+            ),
+            if (pl != null)
+              OutlinedButton.icon(
+                onPressed: () => _rename(context, ref, pl),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Rename'),
+              ),
+            if (pl != null)
+              IconButton(
+                tooltip: 'Delete playlist',
+                style: uvOutlinedIconStyle,
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () async {
+                  if (!await _confirmDelete(context, pl)) return;
+                  await repo.deletePlaylist(pl.id);
+                  if (context.mounted) backTo(context, '/library');
                 },
               ),
+          ],
+        ),
+      ]),
+    );
+    return Scaffold(
+      body: entries.when(
+        data: (list) => ReorderableListView.builder(
+          padding: pad,
+          header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                if (list.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                        child: MutedText(
+                            'Long-press a track › Add to playlist',
+                            size: 14)),
+                  ),
+              ]),
+          buildDefaultDragHandles: false,
+          itemCount: list.length,
+          onReorderItem: (from, to) =>
+              repo.movePlaylistItem(playlistId, list[from].item.id, to),
+          itemBuilder: (context, i) {
+            final e = list[i];
+            return _PlaylistRow(
+              key: ValueKey(e.item.id),
+              index: i,
+              entry: e,
+              playing: nowId == e.track.id,
+              onTap: () => player.playTracks(ids, start: i),
+              onRemove: () => repo.removePlaylistItem(e.item.id),
+            );
+          },
+        ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+
+class _PlaylistRow extends StatelessWidget {
+  const _PlaylistRow(
+      {super.key,
+      required this.index,
+      required this.entry,
+      required this.playing,
+      required this.onTap,
+      required this.onRemove});
+
+  final int index;
+  final PlaylistEntry entry;
+  final bool playing;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = entry.track;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: playing ? Uv.tint : Colors.transparent,
+        borderRadius: BorderRadius.circular(Uv.radiusRow),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Uv.radiusRow),
+          onTap: onTap,
+          child: SizedBox(
+            height: 56,
+            child: Row(children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(Icons.drag_indicator_rounded,
+                      color: Uv.muted, size: 20),
+                ),
+              ),
+              CoverPlaceholder(size: 40, radius: 8, seed: t.album),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight:
+                                  playing ? FontWeight.w600 : FontWeight.w500,
+                              color: playing ? Uv.accentText : Uv.text)),
+                      MutedText(t.artist, size: 12, maxLines: 1),
+                    ]),
+              ),
+              MutedText(formatDuration(Duration(milliseconds: t.durationMs))),
+              IconButton(
+                tooltip: 'Remove from playlist',
+                color: Uv.muted,
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: onRemove,
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }

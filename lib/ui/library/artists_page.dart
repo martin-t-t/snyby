@@ -2,30 +2,61 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart';
+import '../widgets/uv_widgets.dart';
+
+String _artistName(String a) => a.isEmpty ? 'Unknown artist' : a;
 
 class ArtistsPage extends ConsumerWidget {
   const ArtistsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pad = pagePadding(context);
     return ref.watch(artistsProvider).when(
           data: (artists) => artists.isEmpty
-              ? const Center(child: Text('No artists'))
+              ? const Center(child: MutedText('No artists', size: 14))
               : ListView.builder(
+                  padding:
+                      EdgeInsets.fromLTRB(pad.left, 16, pad.right, pad.bottom),
                   itemCount: artists.length,
-                  itemExtent: 56,
+                  itemExtent: 58,
                   itemBuilder: (context, i) {
                     final a = artists[i];
-                    return ListTile(
-                      leading: const Icon(Icons.person),
-                      title: Text(a.artist.isEmpty ? 'Unknown artist' : a.artist,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text('${a.trackCount}'),
-                      onTap: () => context.go(Uri(
-                          path: '/library/artist',
-                          queryParameters: {'name': a.artist}).toString()),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(Uv.radiusRow),
+                        onTap: () => context.go(Uri(
+                            path: '/library/artist',
+                            queryParameters: {'name': a.artist}).toString()),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(children: [
+                            ArtistAvatar(name: a.artist, size: 40),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(_artistName(a.artist),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600)),
+                                    MutedText(plural(a.trackCount, 'track'),
+                                        size: 12),
+                                  ]),
+                            ),
+                            const Icon(Icons.chevron_right_rounded,
+                                color: Uv.muted, size: 20),
+                          ]),
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -42,13 +73,80 @@ class ArtistDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: Text(artist.isEmpty ? 'Unknown artist' : artist)),
-      body: ref.watch(artistTracksProvider(artist)).when(
-            data: (list) => TrackList(tracks: list),
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error: $e')),
+    final tracks = ref.watch(artistTracksProvider(artist));
+    final list = tracks.value ?? const [];
+    final player = ref.read(playerProvider);
+    // Albums in first-seen order, with the album artist used for the link.
+    final albums = <String, String>{};
+    for (final t in list) {
+      if (t.album.isNotEmpty) albums.putIfAbsent(t.album, () => t.albumArtist);
+    }
+    final wide = isWide(context);
+    final header = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BackLink('Artists', onTap: () => backTo(context, '/library')),
+          const SizedBox(height: 12),
+          DetailHero(
+            cover: (size) => ArtistAvatar(name: artist, size: size * 0.85),
+            kind: 'Artist',
+            title: _artistName(artist),
+            meta: [
+              if (albums.isNotEmpty) plural(albums.length, 'album'),
+              plural(list.length, 'track'),
+            ].join(' · '),
+            actions: playShuffleActions(
+              onPlay: list.isEmpty
+                  ? null
+                  : () => player.playTracks([for (final t in list) t.id]),
+              onShuffle: list.isEmpty
+                  ? null
+                  : () async {
+                      await player.playTracks([for (final t in list) t.id]);
+                      await player.setShuffle(true);
+                    },
+            ),
           ),
+          if (albums.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            const SectionTitle('Albums'),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: (wide ? 140 : 120) + 52,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: albums.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 18),
+                itemBuilder: (context, i) {
+                  final name = albums.keys.elementAt(i);
+                  final size = wide ? 140.0 : 120.0;
+                  return SizedBox(
+                    width: size,
+                    child: CoverTile(
+                      cover: CoverPlaceholder(size: size, radius: 12, seed: name),
+                      title: name,
+                      subtitle: '',
+                      onTap: () => context.go(Uri(
+                          path: '/library/album',
+                          queryParameters: {
+                            'name': name,
+                            'artist': albums[name]!,
+                          }).toString()),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: 28),
+          const SectionTitle('Tracks'),
+        ]);
+    return Scaffold(
+      body: tracks.when(
+        data: (list) => TrackList(tracks: list, header: header),
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+      ),
     );
   }
 }

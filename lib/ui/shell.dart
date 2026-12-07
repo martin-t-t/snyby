@@ -177,7 +177,8 @@ class PlayerBar extends ConsumerWidget {
             borderRadius: BorderRadius.circular(Uv.radiusRow),
             onTap: () => context.push('/now-playing'),
             child: Row(children: [
-              const CoverPlaceholder(size: 52),
+              Artwork(
+                  contentHash: t.contentHash, seed: t.album, size: 52),
               const SizedBox(width: 12),
               Expanded(child: _TitleArtist(title: t.title, artist: t.artist)),
             ]),
@@ -249,7 +250,8 @@ class MiniPlayer extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Row(children: [
-                const CoverPlaceholder(size: 44),
+                Artwork(
+                    contentHash: t.contentHash, seed: t.album, size: 44),
                 const SizedBox(width: 10),
                 Expanded(child: _TitleArtist(title: t.title, artist: t.artist)),
                 IconButton(
