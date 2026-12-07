@@ -18,7 +18,7 @@ The full design is in [docs/specs/2026-12-07-snyby-design.md](docs/specs/2026-12
 - Windows: [docs/install-windows.md](docs/install-windows.md)
 - iPhone (sideloaded with SideStore, no Mac needed): [docs/install-ios.md](docs/install-ios.md)
 
-Builds come from the GitHub Actions `release` workflow and are attached to each GitHub Release.
+Builds come from the GitHub Actions `release` workflow and are attached to each GitHub Release. The repository is private: log in to GitHub to download them.
 
 ## Legal
 

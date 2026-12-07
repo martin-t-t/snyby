@@ -17,7 +17,7 @@ Follow the official guide at **https://sidestore.io** (section *Installation*). 
 Always use the procedure from sidestore.io; it changes with iOS versions.
 
 ## Install / update SnyBy
-1. On the iPhone, open the latest GitHub **Release** of the SnyBy repo in Safari and download `SnyBy.ipa` (or a CI artifact `SnyBy-ios`, which is a zip containing the ipa).
+1. On the iPhone, open the latest GitHub **Release** of the SnyBy repo in Safari (the repo is private, so log in to GitHub first) and download `SnyBy.ipa` (or a CI artifact `SnyBy-ios`, which is a zip containing the ipa).
 2. Share the file to SideStore (or SideStore › *My Apps* › **+** › pick the ipa).
 3. Installing a newer ipa over the old one keeps your library.
 
