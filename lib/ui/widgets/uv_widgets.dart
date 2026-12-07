@@ -372,7 +372,7 @@ class CoverTile extends StatelessWidget {
                     MutedText(subtitle, size: 12, maxLines: 1),
                 ]),
           ),
-          if (trailing != null) trailing!,
+          ?trailing,
         ]),
       ]),
     );
