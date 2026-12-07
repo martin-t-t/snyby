@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+import 'uv_widgets.dart';
 
 String formatDuration(Duration d) {
   final m = d.inMinutes;
@@ -12,40 +14,315 @@ String formatDuration(Duration d) {
       : '$m:$s';
 }
 
-/// Fixed-height virtualized track list (smooth with 50k rows). Tapping plays
-/// the whole list from that track.
+enum TrackNumbering { position, trackNo }
+
+/// Virtualized track list (smooth with 50k rows), with an optional [header]
+/// scrolling above it. Desktop: table with columns; phone: cover rows.
+/// Tapping a row plays the whole list from that track.
 class TrackList extends ConsumerWidget {
-  const TrackList({super.key, required this.tracks, this.showAlbum = true});
+  const TrackList(
+      {super.key,
+      required this.tracks,
+      this.showAlbum = true,
+      this.showCovers = true,
+      this.numbering = TrackNumbering.position,
+      this.header,
+      this.padding});
 
   final List<Track> tracks;
   final bool showAlbum;
+  final bool showCovers;
+  final TrackNumbering numbering;
+  final Widget? header;
+
+  /// Defaults to the page padding.
+  final EdgeInsets? padding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (tracks.isEmpty) {
-      return const Center(child: Text('No tracks'));
-    }
     final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
-    return ListView.builder(
-      itemCount: tracks.length,
-      itemExtent: 60,
-      itemBuilder: (context, i) {
-        final t = tracks[i];
-        final sub = [t.artist, if (showAlbum) t.album]
-            .where((s) => s.isNotEmpty)
-            .join(' · ');
-        return ListTile(
-          key: ValueKey(t.id),
-          selected: t.id == nowId,
-          title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: Text(formatDuration(Duration(milliseconds: t.durationMs))),
-          onTap: () => ref
-              .read(playerProvider)
-              .playTracks([for (final x in tracks) x.id], start: i),
-          onLongPress: () => showTrackActions(context, ref, t),
-        );
-      },
+    final wide = isWide(context);
+    final pad = padding ?? pagePadding(context);
+    void play(int i) => ref
+        .read(playerProvider)
+        .playTracks([for (final x in tracks) x.id], start: i);
+    String number(int i) {
+      final n = numbering == TrackNumbering.trackNo ? tracks[i].trackNo : null;
+      return '${n ?? i + 1}';
+    }
+
+    return CustomScrollView(slivers: [
+      if (header != null)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 20),
+          sliver: SliverToBoxAdapter(child: header),
+        ),
+      if (tracks.isEmpty)
+        const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: MutedText('No tracks', size: 14)))
+      else ...[
+        if (wide)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+                pad.left, header == null ? pad.top : 0, pad.right, 4),
+            sliver: SliverToBoxAdapter(
+                child: _TableHeader(showAlbum: showAlbum)),
+          ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(pad.left,
+              wide || header != null ? 0 : pad.top, pad.right, pad.bottom),
+          sliver: SliverFixedExtentList(
+            itemExtent: wide ? 54 : 62,
+            delegate: SliverChildBuilderDelegate(
+              childCount: tracks.length,
+              (context, i) {
+                final t = tracks[i];
+                final Widget row = wide
+                    ? _TableRow(
+                        track: t,
+                        number: number(i),
+                        playing: t.id == nowId,
+                        showAlbum: showAlbum,
+                        showCover: showCovers,
+                        onTap: () => play(i),
+                        onMore: () => showTrackActions(context, ref, t))
+                    : _PhoneRow(
+                        track: t,
+                        number: number(i),
+                        playing: t.id == nowId,
+                        showAlbum: showAlbum,
+                        showCover: showCovers,
+                        onTap: () => play(i),
+                        onMore: () => showTrackActions(context, ref, t));
+                return Padding(
+                    key: ValueKey(t.id),
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: row);
+              },
+            ),
+          ),
+        ),
+      ],
+    ]);
+  }
+}
+
+const _numW = 28.0;
+const _timeW = 52.0;
+const _moreW = 36.0;
+const _gap = 14.0;
+const _tabular = [FontFeature.tabularFigures()];
+
+class _TableHeader extends StatelessWidget {
+  const _TableHeader({required this.showAlbum});
+
+  final bool showAlbum;
+
+  @override
+  Widget build(BuildContext context) {
+    const st =
+        TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Uv.muted);
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Uv.border))),
+      child: Row(children: [
+        const SizedBox(width: _numW, child: Text('#', style: st)),
+        const SizedBox(width: _gap),
+        const Expanded(flex: 20, child: Text('Title', style: st)),
+        const SizedBox(width: _gap),
+        const Expanded(flex: 13, child: Text('Artist', style: st)),
+        if (showAlbum) ...[
+          const SizedBox(width: _gap),
+          const Expanded(flex: 14, child: Text('Album', style: st)),
+        ],
+        const SizedBox(width: _gap),
+        const SizedBox(
+            width: _timeW,
+            child: Text('Time', style: st, textAlign: TextAlign.right)),
+        const SizedBox(width: _gap + _moreW),
+      ]),
+    );
+  }
+}
+
+class _TableRow extends StatelessWidget {
+  const _TableRow(
+      {required this.track,
+      required this.number,
+      required this.playing,
+      required this.showAlbum,
+      required this.showCover,
+      required this.onTap,
+      required this.onMore});
+
+  final Track track;
+  final String number;
+  final bool playing;
+  final bool showAlbum;
+  final bool showCover;
+  final VoidCallback onTap;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    const muted = TextStyle(fontSize: 14, color: Uv.muted);
+    final t = track;
+    return Material(
+      color: playing ? Uv.tint : Colors.transparent,
+      borderRadius: BorderRadius.circular(Uv.radiusRow),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Uv.radiusRow),
+        onTap: onTap,
+        onLongPress: onMore,
+        onSecondaryTap: onMore,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            SizedBox(
+                width: _numW,
+                child: playing
+                    ? const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Icon(Icons.graphic_eq_rounded,
+                            size: 16, color: Uv.accentText))
+                    : Text(number,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            color: Uv.muted,
+                            fontFeatures: _tabular))),
+            const SizedBox(width: _gap),
+            Expanded(
+              flex: 20,
+              child: Row(children: [
+                if (showCover) ...[
+                  CoverPlaceholder(size: 36, radius: 8, seed: t.album),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Text(t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight:
+                              playing ? FontWeight.w600 : FontWeight.w500,
+                          color: playing ? Uv.accentText : Uv.text)),
+                ),
+              ]),
+            ),
+            const SizedBox(width: _gap),
+            Expanded(
+                flex: 13,
+                child: Text(t.artist,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: muted)),
+            if (showAlbum) ...[
+              const SizedBox(width: _gap),
+              Expanded(
+                  flex: 14,
+                  child: Text(t.album,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted)),
+            ],
+            const SizedBox(width: _gap),
+            SizedBox(
+                width: _timeW,
+                child: Text(formatDuration(Duration(milliseconds: t.durationMs)),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                        fontSize: 13, color: Uv.muted, fontFeatures: _tabular))),
+            const SizedBox(width: _gap),
+            SizedBox(
+              width: _moreW,
+              child: IconButton(
+                  tooltip: 'More actions',
+                  padding: EdgeInsets.zero,
+                  iconSize: 20,
+                  color: Uv.muted,
+                  style:
+                      IconButton.styleFrom(minimumSize: const Size.square(32)),
+                  icon: const Icon(Icons.more_horiz_rounded),
+                  onPressed: onMore),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhoneRow extends StatelessWidget {
+  const _PhoneRow(
+      {required this.track,
+      required this.number,
+      required this.playing,
+      required this.showAlbum,
+      required this.showCover,
+      required this.onTap,
+      required this.onMore});
+
+  final Track track;
+  final String number;
+  final bool playing;
+  final bool showAlbum;
+  final bool showCover;
+  final VoidCallback onTap;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = track;
+    final sub = [t.artist, if (showAlbum) t.album]
+        .where((s) => s.isNotEmpty)
+        .join(' · ');
+    return Material(
+      color: playing ? Uv.tint : Colors.transparent,
+      borderRadius: BorderRadius.circular(Uv.radiusRow),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Uv.radiusRow),
+        onTap: onTap,
+        onLongPress: onMore,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Row(children: [
+            if (showCover)
+              CoverPlaceholder(size: 44, radius: 10, seed: t.album)
+            else
+              SizedBox(width: 24, child: MutedText(number)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight:
+                                playing ? FontWeight.w600 : FontWeight.w500,
+                            color: playing ? Uv.accentText : Uv.text)),
+                    if (sub.isNotEmpty) MutedText(sub, size: 12, maxLines: 1),
+                  ]),
+            ),
+            const SizedBox(width: 8),
+            if (playing)
+              const Icon(Icons.graphic_eq_rounded,
+                  size: 16, color: Uv.accentText)
+            else
+              MutedText(formatDuration(Duration(milliseconds: t.durationMs))),
+            IconButton(
+                tooltip: 'More actions',
+                color: Uv.muted,
+                icon: const Icon(Icons.more_horiz_rounded),
+                onPressed: onMore),
+          ]),
+        ),
+      ),
     );
   }
 }

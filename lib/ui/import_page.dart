@@ -4,8 +4,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/theme.dart';
 import '../library/importer.dart';
 import '../providers.dart';
+import 'widgets/uv_widgets.dart';
 
 final _rootsProvider = FutureProvider.autoDispose<List<String>>(
     (ref) => ref.watch(servicesProvider).importRoots());
@@ -85,75 +87,194 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   Widget build(BuildContext context) {
     final roots = ref.watch(_rootsProvider).value ?? [];
     int count(ImportStatus st) => _results.where((r) => r.status == st).length;
-    final failed = _results.where((r) => r.status == ImportStatus.failed).toList();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Import')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        if (Platform.isWindows) ...[
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton.icon(
-              onPressed: _busy ? null : () => _addFolder(ImportMode.reference),
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: const Text('Add folder (keep files in place)'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _addFolder(ImportMode.copy),
-              icon: const Icon(Icons.copy),
-              label: const Text('Copy folder into library'),
-            ),
+    final failed =
+        _results.where((r) => r.status == ImportStatus.failed).toList();
+    final wide = isWide(context);
+    final pad = pagePadding(context);
+
+    final Widget sources;
+    if (Platform.isWindows) {
+      sources = _twoUp(wide, [
+        _SourceCard(
+          icon: Icons.folder_outlined,
+          title: 'Add a folder',
+          text: 'Files stay where they are. SnyBy remembers the folder and '
+              'picks up changes when you rescan.',
+          button: FilledButton.icon(
+            onPressed: _busy ? null : () => _addFolder(ImportMode.reference),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Choose folder'),
+          ),
+        ),
+        _SourceCard(
+          icon: Icons.download_rounded,
+          title: 'Copy into library',
+          text: 'Files are copied into the SnyBy library folder, so they stay '
+              'available even if the original folder moves.',
+          button: OutlinedButton.icon(
+            onPressed: _busy ? null : () => _addFolder(ImportMode.copy),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Choose folder'),
+          ),
+        ),
+      ]);
+    } else {
+      sources = _twoUp(wide, [
+        _SourceCard(
+          icon: Icons.audio_file_outlined,
+          title: 'Import files',
+          text: 'Pick songs from the Files app. They are copied into SnyBy '
+              'and play offline.',
+          button: FilledButton.icon(
+            onPressed: _busy ? null : _pickFiles,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Choose files'),
+          ),
+        ),
+        _SourceCard(
+          icon: Icons.inbox_outlined,
+          title: 'Scan inbox',
+          text: 'Drop files into Files › SnyBy › Inbox, then scan to add '
+              'them to your library.',
+          button: OutlinedButton.icon(
+            onPressed: _busy ? null : _scanInbox,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Scan inbox'),
+          ),
+        ),
+      ]);
+    }
+
+    final p = _progress;
+    final imported = count(ImportStatus.imported) + count(ImportStatus.revived);
+    Widget stat(int n, String label, {Color color = Uv.text}) => Text.rich(
+          TextSpan(children: [
+            TextSpan(
+                text: '$n',
+                style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            TextSpan(text: ' $label'),
           ]),
+          style: const TextStyle(fontSize: 13, color: Uv.muted),
+        );
+
+    return Scaffold(
+      body: ListView(padding: pad, children: [
+        const PageTitle('Import'),
+        const SizedBox(height: 16),
+        sources,
+        if (p != null) ...[
           const SizedBox(height: 16),
-          Text('Referenced folders', style: Theme.of(context).textTheme.titleMedium),
-          if (roots.isEmpty) const ListTile(title: Text('None yet')),
+          UvCard(gap: 10, children: [
+            Row(children: [
+              Expanded(
+                  child: SectionTitle(_busy ? 'Importing…' : 'Import finished')),
+              MutedText(p.total == 0 ? '' : '${p.processed} / ${p.total}'),
+            ]),
+            LinearProgressIndicator(
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+              value: p.total == 0 ? (_busy ? null : 1) : p.processed / p.total,
+            ),
+            Wrap(spacing: 24, runSpacing: 4, children: [
+              stat(imported, 'imported'),
+              stat(count(ImportStatus.duplicate), 'duplicates'),
+              stat(count(ImportStatus.skipped), 'skipped'),
+              stat(failed.length, 'failed',
+                  color: failed.isEmpty ? Uv.text : Uv.error),
+            ]),
+            for (final f in failed.take(50))
+              Row(children: [
+                Expanded(
+                    child: Text(f.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13))),
+                const SizedBox(width: 12),
+                Text(f.reason ?? 'Failed',
+                    style: const TextStyle(fontSize: 13, color: Uv.error)),
+              ]),
+          ]),
+        ],
+        if (Platform.isWindows) ...[
+          const SizedBox(height: 24),
+          const SectionTitle('Referenced folders'),
+          const SizedBox(height: 8),
+          if (roots.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: MutedText('No folders yet. Add one above.'),
+            ),
           for (final r in roots)
-            ListTile(
-              leading: const Icon(Icons.folder),
-              title: Text(r),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(
-                    tooltip: 'Rescan',
-                    icon: const Icon(Icons.refresh),
-                    onPressed: _busy ? null : () => _rescan(r)),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: Uv.border))),
+              child: Row(children: [
+                const Icon(Icons.folder_outlined, color: Uv.muted, size: 20),
+                const SizedBox(width: 14),
+                Expanded(
+                    child: Text(r,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w500))),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  onPressed: _busy ? null : () => _rescan(r),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Rescan'),
+                ),
                 IconButton(
                     tooltip: 'Stop watching this folder',
-                    icon: const Icon(Icons.close),
+                    color: Uv.muted,
+                    icon: const Icon(Icons.close_rounded, size: 20),
                     onPressed: () async {
                       await ref.read(servicesProvider).removeImportRoot(r);
                       ref.invalidate(_rootsProvider);
                     }),
               ]),
             ),
-        ] else ...[
-          FilledButton.icon(
-            onPressed: _busy ? null : _pickFiles,
-            icon: const Icon(Icons.audio_file),
-            label: const Text('Import files…'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _scanInbox,
-            icon: const Icon(Icons.inbox),
-            label: const Text('Scan inbox (Files › SnyBy › Inbox)'),
-          ),
-        ],
-        const SizedBox(height: 24),
-        if (_progress != null) ...[
-          LinearProgressIndicator(
-              value: _progress!.total == 0 ? (_busy ? null : 1) : _progress!.processed / _progress!.total),
-          const SizedBox(height: 8),
-          Text('${_progress!.processed} / ${_progress!.total} processed — '
-              '${count(ImportStatus.imported) + count(ImportStatus.revived)} imported, '
-              '${count(ImportStatus.duplicate)} duplicates, '
-              '${count(ImportStatus.skipped)} skipped, ${failed.length} failed'),
-          for (final f in failed.take(50))
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.error_outline),
-              title: Text(f.path, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(f.reason ?? ''),
-            ),
         ],
       ]),
     );
+  }
+}
+
+/// Two cards side by side on desktop, stacked on phone.
+Widget _twoUp(bool wide, List<Widget> cards) => wide
+    ? IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: cards[0]),
+          const SizedBox(width: 16),
+          Expanded(child: cards[1]),
+        ]),
+      )
+    : Column(children: [cards[0], const SizedBox(height: 12), cards[1]]);
+
+class _SourceCard extends StatelessWidget {
+  const _SourceCard(
+      {required this.icon,
+      required this.title,
+      required this.text,
+      required this.button});
+
+  final IconData icon;
+  final String title;
+  final String text;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) {
+    return UvCard(children: [
+      Align(
+          alignment: Alignment.centerLeft,
+          child: Icon(icon, color: Uv.accentText, size: 24)),
+      SectionTitle(title),
+      MutedText(text),
+      Align(alignment: Alignment.centerLeft, child: button),
+    ]);
   }
 }
