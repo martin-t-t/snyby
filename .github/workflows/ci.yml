@@ -41,6 +41,11 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-windows, path: SnyBy-windows.zip }
   ios:
+    # macOS minutes count 10x on a private repo (~110 of a run's ~130 billed
+    # minutes), so PRs and pushes skip this job. Release tags build the IPA in
+    # release.yml; start this workflow by hand (Actions › ci › Run workflow)
+    # to check the iOS build before a release.
+    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-15-intel # arm64 macOS queue kept timing out on this account
     steps:
