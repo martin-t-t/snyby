@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../core/hlc.dart';
+import '../core/logging.dart';
+import '../core/platform_paths.dart';
+import '../data/db/database.dart';
+import '../data/repo/device_identity.dart';
+import '../data/repo/library_repository.dart';
+import '../library/content_store.dart';
+import '../library/importer.dart';
+import '../library/tag_reader.dart';
+import '../player/audio_engine.dart';
+import '../player/player_service.dart';
+
+/// Everything the UI needs, built once at startup (overridable in tests).
+class AppServices {
+  AppServices({
+    required this.paths,
+    required this.db,
+    required this.identity,
+    required this.repo,
+    required this.store,
+    required this.importer,
+    required this.library,
+    required this.player,
+    required this.log,
+    required this.tags,
+  });
+
+  final PlatformPaths paths;
+  final AppDatabase db;
+  final DeviceIdentity identity;
+  final LibraryRepository repo;
+  final ContentStore store;
+  final Importer importer;
+  final LibraryService library;
+  final PlayerService player;
+  final AppLog log;
+  final TagReader tags;
+
+  static Future<AppServices> create({
+    required PlatformPaths paths,
+    required AudioEngine engine,
+    required AppLog log,
+  }) async {
+    final db = AppDatabase.file(File(p.join(paths.appSupport, 'snyby.db')));
+    final identity = await DeviceIdentity.loadOrCreate(db);
+    final clock = HlcClock(identity.deviceId);
+    await LibraryRepository.seedClock(db, clock);
+    final repo = LibraryRepository(db, clock, deviceId: identity.deviceId);
+    final store = ContentStore(paths.libraryRoot);
+    final tags = MetadataTagReader();
+    final importer = Importer(db: db, repo: repo, store: store, tags: tags);
+    final library = LibraryService(db: db, repo: repo, store: store);
+    final player = PlayerService(
+        repo: repo, engine: engine, resolvePath: library.resolvePath);
+    return AppServices(
+      paths: paths,
+      db: db,
+      identity: identity,
+      repo: repo,
+      store: store,
+      importer: importer,
+      library: library,
+      player: player,
+      log: log,
+      tags: tags,
+    );
+  }
+
+  // Referenced folders (Windows) live in device prefs.
+  static const _rootsKey = 'import_roots';
+
+  Future<List<String>> importRoots() async {
+    final raw = await repo.pref(_rootsKey);
+    return raw == null ? [] : (jsonDecode(raw) as List<dynamic>).cast<String>();
+  }
+
+  Future<void> addImportRoot(String root) async {
+    final roots = await importRoots();
+    if (!roots.contains(root)) {
+      await repo.setPref(_rootsKey, jsonEncode([...roots, root]));
+    }
+  }
+
+  Future<void> removeImportRoot(String root) async {
+    final roots = await importRoots()..remove(root);
+    await repo.setPref(_rootsKey, jsonEncode(roots));
+  }
+}

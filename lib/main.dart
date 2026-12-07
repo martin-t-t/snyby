@@ -1,8 +1,62 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
+import 'package:smtc_windows/smtc_windows.dart';
 
 import 'app/app.dart';
+import 'app/services.dart';
+import 'core/logging.dart';
+import 'core/platform_paths.dart';
+import 'player/media_kit_engine.dart';
+import 'player/media_session/audio_service_bridge.dart';
+import 'player/media_session/media_session_bridge.dart';
+import 'player/media_session/smtc_bridge.dart';
+import 'providers.dart';
 
-// Full bootstrap (media_kit, database, player, media session) arrives in Task 15.
-void main() {
-  runApp(const SnyByApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+
+  final paths = await PlatformPaths.resolve();
+  final log = AppLog(dir: p.join(paths.appSupport, 'logs'))..attach();
+  unawaited(log.prune());
+  FlutterError.onError = (d) {
+    Logger('flutter').severe(d.exceptionAsString(), d.exception, d.stack);
+    FlutterError.presentError(d);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    Logger('uncaught').severe('$e', e, st);
+    return true;
+  };
+
+  final services = await AppServices.create(
+      paths: paths, engine: MediaKitEngine(), log: log);
+
+  final MediaSessionBridge session;
+  if (Platform.isWindows) {
+    await SMTCWindows.initialize();
+    session = SmtcBridge();
+  } else if (Platform.isIOS) {
+    session = AudioServiceBridge();
+  } else {
+    session = NoopMediaSession();
+  }
+  try {
+    await session.init(services.player);
+  } catch (e, st) {
+    Logger('session').severe('media session init failed', e, st);
+  }
+  await services.player.restore();
+  Logger('app').info('SnyBy started on ${Platform.operatingSystem}');
+
+  runApp(ProviderScope(
+    overrides: [servicesProvider.overrideWithValue(services)],
+    child: const SnyByApp(),
+  ));
 }
