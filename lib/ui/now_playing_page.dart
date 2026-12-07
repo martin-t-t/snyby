@@ -1,20 +1,17 @@
-import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../app/theme.dart';
+import '../data/db/database.dart';
 import '../player/play_queue.dart';
+import '../player/player_service.dart';
 import '../providers.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 
-final _coverProvider =
-    FutureProvider.autoDispose.family<Uint8List?, String>((ref, contentHash) async {
-  final s = ref.watch(servicesProvider);
-  final path = await s.library.resolvePath(contentHash);
-  return path == null ? null : s.tags.readCover(path);
-});
+const _tabular = [FontFeature.tabularFigures()];
 
 class NowPlayingPage extends ConsumerWidget {
   const NowPlayingPage({super.key});
@@ -22,128 +19,346 @@ class NowPlayingPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(playerStateProvider).value;
-    final player = ref.read(playerProvider);
-    final repo = ref.read(repoProvider);
     final t = state?.nowPlaying;
-    final cover = t == null ? null : ref.watch(_coverProvider(t.contentHash)).value;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Now playing'),
-        actions: [
-          IconButton(
-            tooltip: 'Queue',
-            icon: const Icon(Icons.queue_music),
-            onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => const _QueueSheet()),
-          ),
-        ],
-      ),
-      body: state == null || t == null
-          ? const Center(child: Text('Nothing playing'))
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(children: [
-                  Expanded(
-                    child: Center(
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: cover != null
-                            ? ClipRRect(
-                                borderRadius:
-                                    BorderRadius.circular(Uv.radiusCard),
-                                child: Image.memory(cover, fit: BoxFit.cover))
-                            : LayoutBuilder(
-                                builder: (context, c) => CoverPlaceholder(
-                                    size: c.maxWidth, radius: Uv.radiusCard)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(t.title,
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineSmall
-                          ?.copyWith(fontSize: 22),
-                      textAlign: TextAlign.center,
-                      maxLines: 2),
-                  Text([t.artist, t.album].where((s) => s.isNotEmpty).join(' · '),
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      style: const TextStyle(fontSize: 14, color: Uv.muted)),
-                  Slider(
-                    value: state.position.inMilliseconds
-                        .clamp(0, state.duration.inMilliseconds)
-                        .toDouble(),
-                    max: state.duration.inMilliseconds.toDouble().clamp(1, double.infinity),
-                    onChanged: (v) => player.seek(Duration(milliseconds: v.round())),
-                  ),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(formatDuration(state.position),
-                        style: const TextStyle(fontSize: 12, color: Uv.muted)),
-                    Text(formatDuration(state.duration),
-                        style: const TextStyle(fontSize: 12, color: Uv.muted)),
-                  ]),
-                  const SizedBox(height: 8),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    IconButton(
-                      tooltip: 'Shuffle',
-                      isSelected: state.shuffle,
-                      style: uvToggleStyle,
-                      icon: const Icon(Icons.shuffle),
-                      onPressed: () => player.setShuffle(!state.shuffle),
-                    ),
-                    IconButton(
-                        tooltip: 'Previous',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_previous),
-                        onPressed: player.previous),
-                    PlayPauseButton(
-                        size: 64,
-                        playing: state.playing,
-                        onPressed: player.togglePlay),
-                    IconButton(
-                        tooltip: 'Next',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_next),
-                        onPressed: player.next),
-                    IconButton(
-                      tooltip: 'Repeat: ${state.repeat.name}',
-                      isSelected: state.repeat != RepeatMode.off,
-                      style: uvToggleStyle,
-                      icon: Icon(state.repeat == RepeatMode.one
-                          ? Icons.repeat_one
-                          : Icons.repeat),
-                      onPressed: () => player.setRepeat(RepeatMode.values[
-                          (state.repeat.index + 1) % RepeatMode.values.length]),
-                    ),
-                  ]),
-                  FutureBuilder(
-                    future: repo.statsFor(t.id),
-                    builder: (context, snap) {
-                      final fav = snap.data?.favorite ?? false;
-                      return IconButton(
-                        tooltip: fav ? 'Unfavorite' : 'Favorite',
-                        color: fav ? Uv.accentText : Uv.muted,
-                        icon: Icon(fav ? Icons.favorite : Icons.favorite_border),
-                        onPressed: () async {
-                          await repo.setFavorite(t.id, !fav);
-                          (context as Element).markNeedsBuild();
-                        },
-                      );
-                    },
-                  ),
+    final wide = isWide(context);
+    if (state == null || t == null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: pagePadding(context),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  BackLink('Library', onTap: () => backTo(context, '/library')),
+                  const Expanded(
+                      child: Center(
+                          child: MutedText('Nothing playing', size: 14))),
                 ]),
-              ),
-            ),
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      body: SafeArea(
+        child: wide
+            ? _DesktopNowPlaying(state: state, track: t)
+            : _PhoneNowPlaying(state: state, track: t),
+      ),
     );
   }
 }
 
-class _QueueSheet extends ConsumerWidget {
-  const _QueueSheet();
+class _DesktopNowPlaying extends ConsumerWidget {
+  const _DesktopNowPlaying({required this.state, required this.track});
+
+  final PlayerState state;
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final device = ref.watch(servicesProvider).identity.deviceName;
+    final t = track;
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 28, 12),
+        decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: Uv.border))),
+        child: Row(children: [
+          BackLink('Library', onTap: () => backTo(context, '/library')),
+          const Spacer(),
+          Container(
+            width: 8,
+            height: 8,
+            decoration:
+                const BoxDecoration(color: Uv.success, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          MutedText('Playing on $device'),
+        ]),
+      ),
+      Expanded(
+        child: Row(children: [
+          Expanded(
+            child: LayoutBuilder(builder: (context, c) {
+              final coverSize = math.max(
+                  160.0,
+                  math.min(420.0,
+                      math.min(c.maxHeight - 80, (c.maxWidth - 112) * 0.45)));
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
+                child: Row(children: [
+                  Artwork(
+                      contentHash: t.contentHash,
+                      seed: t.album,
+                      size: coverSize,
+                      radius: 24),
+                  const SizedBox(width: 56),
+                  Expanded(
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Eyebrow('Now playing'),
+                          const SizedBox(height: 14),
+                          PageTitle(t.title, size: 48, maxLines: 2),
+                          const SizedBox(height: 12),
+                          MutedText(
+                              [t.artist, t.album]
+                                  .where((s) => s.isNotEmpty)
+                                  .join(' · '),
+                              size: 18,
+                              maxLines: 2),
+                          const SizedBox(height: 24),
+                          _SeekBar(state: state),
+                          const SizedBox(height: 16),
+                          _Transport(state: state, spread: false),
+                          const SizedBox(height: 16),
+                          _FavoriteButton(trackId: t.id, outlined: true),
+                        ]),
+                  ),
+                ]),
+              );
+            }),
+          ),
+          Container(
+            width: 380,
+            padding: const EdgeInsets.fromLTRB(24, 24, 16, 16),
+            decoration: const BoxDecoration(
+              color: Uv.surface,
+              border: Border(left: BorderSide(color: Uv.border)),
+            ),
+            child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionTitle('Up next'),
+                  SizedBox(height: 12),
+                  Expanded(child: _QueueList()),
+                ]),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _PhoneNowPlaying extends StatelessWidget {
+  const _PhoneNowPlaying({required this.state, required this.track});
+
+  final PlayerState state;
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = track;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: Column(children: [
+        Row(children: [
+          IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              onPressed: () => backTo(context, '/library')),
+          const Expanded(child: Center(child: Eyebrow('Now playing'))),
+          IconButton(
+            tooltip: 'Queue',
+            icon: const Icon(Icons.queue_music_rounded),
+            onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (context) => SizedBox(
+                      height: MediaQuery.sizeOf(context).height * 0.75,
+                      child: const Padding(
+                        padding: EdgeInsets.fromLTRB(20, 0, 12, 16),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              PageTitle('Queue', size: 26),
+                              SizedBox(height: 12),
+                              Expanded(child: _QueueList()),
+                            ]),
+                      ),
+                    )),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, c) => Center(
+              child: Artwork(
+                  contentHash: t.contentHash,
+                  seed: t.album,
+                  size: math.min(c.maxWidth, c.maxHeight),
+                  radius: 24),
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PageTitle(t.title, size: 26, maxLines: 2),
+                  const SizedBox(height: 4),
+                  MutedText(
+                      [t.artist, t.album].where((s) => s.isNotEmpty).join(' · '),
+                      size: 15,
+                      maxLines: 1),
+                ]),
+          ),
+          _FavoriteButton(trackId: t.id),
+        ]),
+        const SizedBox(height: 16),
+        _SeekBar(state: state),
+        const SizedBox(height: 12),
+        _Transport(state: state, spread: true),
+      ]),
+    );
+  }
+}
+
+class _SeekBar extends ConsumerWidget {
+  const _SeekBar({required this.state});
+
+  final PlayerState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final player = ref.read(playerProvider);
+    const st = TextStyle(fontSize: 13, color: Uv.muted, fontFeatures: _tabular);
+    final total = state.duration.inMilliseconds;
+    return Column(children: [
+      SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 6,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        ),
+        child: Slider(
+          value: state.position.inMilliseconds.clamp(0, total).toDouble(),
+          max: total.toDouble().clamp(1, double.infinity),
+          onChanged: (v) => player.seek(Duration(milliseconds: v.round())),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(formatDuration(state.position), style: st),
+        Text(formatDuration(state.duration), style: st),
+      ]),
+    ]);
+  }
+}
+
+class _Transport extends ConsumerWidget {
+  const _Transport({required this.state, required this.spread});
+
+  final PlayerState state;
+
+  /// Spread across the width (phone) or packed to the left (desktop).
+  final bool spread;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final player = ref.read(playerProvider);
+    final gap = spread ? const Spacer() : const SizedBox(width: 18);
+    return Row(children: [
+      IconButton(
+        tooltip: 'Shuffle',
+        isSelected: state.shuffle,
+        style: uvToggleStyle,
+        icon: const Icon(Icons.shuffle_rounded),
+        onPressed: () => player.setShuffle(!state.shuffle),
+      ),
+      gap,
+      IconButton(
+          tooltip: 'Previous',
+          iconSize: 32,
+          icon: const Icon(Icons.skip_previous_rounded),
+          onPressed: player.previous),
+      gap,
+      PlayPauseButton(
+          size: 72, playing: state.playing, onPressed: player.togglePlay),
+      gap,
+      IconButton(
+          tooltip: 'Next',
+          iconSize: 32,
+          icon: const Icon(Icons.skip_next_rounded),
+          onPressed: player.next),
+      gap,
+      IconButton(
+        tooltip: 'Repeat: ${state.repeat.name}',
+        isSelected: state.repeat != RepeatMode.off,
+        style: uvToggleStyle,
+        icon: Icon(state.repeat == RepeatMode.one
+            ? Icons.repeat_one_rounded
+            : Icons.repeat_rounded),
+        onPressed: () => player.setRepeat(RepeatMode
+            .values[(state.repeat.index + 1) % RepeatMode.values.length]),
+      ),
+    ]);
+  }
+}
+
+class _FavoriteButton extends ConsumerStatefulWidget {
+  const _FavoriteButton({required this.trackId, this.outlined = false});
+
+  final String trackId;
+  final bool outlined;
+
+  @override
+  ConsumerState<_FavoriteButton> createState() => _FavoriteButtonState();
+}
+
+class _FavoriteButtonState extends ConsumerState<_FavoriteButton> {
+  bool? _fav;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FavoriteButton old) {
+    super.didUpdateWidget(old);
+    if (old.trackId != widget.trackId) {
+      _fav = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final id = widget.trackId;
+    final s = await ref.read(repoProvider).statsFor(id);
+    if (mounted && id == widget.trackId) {
+      setState(() => _fav = s?.favorite ?? false);
+    }
+  }
+
+  Future<void> _toggle() async {
+    final next = !(_fav ?? false);
+    setState(() => _fav = next);
+    await ref.read(repoProvider).setFavorite(widget.trackId, next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fav = _fav ?? false;
+    return IconButton(
+      tooltip: fav ? 'Unfavorite' : 'Favorite',
+      isSelected: fav,
+      style: widget.outlined
+          ? uvToggleStyle.merge(uvOutlinedIconStyle)
+          : uvToggleStyle,
+      icon: Icon(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+      onPressed: _fav == null ? null : _toggle,
+    );
+  }
+}
+
+/// The play queue: tap to jump, drag to reorder, × to remove.
+class _QueueList extends ConsumerWidget {
+  const _QueueList();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -151,33 +366,78 @@ class _QueueSheet extends ConsumerWidget {
     final player = ref.read(playerProvider);
     final q = state?.queue;
     if (q == null || q.isEmpty) {
-      return const SizedBox(height: 200, child: Center(child: Text('Queue is empty')));
+      return const Center(child: MutedText('Queue is empty', size: 14));
     }
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.7,
-      child: FutureBuilder(
-        future: Future.wait(q.order.map(ref.read(repoProvider).trackById)),
-        builder: (context, snap) {
-          final tracks = snap.data;
-          if (tracks == null) return const Center(child: CircularProgressIndicator());
-          return ReorderableListView.builder(
-            itemCount: tracks.length,
-            onReorderItem: (from, to) => player.move(from, to),
-            itemBuilder: (context, i) => ListTile(
+    return FutureBuilder(
+      future: Future.wait(q.order.map(ref.read(repoProvider).trackById)),
+      builder: (context, snap) {
+        final tracks = snap.data;
+        if (tracks == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return ReorderableListView.builder(
+          buildDefaultDragHandles: false,
+          itemCount: tracks.length,
+          onReorderItem: (from, to) => player.move(from, to),
+          itemBuilder: (context, i) {
+            final t = tracks[i];
+            final current = i == q.index;
+            return Material(
               key: ValueKey('$i-${q.order[i]}'),
-              selected: i == q.index,
-              title: Text(tracks[i]?.title ?? '?', maxLines: 1),
-              subtitle: Text(tracks[i]?.artist ?? '', maxLines: 1),
-              onTap: () => player.jumpTo(i),
-              trailing: IconButton(
-                tooltip: 'Remove from queue',
-                icon: const Icon(Icons.close),
-                onPressed: () => player.removeAt(i),
+              color: current ? Uv.tint : Colors.transparent,
+              borderRadius: BorderRadius.circular(Uv.radiusRow),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(Uv.radiusRow),
+                onTap: () => player.jumpTo(i),
+                child: SizedBox(
+                  height: 56,
+                  child: Row(children: [
+                    ReorderableDragStartListener(
+                      index: i,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Icon(Icons.drag_indicator_rounded,
+                            color: Uv.muted, size: 18),
+                      ),
+                    ),
+                    CoverPlaceholder(size: 40, radius: 10, seed: t?.album ?? ''),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t?.title ?? '?',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: current
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: current ? Uv.accentText : Uv.text)),
+                            MutedText(t?.artist ?? '', size: 12, maxLines: 1),
+                          ]),
+                    ),
+                    if (t != null)
+                      Text(formatDuration(Duration(milliseconds: t.durationMs)),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              color: Uv.muted,
+                              fontFeatures: _tabular)),
+                    IconButton(
+                      tooltip: 'Remove from queue',
+                      color: Uv.muted,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => player.removeAt(i),
+                    ),
+                  ]),
+                ),
               ),
-            ),
-          );
-        },
-      ),
+            );
+          },
+        );
+      },
     );
   }
 }
