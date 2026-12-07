@@ -3,9 +3,11 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
+import '../app/theme.dart';
 import '../player/play_queue.dart';
 import '../providers.dart';
 import 'widgets/track_list.dart';
+import 'widgets/uv_widgets.dart';
 
 final _coverProvider =
     FutureProvider.autoDispose.family<Uint8List?, String>((ref, contentHash) async {
@@ -50,23 +52,27 @@ class NowPlayingPage extends ConsumerWidget {
                         aspectRatio: 1,
                         child: cover != null
                             ? ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius:
+                                    BorderRadius.circular(Uv.radiusCard),
                                 child: Image.memory(cover, fit: BoxFit.cover))
-                            : Container(
-                                decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: const Icon(Icons.music_note, size: 96)),
+                            : LayoutBuilder(
+                                builder: (context, c) => CoverPlaceholder(
+                                    size: c.maxWidth, radius: Uv.radiusCard)),
                       ),
                     ),
                   ),
                   const SizedBox(height: 24),
                   Text(t.title,
-                      style: Theme.of(context).textTheme.titleLarge,
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(fontSize: 22),
                       textAlign: TextAlign.center,
                       maxLines: 2),
                   Text([t.artist, t.album].where((s) => s.isNotEmpty).join(' · '),
-                      textAlign: TextAlign.center, maxLines: 1),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      style: const TextStyle(fontSize: 14, color: Uv.muted)),
                   Slider(
                     value: state.position.inMilliseconds
                         .clamp(0, state.duration.inMilliseconds)
@@ -75,14 +81,19 @@ class NowPlayingPage extends ConsumerWidget {
                     onChanged: (v) => player.seek(Duration(milliseconds: v.round())),
                   ),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(formatDuration(state.position)),
-                    Text(formatDuration(state.duration)),
+                    Text(formatDuration(state.position),
+                        style: const TextStyle(fontSize: 12, color: Uv.muted)),
+                    Text(formatDuration(state.duration),
+                        style: const TextStyle(fontSize: 12, color: Uv.muted)),
                   ]),
                   const SizedBox(height: 8),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                     IconButton(
                       tooltip: 'Shuffle',
                       isSelected: state.shuffle,
+                      style: IconButton.styleFrom(
+                          foregroundColor: Uv.muted,
+                          selectedForegroundColor: Uv.accentText),
                       icon: const Icon(Icons.shuffle),
                       onPressed: () => player.setShuffle(!state.shuffle),
                     ),
@@ -91,10 +102,9 @@ class NowPlayingPage extends ConsumerWidget {
                         iconSize: 36,
                         icon: const Icon(Icons.skip_previous),
                         onPressed: player.previous),
-                    IconButton.filled(
-                        tooltip: state.playing ? 'Pause' : 'Play',
-                        iconSize: 48,
-                        icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
+                    PlayPauseButton(
+                        size: 64,
+                        playing: state.playing,
                         onPressed: player.togglePlay),
                     IconButton(
                         tooltip: 'Next',
@@ -104,6 +114,9 @@ class NowPlayingPage extends ConsumerWidget {
                     IconButton(
                       tooltip: 'Repeat: ${state.repeat.name}',
                       isSelected: state.repeat != RepeatMode.off,
+                      style: IconButton.styleFrom(
+                          foregroundColor: Uv.muted,
+                          selectedForegroundColor: Uv.accentText),
                       icon: Icon(state.repeat == RepeatMode.one
                           ? Icons.repeat_one
                           : Icons.repeat),
@@ -117,6 +130,7 @@ class NowPlayingPage extends ConsumerWidget {
                       final fav = snap.data?.favorite ?? false;
                       return IconButton(
                         tooltip: fav ? 'Unfavorite' : 'Favorite',
+                        color: fav ? Uv.accentText : Uv.muted,
                         icon: Icon(fav ? Icons.favorite : Icons.favorite_border),
                         onPressed: () async {
                           await repo.setFavorite(t.id, !fav);
