@@ -1,0 +1,177 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/player/audio_engine.dart';
+import 'package:snyby/player/play_queue.dart';
+import 'package:snyby/player/player_service.dart';
+
+class FakeEngine implements AudioEngine {
+  final pos = StreamController<Duration>.broadcast(sync: true);
+  final dur = StreamController<Duration>.broadcast(sync: true);
+  final play_ = StreamController<bool>.broadcast(sync: true);
+  final done = StreamController<void>.broadcast(sync: true);
+  final idx = StreamController<int>.broadcast(sync: true);
+
+  List<String> paths = [];
+  int index = -1;
+  Duration startedAt = Duration.zero;
+  bool autoplayed = false;
+  RepeatMode repeat = RepeatMode.off;
+  final seeks = <Duration>[];
+
+  @override
+  Stream<Duration> get position => pos.stream;
+  @override
+  Stream<Duration> get duration => dur.stream;
+  @override
+  Stream<bool> get playing => play_.stream;
+  @override
+  Stream<void> get completed => done.stream;
+  @override
+  Stream<int> get indexChanged => idx.stream;
+
+  @override
+  Future<void> setPlaylist(List<String> filePaths,
+      {int startIndex = 0, Duration start = Duration.zero, bool autoplay = true}) async {
+    paths = filePaths;
+    index = startIndex;
+    startedAt = start;
+    autoplayed = autoplay;
+  }
+
+  @override
+  Future<void> jump(int i) async {
+    index = i;
+    idx.add(i);
+  }
+
+  @override
+  Future<void> play() async => play_.add(true);
+  @override
+  Future<void> pause() async => play_.add(false);
+  @override
+  Future<void> seek(Duration d) async => seeks.add(d);
+  @override
+  Future<void> setRepeat(RepeatMode mode) async => repeat = mode;
+  @override
+  Future<void> setVolume(double v) async {}
+  @override
+  Future<void> setAudioFilter(String? lavfi) async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late FakeEngine engine;
+  late PlayerService player;
+  late List<String> ids;
+  final available = <String, String>{};
+
+  Future<String> addTrack(String c, String title) async {
+    final hash = c * 64;
+    final t = await repo.createTrack(
+        NewTrack(contentHash: hash, title: title, fileExt: 'mp3', fileSize: 1));
+    available[hash] = '/music/$title.mp3';
+    return t.id;
+  }
+
+  setUp(() async {
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('d'), deviceId: 'd');
+    engine = FakeEngine();
+    available.clear();
+    ids = [
+      await addTrack('a', 'A'),
+      await addTrack('b', 'B'),
+      await addTrack('c', 'C'),
+    ];
+    player = PlayerService(
+        repo: repo, engine: engine, resolvePath: (h) async => available[h]);
+  });
+  tearDown(() => db.close());
+
+  test('playTracks loads resolved paths and starts at index', () async {
+    await player.playTracks(ids, start: 1);
+    expect(engine.paths, ['/music/A.mp3', '/music/B.mp3', '/music/C.mp3']);
+    expect(engine.index, 1);
+    expect(engine.autoplayed, isTrue);
+    expect(player.state.nowPlaying!.title, 'B');
+  });
+
+  test('tracks without a local file are skipped and reported', () async {
+    available.remove('b' * 64);
+    final reported = <List<String>>[];
+    player.missing.listen(reported.add);
+    await player.playTracks(ids, start: 1); // start track is missing
+    expect(engine.paths, ['/music/A.mp3', '/music/C.mp3']);
+    expect(engine.index, 1); // next playable (C) takes its place
+    expect(player.state.nowPlaying!.title, 'C');
+    await Future<void>.delayed(Duration.zero);
+    expect(reported.single, [ids[1]]);
+  });
+
+  test('engine gapless advance updates queue and nowPlaying', () async {
+    await player.playTracks(ids);
+    engine.idx.add(2);
+    expect(player.state.queue.index, 2);
+    expect(player.state.nowPlaying!.title, 'C');
+  });
+
+  test('previous restarts the track after 3 s, otherwise goes back', () async {
+    await player.playTracks(ids, start: 1);
+    engine.pos.add(const Duration(seconds: 10));
+    await player.previous();
+    expect(engine.seeks.last, Duration.zero);
+    expect(engine.index, 1);
+    engine.pos.add(const Duration(seconds: 1));
+    await player.previous();
+    expect(engine.index, 0);
+  });
+
+  test('repeat mode is forwarded to the engine', () async {
+    await player.playTracks(ids);
+    await player.setRepeat(RepeatMode.one);
+    expect(engine.repeat, RepeatMode.one);
+    expect(player.state.repeat, RepeatMode.one);
+  });
+
+  test('shuffle keeps the current track and position', () async {
+    await player.playTracks(ids, start: 2);
+    engine.play_.add(true);
+    engine.pos.add(const Duration(seconds: 42));
+    await player.setShuffle(true);
+    expect(player.state.shuffle, isTrue);
+    expect(player.state.queue.current, ids[2]);
+    expect(engine.paths[engine.index], '/music/C.mp3');
+    expect(engine.startedAt, const Duration(seconds: 42));
+    await player.setShuffle(false);
+    expect(player.state.queue.order, ids);
+  });
+
+  test('restore reloads last queue paused at the saved position', () async {
+    await player.playTracks(ids, start: 2);
+    engine.pos.add(const Duration(seconds: 30));
+    engine.play_.add(false); // pause persists
+    await Future<void>.delayed(Duration.zero);
+    final engine2 = FakeEngine();
+    final player2 = PlayerService(
+        repo: repo, engine: engine2, resolvePath: (h) async => available[h]);
+    await player2.restore();
+    expect(engine2.index, 2);
+    expect(engine2.autoplayed, isFalse);
+    expect(engine2.startedAt, const Duration(seconds: 30));
+    expect(player2.state.nowPlaying!.title, 'C');
+  });
+
+  test('playNext inserts after current', () async {
+    await player.playTracks([ids[0], ids[1]]);
+    await player.playNext([ids[2]]);
+    expect(player.state.queue.order, [ids[0], ids[2], ids[1]]);
+    expect(engine.paths, ['/music/A.mp3', '/music/C.mp3', '/music/B.mp3']);
+  });
+}

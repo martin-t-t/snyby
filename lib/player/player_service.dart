@@ -1,0 +1,286 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:logging/logging.dart';
+
+import '../data/db/database.dart';
+import '../data/repo/library_repository.dart';
+import 'audio_engine.dart';
+import 'play_queue.dart';
+import 'stats_recorder.dart';
+
+final _log = Logger('player');
+
+/// Resolves a track's content hash to a playable absolute path (or null).
+typedef PathResolver = Future<String?> Function(String contentHash);
+
+class PlayerState {
+  const PlayerState({
+    this.queue = PlayQueue.empty,
+    this.nowPlaying,
+    this.playing = false,
+    this.position = Duration.zero,
+    this.duration = Duration.zero,
+  });
+
+  final PlayQueue queue;
+  final Track? nowPlaying;
+  final bool playing;
+  final Duration position;
+  final Duration duration;
+
+  RepeatMode get repeat => queue.repeat;
+  bool get shuffle => queue.isShuffled;
+
+  PlayerState copyWith({
+    PlayQueue? queue,
+    Track? nowPlaying,
+    bool clearNowPlaying = false,
+    bool? playing,
+    Duration? position,
+    Duration? duration,
+  }) =>
+      PlayerState(
+        queue: queue ?? this.queue,
+        nowPlaying: clearNowPlaying ? null : (nowPlaying ?? this.nowPlaying),
+        playing: playing ?? this.playing,
+        position: position ?? this.position,
+        duration: duration ?? this.duration,
+      );
+}
+
+/// Glues queue + engine + stats. The engine playlist always mirrors
+/// `queue.order` (same indexes), so gapless advance inside the engine maps
+/// directly onto the queue.
+class PlayerService {
+  PlayerService({
+    required this.repo,
+    required this.engine,
+    required this.resolvePath,
+    StatsRecorder? stats,
+  }) : stats = stats ?? StatsRecorder(repo) {
+    _subs = [
+      engine.indexChanged.listen(_onIndex),
+      engine.playing.listen(_onPlaying),
+      engine.position.listen(_onPosition),
+      engine.duration.listen(_onDuration),
+      engine.completed.listen((_) => _onCompleted()),
+    ];
+  }
+
+  final LibraryRepository repo;
+  final AudioEngine engine;
+  final PathResolver resolvePath;
+  final StatsRecorder stats;
+  late final List<StreamSubscription<Object?>> _subs;
+
+  static const _prefKey = 'player_queue';
+
+  final _state = StreamController<PlayerState>.broadcast();
+  final _missing = StreamController<List<String>>.broadcast();
+  PlayerState _current = const PlayerState();
+  final Map<String, String> _paths = {};
+  final Map<String, Track> _tracks = {};
+
+  PlayerState get state => _current;
+  Stream<PlayerState> get states => _state.stream;
+
+  /// Track ids that could not be played (no usable local file).
+  Stream<List<String>> get missing => _missing.stream;
+
+  void _emit(PlayerState s) {
+    _current = s;
+    if (!_state.isClosed) _state.add(s);
+  }
+
+  // ------------------------------------------------------------- commands
+
+  Future<void> playTracks(List<String> trackIds,
+      {int start = 0, bool autoplay = true, Duration from = Duration.zero}) async {
+    final playable = <String>[];
+    final missing = <String>[];
+    // Index of the start track among playable ones; if the start track is
+    // missing, the next playable track takes its place.
+    var startIndex = 0;
+    for (var i = 0; i < trackIds.length; i++) {
+      if (i == start) startIndex = playable.length;
+      final id = trackIds[i];
+      if (await _prepare(id)) {
+        playable.add(id);
+      } else {
+        missing.add(id);
+      }
+    }
+    if (missing.isNotEmpty) _missing.add(missing);
+    if (playable.isEmpty) return;
+    startIndex = startIndex.clamp(0, playable.length - 1);
+    final q = PlayQueue.from(playable,
+        startIndex: startIndex, repeat: _current.queue.repeat);
+    await _load(q, from: from, autoplay: autoplay);
+  }
+
+  Future<bool> _prepare(String trackId) async {
+    if (_paths.containsKey(trackId)) return true;
+    final t = await repo.trackById(trackId);
+    if (t == null || t.deleted) return false;
+    final path = await resolvePath(t.contentHash);
+    if (path == null) return false;
+    _paths[trackId] = path;
+    _tracks[trackId] = t;
+    return true;
+  }
+
+  Future<void> _load(PlayQueue q,
+      {Duration from = Duration.zero, bool autoplay = true}) async {
+    final cur = q.current;
+    _emit(_current.copyWith(
+        queue: q,
+        nowPlaying: cur == null ? null : _tracks[cur],
+        clearNowPlaying: cur == null,
+        position: from));
+    if (cur == null) return;
+    _startStats(cur, from);
+    await engine.setRepeat(q.repeat);
+    await engine.setPlaylist([for (final id in q.order) _paths[id]!],
+        startIndex: q.index, start: from, autoplay: autoplay);
+    await _persist();
+  }
+
+  void _startStats(String id, Duration from) => stats.startTrack(
+      id, Duration(milliseconds: _tracks[id]?.durationMs ?? 0),
+      from: from);
+
+  Future<void> play() => engine.play();
+  Future<void> pause() => engine.pause();
+  Future<void> togglePlay() => _current.playing ? pause() : play();
+  Future<void> seek(Duration d) => engine.seek(d);
+
+  Future<void> next() async {
+    final q = _current.queue.next();
+    if (q.index != _current.queue.index) await engine.jump(q.index);
+  }
+
+  /// Restarts the track if more than 3 s in, otherwise goes to the previous one.
+  Future<void> previous() async {
+    if (_current.position > const Duration(seconds: 3)) {
+      await engine.seek(Duration.zero);
+      return;
+    }
+    final q = _current.queue.previous();
+    if (q.index != _current.queue.index) {
+      await engine.jump(q.index);
+    } else {
+      await engine.seek(Duration.zero);
+    }
+  }
+
+  Future<void> jumpTo(int index) => engine.jump(index);
+
+  Future<void> setRepeat(RepeatMode mode) async {
+    _emit(_current.copyWith(queue: _current.queue.withRepeat(mode)));
+    await engine.setRepeat(mode);
+    await _persist();
+  }
+
+  Future<void> setShuffle(bool on) async {
+    final q = on ? _current.queue.shuffle() : _current.queue.unshuffle();
+    await _reload(q);
+  }
+
+  Future<void> playNext(List<String> ids) => _edit(ids, (q, ok) => q.playNext(ok));
+  Future<void> append(List<String> ids) => _edit(ids, (q, ok) => q.append(ok));
+  Future<void> removeAt(int i) => _reload(_current.queue.removeAt(i));
+  Future<void> move(int from, int to) => _reload(_current.queue.move(from, to));
+
+  Future<void> _edit(
+      List<String> ids, PlayQueue Function(PlayQueue, List<String>) op) async {
+    final ok = <String>[];
+    for (final id in ids) {
+      if (await _prepare(id)) ok.add(id);
+    }
+    if (ok.isEmpty) return;
+    if (_current.queue.isEmpty) return playTracks(ok);
+    await _reload(op(_current.queue, ok));
+  }
+
+  /// Rebuilds the engine playlist keeping the current track and position.
+  Future<void> _reload(PlayQueue q) async {
+    final sameTrack = q.current == _current.queue.current;
+    await _load(q,
+        from: sameTrack ? _current.position : Duration.zero,
+        autoplay: _current.playing);
+  }
+
+  /// Restores the last session's queue, paused.
+  Future<void> restore() async {
+    final raw = await repo.pref(_prefKey);
+    if (raw == null) return;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final ids = (m['ids'] as List<dynamic>).cast<String>();
+      final index = m['index'] as int;
+      final pos = Duration(milliseconds: m['positionMs'] as int);
+      final repeat = RepeatMode.values.byName(m['repeat'] as String);
+      _emit(_current.copyWith(queue: _current.queue.withRepeat(repeat)));
+      await playTracks(ids, start: index, autoplay: false, from: pos);
+    } catch (e) {
+      _log.warning('could not restore queue: $e');
+    }
+  }
+
+  Future<void> _persist() async {
+    final q = _current.queue;
+    await repo.setPref(
+        _prefKey,
+        jsonEncode({
+          'ids': q.order,
+          'index': q.index,
+          'positionMs': _current.position.inMilliseconds,
+          'repeat': q.repeat.name,
+        }));
+  }
+
+  // --------------------------------------------------------- engine events
+
+  void _onIndex(int i) {
+    final q = _current.queue;
+    if (i < 0 || i >= q.order.length || i == q.index) return;
+    final nq = q.jumpTo(i);
+    final id = nq.current!;
+    _emit(_current.copyWith(
+        queue: nq, nowPlaying: _tracks[id], position: Duration.zero));
+    _startStats(id, Duration.zero);
+    unawaited(_persist());
+  }
+
+  void _onPlaying(bool playing) {
+    _emit(_current.copyWith(playing: playing));
+    unawaited(stats.onPlaying(playing));
+    if (!playing) unawaited(_persist());
+  }
+
+  void _onPosition(Duration p) {
+    _emit(_current.copyWith(position: p));
+    unawaited(stats.onPosition(p));
+  }
+
+  void _onDuration(Duration d) {
+    _emit(_current.copyWith(duration: d));
+    stats.setDuration(d);
+  }
+
+  Future<void> _onCompleted() async {
+    await stats.onCompleted();
+  }
+
+  Future<void> dispose() async {
+    await stats.stop();
+    await _persist();
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    await _state.close();
+    await _missing.close();
+    await engine.dispose();
+  }
+}
