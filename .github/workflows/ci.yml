@@ -4,7 +4,9 @@ on:
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 # Supply chain: third-party actions are pinned to full commit SHAs (tag in trailing comment).
 jobs:
   test:
