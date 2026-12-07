@@ -10,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
-      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { channel: stable, cache: true }
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get
@@ -22,24 +22,24 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
-      - uses: dtolnay/rust-toolchain@__SHA_RUST__ # master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: stable }
-      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter build windows --release
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SnyBy-windows.zip
         shell: pwsh
-      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-windows, path: SnyBy-windows.zip }
   ios:
     needs: test
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
-      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
@@ -49,5 +49,5 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry SnyBy.ipa Payload
-      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-ios, path: SnyBy.ipa }

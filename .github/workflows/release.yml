@@ -3,28 +3,28 @@ on:
   push: { tags: ['v*'] }
 permissions: { contents: read }
 env:
-  FLUTTER_VERSION: __FLUTTER_VERSION__
+  FLUTTER_VERSION: 3.50.2
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
-      - uses: dtolnay/rust-toolchain@__SHA_RUST__ # master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: stable }
-      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter build windows --release
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SnyBy-windows.zip
         shell: pwsh
-      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-windows, path: SnyBy-windows.zip }
   ios:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
-      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
@@ -33,17 +33,17 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry SnyBy.ipa Payload
-      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-ios, path: SnyBy.ipa }
   publish:
     needs: [windows, ios]
     runs-on: ubuntu-latest
     permissions: { contents: write, id-token: write, attestations: write }
     steps:
-      - uses: actions/download-artifact@__SHA_DOWNLOAD__ # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { merge-multiple: true }
       - run: sha256sum SnyBy-windows.zip SnyBy.ipa > SHA256SUMS.txt
-      - uses: actions/attest-build-provenance@__SHA_ATTEST__ # v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with: { subject-path: 'SnyBy-windows.zip,SnyBy.ipa' }
-      - uses: softprops/action-gh-release@__SHA_GHRELEASE__ # v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with: { files: 'SnyBy-windows.zip,SnyBy.ipa,SHA256SUMS.txt' }
