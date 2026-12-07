@@ -91,9 +91,7 @@ class NowPlayingPage extends ConsumerWidget {
                     IconButton(
                       tooltip: 'Shuffle',
                       isSelected: state.shuffle,
-                      style: IconButton.styleFrom(
-                          foregroundColor: Uv.muted,
-                          selectedForegroundColor: Uv.accentText),
+                      style: uvToggleStyle,
                       icon: const Icon(Icons.shuffle),
                       onPressed: () => player.setShuffle(!state.shuffle),
                     ),
@@ -114,9 +112,7 @@ class NowPlayingPage extends ConsumerWidget {
                     IconButton(
                       tooltip: 'Repeat: ${state.repeat.name}',
                       isSelected: state.repeat != RepeatMode.off,
-                      style: IconButton.styleFrom(
-                          foregroundColor: Uv.muted,
-                          selectedForegroundColor: Uv.accentText),
+                      style: uvToggleStyle,
                       icon: Icon(state.repeat == RepeatMode.one
                           ? Icons.repeat_one
                           : Icons.repeat),

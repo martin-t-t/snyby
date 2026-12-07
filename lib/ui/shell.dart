@@ -325,9 +325,7 @@ class _ShuffleButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
         tooltip: 'Shuffle',
         isSelected: state.shuffle,
-        style: IconButton.styleFrom(
-            foregroundColor: Uv.muted,
-            selectedForegroundColor: Uv.accentText),
+        style: uvToggleStyle,
         icon: const Icon(Icons.shuffle_rounded, size: 20),
         onPressed: () => player.setShuffle(!state.shuffle),
       );
@@ -343,9 +341,7 @@ class _RepeatButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
         tooltip: 'Repeat: ${state.repeat.name}',
         isSelected: state.repeat != RepeatMode.off,
-        style: IconButton.styleFrom(
-            foregroundColor: Uv.muted,
-            selectedForegroundColor: Uv.accentText),
+        style: uvToggleStyle,
         icon: Icon(
             state.repeat == RepeatMode.one
                 ? Icons.repeat_one_rounded

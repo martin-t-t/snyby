@@ -2,6 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 
+/// Icon toggle style: muted when off, accent text colour when selected.
+final ButtonStyle uvToggleStyle = ButtonStyle(
+  foregroundColor: WidgetStateProperty.resolveWith(
+      (s) => s.contains(WidgetState.selected) ? Uv.accentText : Uv.muted),
+);
+
 /// Round accent play/pause button (Ultraviolet `play_btn`).
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton(
