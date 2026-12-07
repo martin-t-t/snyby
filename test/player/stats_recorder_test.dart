@@ -1,0 +1,76 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/player/stats_recorder.dart';
+
+void main() {
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late StatsRecorder rec;
+  late String id;
+
+  setUp(() async {
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('d'), deviceId: 'd');
+    rec = StatsRecorder(repo, nowMillis: () => 777);
+    id = (await repo.createTrack(const NewTrack(
+            contentHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            title: 't',
+            fileExt: 'mp3',
+            fileSize: 1)))
+        .id;
+  });
+  tearDown(() => db.close());
+
+  Future<void> playSeconds(int from, int to) async {
+    for (var s = from; s <= to; s++) {
+      await rec.onPosition(Duration(seconds: s));
+    }
+  }
+
+  test('counts once at 50 % of duration', () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await playSeconds(0, 29);
+    expect(await repo.playCount(id), 0);
+    await playSeconds(30, 59);
+    expect(await repo.playCount(id), 1);
+    expect((await repo.statsFor(id))!.lastPlayedAt, 777);
+  });
+
+  test('counts at 4 minutes for long tracks', () async {
+    rec.startTrack(id, const Duration(minutes: 20));
+    await rec.onPlaying(true);
+    await playSeconds(0, 239);
+    expect(await repo.playCount(id), 0);
+    await playSeconds(240, 241);
+    expect(await repo.playCount(id), 1);
+  });
+
+  test('seeking forward does not count as listening', () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await rec.onPosition(Duration.zero);
+    await rec.onPosition(const Duration(seconds: 55));
+    expect(await repo.playCount(id), 0);
+  });
+
+  test('position saved every 10 s and on pause', () async {
+    rec.startTrack(id, const Duration(minutes: 10));
+    await rec.onPlaying(true);
+    await playSeconds(0, 10);
+    expect((await repo.statsFor(id))!.positionMs, 10000);
+    await playSeconds(11, 13);
+    await rec.onPlaying(false);
+    expect((await repo.statsFor(id))!.positionMs, 13000);
+  });
+
+  test('completed resets position to 0', () async {
+    rec.startTrack(id, const Duration(seconds: 30));
+    await rec.onPlaying(true);
+    await playSeconds(0, 20);
+    await rec.onCompleted();
+    expect((await repo.statsFor(id))!.positionMs, 0);
+  });
+}

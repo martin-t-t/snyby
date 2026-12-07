@@ -1,0 +1,42 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+/// Where SnyBy keeps its files on the current platform.
+class PlatformPaths {
+  PlatformPaths({required this.libraryRoot, required this.appSupport});
+
+  /// Content store root (`objects/`, `Inbox/` on iOS).
+  final String libraryRoot;
+
+  /// Database, logs, identity.
+  final String appSupport;
+
+  String get inbox => p.join(libraryRoot, 'Inbox');
+
+  static Future<PlatformPaths> resolve() async {
+    final support = (await getApplicationSupportDirectory()).path;
+    final String root;
+    if (Platform.isWindows) {
+      root = p.join(Platform.environment['USERPROFILE']!, 'Music', 'SnyBy');
+    } else {
+      root = p.join((await getApplicationDocumentsDirectory()).path, 'SnyBy');
+    }
+    await Directory(root).create(recursive: true);
+    if (Platform.isIOS) {
+      await Directory(p.join(root, 'Inbox')).create(recursive: true);
+    }
+    return PlatformPaths(libraryRoot: root, appSupport: support);
+  }
+
+  /// Converts a store path relative to [libraryRoot] (POSIX separators, as
+  /// stored in the DB) to an absolute platform path.
+  String absoluteStorePath(String relativePosix) =>
+      p.joinAll([libraryRoot, ...p.posix.split(relativePosix)]);
+
+  /// Converts an absolute path inside [libraryRoot] to the POSIX relative form
+  /// stored in the DB.
+  String relativeStorePath(String absolute) =>
+      p.posix.joinAll(p.split(p.relative(absolute, from: libraryRoot)));
+}

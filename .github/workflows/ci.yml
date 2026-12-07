@@ -1,0 +1,53 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
+# Supply chain: third-party actions are pinned to full commit SHAs (tag in trailing comment).
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
+      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+        with: { channel: stable, cache: true }
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter analyze
+      - run: flutter test
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
+      - uses: dtolnay/rust-toolchain@__SHA_RUST__ # master
+        with: { toolchain: stable }
+      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SnyBy-windows.zip
+        shell: pwsh
+      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+        with: { name: SnyBy-windows, path: SnyBy-windows.zip }
+  ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@__SHA_CHECKOUT__ # v4
+      - uses: subosito/flutter-action@__SHA_FLUTTER__ # v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry SnyBy.ipa Payload
+      - uses: actions/upload-artifact@__SHA_UPLOAD__ # v4
+        with: { name: SnyBy-ios, path: SnyBy.ipa }
