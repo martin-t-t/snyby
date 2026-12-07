@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:smtc_windows/smtc_windows.dart';
 
 import 'app/app.dart';
+import 'app/font_licenses.dart';
 import 'app/services.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
@@ -22,6 +23,7 @@ import 'providers.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  registerFontLicenses();
 
   final paths = await PlatformPaths.resolve();
   final log = AppLog(dir: p.join(paths.appSupport, 'logs'))..attach();

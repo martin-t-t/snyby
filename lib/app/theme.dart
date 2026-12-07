@@ -14,10 +14,10 @@ abstract final class Uv {
   static const warning = Color(0xFFFBBF24);
   static const error = Color(0xFFF87171);
 
-  /// Body text font. Falls back to the platform font until Inter is bundled.
+  /// Body text font (bundled, see pubspec.yaml).
   static const bodyFont = 'Inter';
 
-  /// Title font. Falls back to the platform font until Sora is bundled.
+  /// Title font (bundled, see pubspec.yaml).
   static const titleFont = 'Sora';
 
   static const radiusControl = 8.0;
