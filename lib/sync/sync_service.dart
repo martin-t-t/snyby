@@ -16,6 +16,7 @@ import 'discovery.dart';
 import 'file_sync.dart';
 import 'ios_background.dart';
 import 'merger.dart';
+import 'opt_out.dart';
 import 'pairing.dart';
 import 'peer_client.dart';
 import 'peer_server.dart';
@@ -76,7 +77,9 @@ class SyncService {
   })  : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
         peers = PeerRepository(db, nowMillis: nowMillis),
         manual = ManualPeers(repo),
-        files = FileSync(db: db, store: store) {
+        optOut = OptOut(db, repo),
+        _store = store {
+    files = FileSync(db: db, store: store, optOut: optOut);
     _linkFactory = linkFactory ??
         ((host, port, fp) => PeerClient(
             credentials: credentials,
@@ -108,7 +111,9 @@ class SyncService {
   final InternetAddress? serverAddress;
   final PeerRepository peers;
   final ManualPeers manual;
-  final FileSync files;
+  late final FileSync files;
+  final OptOut optOut;
+  final ContentStore _store;
   late final Merger merger;
   late final PeerServer server;
 
@@ -423,6 +428,23 @@ class SyncService {
     _setStatus(device.deviceId, const PeerStatus(PeerState.idle));
     unawaited(syncPeer(device.deviceId));
   }
+
+  /// Turns "Keep a full copy of all music" on or off. Turning it off removes
+  /// nothing by itself: see [removeUnwantedFiles].
+  Future<void> setKeepFullCopy(bool keep) async {
+    await optOut.setKeepFullCopy(keep);
+    if (keep) unawaited(syncAll());
+  }
+
+  /// "Don't keep on this device" for a playlist, or keep it again.
+  Future<void> setPlaylistKept(String playlistId, bool keep) async {
+    await optOut.setPlaylistKept(playlistId, keep);
+    if (keep) unawaited(syncAll());
+  }
+
+  /// Deletes the local copies of music this device no longer keeps, once the
+  /// user confirmed [OptOut.removableTracks].
+  Future<int> removeUnwantedFiles() => optOut.removeUnwanted(_store);
 
   /// Removes [deviceId] from the group: revoked everywhere once this syncs,
   /// refused here at once. It can only come back by pairing in person.

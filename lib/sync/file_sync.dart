@@ -8,6 +8,7 @@ import 'package:pool/pool.dart';
 import '../core/hashing.dart';
 import '../data/db/database.dart';
 import '../library/content_store.dart';
+import 'opt_out.dart';
 
 final _log = Logger('sync.files');
 
@@ -39,6 +40,7 @@ class FileSync {
     required this.store,
     this.maxParallel = 3,
     this.hasher = sha256File,
+    this.optOut,
   });
 
   final AppDatabase db;
@@ -46,23 +48,28 @@ class FileSync {
   final int maxParallel;
   final Future<String> Function(String path) hasher;
 
+  /// Playlist opt-out (D3); everything is wanted without it.
+  final OptOut? optOut;
+
   /// Interrupted downloads, kept between syncs so they can resume.
   String get partialDir => p.join(store.root, 'partial');
 
   /// Live tracks with no local copy. A file on an unplugged drive still counts
   /// as a copy (`missing` rows are kept), so reconnecting a drive does not
   /// trigger a full download; a user-deleted (`excluded`) copy does not.
-  /// Playlist opt-out (Task 13) will narrow this further.
+  /// Tracks this device opted out of ([OptOut]) are left out.
   Future<List<WantedFile>> wanted() async {
+    final unwanted = await optOut?.unwantedTrackIds() ?? const <String>{};
     final rows = await db.customSelect(
-      'SELECT DISTINCT content_hash, file_ext FROM tracks t '
+      'SELECT id, content_hash, file_ext FROM tracks t '
       'WHERE deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files f '
       'WHERE f.content_hash = t.content_hash AND f.excluded = 0)',
       readsFrom: {db.tracks, db.localFiles},
     ).get();
     return [
       for (final r in rows)
-        WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext')),
+        if (!unwanted.contains(r.read<String>('id')))
+          WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext')),
     ];
   }
 
