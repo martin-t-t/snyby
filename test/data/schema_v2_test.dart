@@ -5,6 +5,8 @@ import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 
+import 'old_schema.dart';
+
 const _v2Tables = ['peers', 'trusted_devices', 'revoked_devices', 'sync_log'];
 
 Future<Set<String>> _tables(AppDatabase db) async => (await db
@@ -18,9 +20,9 @@ void main() {
   setUp(() async => tmp = await Directory.systemTemp.createTemp('snyby_v2_'));
   tearDown(() => tmp.delete(recursive: true));
 
-  test('a fresh database is at v2 with the sync tables', () async {
+  test('a fresh database has the sync tables', () async {
     final db = AppDatabase.memory();
-    expect(db.schemaVersion, 2);
+    expect(db.schemaVersion, greaterThanOrEqualTo(2));
     expect(await _tables(db), containsAll(_v2Tables));
     await db.close();
   });
@@ -40,6 +42,7 @@ void main() {
         fileExt: 'mp3',
         fileSize: 10,
         durationMs: 1000));
+    await downgradeToV2(db);
     for (final t in _v2Tables) {
       await db.customStatement('DROP TABLE $t');
     }
@@ -59,7 +62,7 @@ void main() {
       expect(await db.select(db.revokedDevices).get(), isEmpty);
       expect(await db.select(db.syncLog).get(), isEmpty);
       final v = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(v.data.values.single, 2);
+      expect(v.data.values.single, db.schemaVersion);
     } finally {
       await db.close();
     }

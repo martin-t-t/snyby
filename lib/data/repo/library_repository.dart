@@ -7,6 +7,7 @@ import '../../core/fractional_index.dart';
 import '../../core/hlc.dart';
 import '../../core/ids.dart';
 import '../db/database.dart';
+import '../db/tables.dart';
 
 /// Values for a newly imported track (id/hlc/deleted/addedAt are assigned here).
 class NewTrack {
@@ -56,6 +57,36 @@ class PlaylistEntry {
   const PlaylistEntry(this.item, this.track);
   final PlaylistItem item;
   final Track track;
+}
+
+/// A playlist item with what it plays: a [track], or a [wanted] song that no
+/// device has downloaded yet (exactly one is set).
+class PlaylistRow {
+  const PlaylistRow(this.item, {this.track, this.wanted});
+  final PlaylistItem item;
+  final Track? track;
+  final WantedSong? wanted;
+  bool get pending => track == null;
+}
+
+/// A song found in a catalog, to be downloaded (M3).
+class NewWanted {
+  const NewWanted({
+    required this.sourceKey,
+    required this.title,
+    this.artist = '',
+    this.album = '',
+    this.durationMs = 0,
+    this.coverUrl,
+  });
+
+  /// e.g. `ytm:<videoId>`.
+  final String sourceKey;
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+  final String? coverUrl;
 }
 
 /// All synced writes go through here: in ONE transaction the entity row is
@@ -109,6 +140,12 @@ class LibraryRepository {
 
   Future<void> _recordTrack(Track t) => _recordChange(
       'tracks', t.id, _max([t.hlc, t.tagsHlc, t.mbHlc]), t.toJson());
+
+  Future<void> _recordItem(PlaylistItem i) => _recordChange(
+      'playlist_items', i.id, _max([i.hlc, i.targetHlc]), i.toJson());
+
+  Future<void> _recordWanted(WantedSong w) => _recordChange(
+      'wanted_songs', w.id, _max([w.hlc, w.stateHlc]), w.toJson());
 
   Future<void> _recordStats(TrackStat s) => _recordChange('track_stats', s.id,
       _max([s.hlc, s.favoriteHlc, s.playbackHlc]), s.toJson());
@@ -338,21 +375,26 @@ class LibraryRepository {
       (db.select(db.playlistItems)..where((i) => i.id.equals(id))).getSingle();
 
   Future<PlaylistItem> addToPlaylist(String playlistId, String trackId) =>
-      db.transaction(() async {
-        final items = await _liveItems(playlistId);
-        final pos = between(items.isEmpty ? null : items.last.position, null);
-        final id = newId();
-        final h = clock.send().toString();
-        await db.into(db.playlistItems).insert(PlaylistItemsCompanion.insert(
-            id: id,
-            hlc: h,
-            playlistId: playlistId,
-            trackId: trackId,
-            position: pos));
-        final row = await _item(id);
-        await _recordChange('playlist_items', id, h, row.toJson());
-        return row;
-      });
+      db.transaction(() => _appendItem(playlistId, trackId, null));
+
+  Future<PlaylistItem> _appendItem(
+      String playlistId, String trackId, String? wantedId) async {
+    final items = await _liveItems(playlistId);
+    final pos = between(items.isEmpty ? null : items.last.position, null);
+    final id = newId();
+    final h = clock.send().toString();
+    await db.into(db.playlistItems).insert(PlaylistItemsCompanion.insert(
+        id: id,
+        hlc: h,
+        playlistId: playlistId,
+        trackId: trackId,
+        position: pos,
+        targetHlc: Value(h),
+        wantedId: Value(wantedId)));
+    final row = await _item(id);
+    await _recordItem(row);
+    return row;
+  }
 
   /// Moves [itemId] to index [toIndex] among the playlist's live items.
   Future<void> movePlaylistItem(String playlistId, String itemId, int toIndex) =>
@@ -366,8 +408,7 @@ class LibraryRepository {
         await (db.update(db.playlistItems)..where((i) => i.id.equals(itemId)))
             .write(PlaylistItemsCompanion(
                 position: Value(between(before, after)), hlc: Value(h)));
-        await _recordChange(
-            'playlist_items', itemId, h, (await _item(itemId)).toJson());
+        await _recordItem(await _item(itemId));
       });
 
   Future<void> removePlaylistItem(String itemId) => db.transaction(() async {
@@ -377,14 +418,21 @@ class LibraryRepository {
   Future<void> _tombstoneItem(String itemId, String h) async {
     await (db.update(db.playlistItems)..where((i) => i.id.equals(itemId)))
         .write(PlaylistItemsCompanion(deleted: const Value(true), hlc: Value(h)));
-    await _recordChange(
-        'playlist_items', itemId, h, (await _item(itemId)).toJson());
+    await _recordItem(await _item(itemId));
   }
 
-  /// Live items joined with live tracks, in playlist order.
+  /// The track an item plays: its own, or its wanted song's once resolved
+  /// (an item can arrive after its song resolved on another device).
+  Expression<String> get _itemTrackId => coalesce(
+      [db.wantedSongs.resolvedTrackId, db.playlistItems.trackId]);
+
+  /// Live items joined with live tracks, in playlist order. Items still
+  /// waiting for a download are left out.
   Stream<List<PlaylistEntry>> watchPlaylistTracks(String playlistId) {
     final q = db.select(db.playlistItems).join([
-      innerJoin(db.tracks, db.tracks.id.equalsExp(db.playlistItems.trackId)),
+      leftOuterJoin(db.wantedSongs,
+          db.wantedSongs.id.equalsExp(db.playlistItems.wantedId)),
+      innerJoin(db.tracks, db.tracks.id.equalsExp(_itemTrackId)),
     ])
       ..where(db.playlistItems.playlistId.equals(playlistId) &
           db.playlistItems.deleted.equals(false) &
@@ -395,6 +443,164 @@ class LibraryRepository {
             r.readTable(db.playlistItems), r.readTable(db.tracks)))
         .toList());
   }
+
+  /// Every live item in playlist order, playable or pending. Items whose
+  /// track was deleted, or whose wanted song was removed, are left out.
+  Stream<List<PlaylistRow>> watchPlaylistRows(String playlistId) {
+    final q = db.select(db.playlistItems).join([
+      leftOuterJoin(db.wantedSongs,
+          db.wantedSongs.id.equalsExp(db.playlistItems.wantedId)),
+      leftOuterJoin(
+          db.tracks,
+          db.tracks.id.equalsExp(_itemTrackId) &
+              db.tracks.deleted.equals(false)),
+    ])
+      ..where(db.playlistItems.playlistId.equals(playlistId) &
+          db.playlistItems.deleted.equals(false))
+      ..orderBy([OrderingTerm(expression: db.playlistItems.position)]);
+    return q.watch().map((rows) => [
+          for (final r in rows)
+            if (r.readTableOrNull(db.tracks) case final t?)
+              PlaylistRow(r.readTable(db.playlistItems), track: t)
+            else if (r.readTableOrNull(db.wantedSongs) case final w?
+                when !w.deleted && w.state != WantedState.resolved)
+              PlaylistRow(r.readTable(db.playlistItems), wanted: w),
+        ]);
+  }
+
+  // ----------------------------------------------------------- wanted songs
+
+  Future<WantedSong?> wantedById(String id) =>
+      (db.select(db.wantedSongs)..where((w) => w.id.equals(id)))
+          .getSingleOrNull();
+
+  /// Adds a song to download. Returns the existing live wanted song for the
+  /// same source unchanged; revives a removed one with fresh stamps.
+  Future<WantedSong> addWanted(NewWanted w) => db.transaction(() async {
+        final id = wantedIdForSource(w.sourceKey);
+        final existing = await wantedById(id);
+        if (existing != null && !existing.deleted) return existing;
+        final h = clock.send().toString();
+        await db.into(db.wantedSongs).insertOnConflictUpdate(
+              WantedSongsCompanion(
+                id: Value(id),
+                hlc: Value(h),
+                deleted: const Value(false),
+                sourceKey: Value(w.sourceKey),
+                title: Value(w.title),
+                artist: Value(w.artist),
+                album: Value(w.album),
+                durationMs: Value(w.durationMs),
+                coverUrl: Value(w.coverUrl),
+                addedAt: Value(_now()),
+                addedBy: Value(deviceId),
+                stateHlc: Value(h),
+                state: const Value(WantedState.wanted),
+                claimedBy: const Value(null),
+                claimedAt: const Value(null),
+                resolvedTrackId: const Value(null),
+              ),
+            );
+        final row = (await wantedById(id))!;
+        await _recordWanted(row);
+        return row;
+      });
+
+  /// Appends [wantedId] to a playlist: the track itself when the song is
+  /// already resolved here, otherwise a pending item.
+  Future<PlaylistItem> addWantedToPlaylist(
+          String playlistId, String wantedId) =>
+      db.transaction(() async {
+        final w = await wantedById(wantedId);
+        if (w == null || w.deleted) {
+          throw StateError('no wanted song $wantedId');
+        }
+        final resolved = w.resolvedTrackId;
+        if (w.state == WantedState.resolved && resolved != null) {
+          return _appendItem(playlistId, resolved, null);
+        }
+        return _appendItem(playlistId, wantedId, wantedId);
+      });
+
+  /// Changes a song's download state (and who is downloading it). A resolved
+  /// song never changes state again; [resolveWanted] resolves.
+  Future<WantedSong> setWantedState(String id, String state,
+          {String? claimedBy}) =>
+      db.transaction(() async {
+        if (state == WantedState.resolved ||
+            !WantedState.all.contains(state)) {
+          throw ArgumentError.value(state, 'state');
+        }
+        final w = await wantedById(id);
+        if (w == null) throw StateError('no wanted song $id');
+        if (w.state == WantedState.resolved) return w;
+        final h = clock.send().toString();
+        await (db.update(db.wantedSongs)..where((x) => x.id.equals(id)))
+            .write(WantedSongsCompanion(
+          stateHlc: Value(h),
+          state: Value(state),
+          claimedBy: Value(claimedBy),
+          claimedAt: Value(claimedBy == null ? null : _now()),
+        ));
+        final row = (await wantedById(id))!;
+        await _recordWanted(row);
+        return row;
+      });
+
+  /// The song is now [trackId]: marks it resolved and re-points every live
+  /// item waiting for it, keeping their positions.
+  Future<void> resolveWanted(String id, String trackId) =>
+      db.transaction(() async {
+        final w = await wantedById(id);
+        if (w == null) throw StateError('no wanted song $id');
+        final h = clock.send().toString();
+        await (db.update(db.wantedSongs)..where((x) => x.id.equals(id)))
+            .write(WantedSongsCompanion(
+          stateHlc: Value(h),
+          state: const Value(WantedState.resolved),
+          claimedBy: const Value(null),
+          claimedAt: const Value(null),
+          resolvedTrackId: Value(trackId),
+        ));
+        await _recordWanted((await wantedById(id))!);
+        for (final item in await _waitingFor(id)) {
+          await (db.update(db.playlistItems)
+                ..where((i) => i.id.equals(item.id)))
+              .write(PlaylistItemsCompanion(
+            targetHlc: Value(h),
+            trackId: Value(trackId),
+            wantedId: const Value(null),
+          ));
+          await _recordItem(await _item(item.id));
+        }
+      });
+
+  /// Cancels a song: removes it and every playlist item still waiting for it.
+  Future<void> removeWanted(String id) => db.transaction(() async {
+        final w = await wantedById(id);
+        if (w == null) throw StateError('no wanted song $id');
+        final h = clock.send().toString();
+        await (db.update(db.wantedSongs)..where((x) => x.id.equals(id))).write(
+            WantedSongsCompanion(hlc: Value(h), deleted: const Value(true)));
+        await _recordWanted((await wantedById(id))!);
+        for (final item in await _waitingFor(id)) {
+          await _tombstoneItem(item.id, h);
+        }
+      });
+
+  Future<List<PlaylistItem>> _waitingFor(String wantedId) =>
+      (db.select(db.playlistItems)
+            ..where(
+                (i) => i.wantedId.equals(wantedId) & i.deleted.equals(false)))
+          .get();
+
+  /// Live songs not resolved yet, oldest first.
+  Stream<List<WantedSong>> watchPendingWanted() => (db.select(db.wantedSongs)
+        ..where((w) =>
+            w.deleted.equals(false) &
+            w.state.equals(WantedState.resolved).not())
+        ..orderBy([(w) => OrderingTerm(expression: w.addedAt)]))
+      .watch();
 
   // ------------------------------------------------------------------ stats
 

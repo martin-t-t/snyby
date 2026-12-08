@@ -29,6 +29,9 @@ void main() {
         durationMs: 200000));
     final pl = await repo.createPlaylist('Mix');
     await repo.addToPlaylist(pl.id, t.id);
+    final w = await repo.addWanted(
+        const NewWanted(sourceKey: 'ytm:abc123', title: 'Wanted'));
+    await repo.addWantedToPlaylist(pl.id, w.id);
     await repo.setFavorite(t.id, true);
     await repo.incrementPlayCount(t.id);
     await repo.trustDevice(deviceId: 'dev-b', certFingerprint: _fp, name: 'PC');

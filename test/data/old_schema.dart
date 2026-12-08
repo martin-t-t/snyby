@@ -1,0 +1,22 @@
+import 'package:snyby/data/db/database.dart';
+
+/// Turns a database built with today's schema back into the M2 (v2) layout:
+/// no `wanted_songs`, `playlist_items` without its v3 columns. Rows are kept.
+Future<void> downgradeToV2(AppDatabase db) async {
+  await db.customStatement('DROP TABLE wanted_songs');
+  await db.customStatement('DROP INDEX idx_pl_items_wanted');
+  await db.customStatement('ALTER TABLE playlist_items RENAME TO pl_old');
+  await db.customStatement('CREATE TABLE playlist_items ('
+      'id TEXT NOT NULL, hlc TEXT NOT NULL, '
+      'deleted INTEGER NOT NULL DEFAULT 0 CHECK ("deleted" IN (0, 1)), '
+      'playlist_id TEXT NOT NULL, track_id TEXT NOT NULL, '
+      'position TEXT NOT NULL, PRIMARY KEY (id))');
+  await db.customStatement(
+      'INSERT INTO playlist_items (id, hlc, deleted, playlist_id, track_id, '
+      'position) SELECT id, hlc, deleted, playlist_id, track_id, position '
+      'FROM pl_old');
+  await db.customStatement('DROP TABLE pl_old');
+  await db.customStatement(
+      'CREATE INDEX idx_pl_items ON playlist_items(playlist_id, position)');
+  await db.customStatement('PRAGMA user_version = 2');
+}
