@@ -488,7 +488,7 @@ List<_J> _searchShelfItems(_J json) {
   return [
     for (final s in sections)
       for (final it in _list(s, ['musicShelfRenderer', 'contents']))
-        if (_map(it, ['musicResponsiveListItemRenderer']) case final r?) r,
+        ?_map(it, ['musicResponsiveListItemRenderer']),
   ];
 }
 
@@ -502,9 +502,9 @@ T? _guard<T>(String what, T? Function() parse) {
   }
 }
 
-List<CatalogSong> parseSongResults(_J json) => [
+List<CatalogSong> parseSongResults(Map<String, dynamic> json) => [
       for (final it in _searchShelfItems(json))
-        if (_guard('song', () => _songRow(it)) case final s?) s,
+        ?_guard('song', () => _songRow(it)),
     ];
 
 CatalogAlbum? _albumRow(_J item) {
@@ -542,14 +542,14 @@ CatalogAlbum? _albumRow(_J item) {
   );
 }
 
-List<CatalogAlbum> parseAlbumResults(_J json) => [
+List<CatalogAlbum> parseAlbumResults(Map<String, dynamic> json) => [
       for (final it in _searchShelfItems(json))
-        if (_guard('album', () => _albumRow(it)) case final a?) a,
+        ?_guard('album', () => _albumRow(it)),
     ];
 
-List<CatalogArtist> parseArtistResults(_J json) => [
+List<CatalogArtist> parseArtistResults(Map<String, dynamic> json) => [
       for (final it in _searchShelfItems(json))
-        if (_guard('artist', () {
+        ?_guard('artist', () {
           final id =
               _str(it, ['navigationEndpoint', 'browseEndpoint', 'browseId']);
           final name = _text(_at(it, [
@@ -561,11 +561,10 @@ List<CatalogArtist> parseArtistResults(_J json) => [
           if (id == null || !id.startsWith('UC') || name.isEmpty) return null;
           return CatalogArtist(
               browseId: id, name: name, thumbnails: _thumbs(it['thumbnail']));
-        }) case final a?)
-          a,
+        }),
     ];
 
-AlbumPage parseAlbumPage(String browseId, _J json) {
+AlbumPage parseAlbumPage(String browseId, Map<String, dynamic> json) {
   final two = _map(json, ['contents', 'twoColumnBrowseResultsRenderer']);
   final header = _map(two, [
     'tabs',
@@ -637,7 +636,7 @@ CatalogAlbum? _twoRowAlbum(_J item, String artist) {
   );
 }
 
-ArtistPage parseArtistPage(String browseId, _J json) {
+ArtistPage parseArtistPage(String browseId, Map<String, dynamic> json) {
   final header = _map(json, ['header', 'musicImmersiveHeaderRenderer']) ??
       _map(json, ['header', 'musicVisualHeaderRenderer']);
   final sections = _list(json, [
