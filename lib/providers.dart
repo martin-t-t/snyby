@@ -10,6 +10,7 @@ import 'download/downloads.dart';
 import 'download/soulseek.dart';
 import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
+import 'import/sources.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
 import 'sync/merger.dart';
@@ -169,3 +170,8 @@ final soulseekStatusProvider =
 /// Windows: closing the window keeps SnyBy in the tray (R8).
 final keepInTrayProvider = FutureProvider.autoDispose<bool>(
     (ref) => DesktopTray.keepRunning(ref.watch(repoProvider)));
+
+/// Where an imported playlist came from ("Update from …").
+final importSourceProvider = FutureProvider.autoDispose
+    .family<ImportSite?, String>((ref, playlistId) async =>
+        ref.watch(downloadsProvider)?.imports.sourceOf(playlistId));

@@ -47,6 +47,9 @@ class FakeCatalog implements Catalog {
   @override
   Future<ArtistPage> artist(String browseId) async => const ArtistPage(
       artist: CatalogArtist(browseId: 'UC_dp', name: 'Daft Punk'));
+  @override
+  Future<PlaylistPage> playlist(String playlistId) async =>
+      const PlaylistPage('Mix', [_lucky]);
 }
 
 Future<void> settle(WidgetTester tester) async {

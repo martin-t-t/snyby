@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../ui/downloads/downloads_page.dart';
+import '../ui/import/import_link_page.dart';
 import '../ui/import_page.dart';
 import '../ui/library/albums_page.dart';
 import '../ui/library/artists_page.dart';
@@ -59,7 +60,17 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
-            GoRoute(path: '/import', builder: (_, _) => const ImportPage()),
+            GoRoute(
+              path: '/import',
+              builder: (_, _) => const ImportPage(),
+              routes: [
+                GoRoute(
+                  path: 'link',
+                  builder: (_, s) => ImportLinkPage(
+                      initialText: s.uri.queryParameters['link'] ?? ''),
+                ),
+              ],
+            ),
             GoRoute(
                 path: '/downloads', builder: (_, _) => const DownloadsPage()),
             GoRoute(

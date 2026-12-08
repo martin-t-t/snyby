@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/db/tables.dart';
 import '../../data/repo/library_repository.dart';
+import '../../import/sources.dart';
 import '../../providers.dart';
 import '../sync/sync_prompts.dart';
 import '../widgets/track_list.dart';
@@ -15,6 +16,22 @@ Future<void> _createPlaylist(BuildContext context, WidgetRef ref) async {
   final name = await promptText(context, 'New playlist', 'Name');
   if (name != null && name.isNotEmpty) {
     await ref.read(repoProvider).createPlaylist(name);
+  }
+}
+
+Future<void> _update(
+    BuildContext context, WidgetRef ref, String playlistId, ImportSite site) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.showSnackBar(
+      SnackBar(content: Text('Checking ${site.label} for new songs…')));
+  try {
+    final n = await ref.read(downloadsProvider)!.imports.update(playlistId);
+    messenger?.showSnackBar(SnackBar(
+        content: Text(n == 0
+            ? 'No new songs'
+            : 'Added ${plural(n, 'new song')}')));
+  } on Object catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text('Update failed: $e')));
   }
 }
 
@@ -222,6 +239,13 @@ class PlaylistDetailPage extends ConsumerWidget {
                       await player.setShuffle(true);
                     },
             ),
+            if (ref.watch(importSourceProvider(playlistId)).value
+                case final site?)
+              OutlinedButton.icon(
+                onPressed: () => _update(context, ref, playlistId, site),
+                icon: const Icon(Icons.sync_rounded, size: 18),
+                label: Text('Update from ${site.label}'),
+              ),
             if (pl != null)
               OutlinedButton.icon(
                 onPressed: () => _rename(context, ref, pl),

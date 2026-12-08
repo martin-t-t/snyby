@@ -162,6 +162,15 @@ abstract interface class Catalog {
   Future<List<CatalogSong>> searchSongs(String query);
   Future<AlbumPage> album(String browseId);
   Future<ArtistPage> artist(String browseId);
+
+  /// A playlist's songs, all pages (import from a link, Task 11).
+  Future<PlaylistPage> playlist(String playlistId);
+}
+
+class PlaylistPage {
+  const PlaylistPage(this.title, this.tracks);
+  final String title;
+  final List<CatalogSong> tracks;
 }
 
 /// Search filters (`params`) of YouTube Music's search page.
@@ -262,6 +271,22 @@ class YtMusicCatalog implements Catalog {
   @override
   Future<ArtistPage> artist(String browseId) async =>
       parseArtistPage(browseId, await _post('browse', {'browseId': browseId}));
+
+  /// At most [maxPages] pages of about 100 songs.
+  @override
+  Future<PlaylistPage> playlist(String playlistId, {int maxPages = 50}) async {
+    final id = playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
+    final first = parsePlaylistPage(await _post('browse', {'browseId': id}));
+    final tracks = [...first.page.tracks];
+    var next = first.next;
+    for (var i = 0; next != null && i < maxPages; i++) {
+      final more = parsePlaylistContinuation(
+          await _post('browse', {'continuation': next}));
+      tracks.addAll(more.tracks);
+      next = more.next;
+    }
+    return PlaylistPage(first.page.title, tracks);
+  }
 }
 
 // ------------------------------------------------------------------ parsing
@@ -697,4 +722,83 @@ ArtistPage parseArtistPage(String browseId, Map<String, dynamic> json) {
     singles: singles,
     allSongsBrowseId: allSongs,
   );
+}
+
+// ---------------------------------------------------------------- playlists
+
+/// A playlist's first page, and the token for the next one.
+({PlaylistPage page, String? next}) parsePlaylistPage(Map<String, dynamic> json) {
+  final two = _map(json, ['contents', 'twoColumnBrowseResultsRenderer']);
+  if (two == null) throw CatalogException('not a playlist');
+  final header = _map(two, [
+    'tabs',
+    0,
+    'tabRenderer',
+    'content',
+    'sectionListRenderer',
+    'contents',
+    0,
+  ]);
+  final h = header == null
+      ? null
+      : (_map(header, ['musicResponsiveHeaderRenderer']) ??
+          _map(header, [
+            'musicEditablePlaylistDetailHeaderRenderer',
+            'header',
+            'musicResponsiveHeaderRenderer',
+          ]));
+  final title = h == null ? '' : _text(h['title']);
+  for (final s in _list(two, ['secondaryContents', 'sectionListRenderer', 'contents'])) {
+    final shelf = _map(s, ['musicPlaylistShelfRenderer']);
+    if (shelf == null) continue;
+    final (tracks, next) = _playlistItems(_list(shelf, ['contents']));
+    return (
+      page: PlaylistPage(title, tracks),
+      next: next ??
+          _str(shelf, ['continuations', 0, 'nextContinuationData', 'continuation']),
+    );
+  }
+  return (page: PlaylistPage(title, const []), next: null);
+}
+
+/// A later page: the songs and the token for the one after.
+({List<CatalogSong> tracks, String? next}) parsePlaylistContinuation(
+    Map<String, dynamic> json) {
+  final old = _map(json, ['continuationContents', 'musicPlaylistShelfContinuation']);
+  if (old != null) {
+    final (tracks, next) = _playlistItems(_list(old, ['contents']));
+    return (
+      tracks: tracks,
+      next: next ??
+          _str(old, ['continuations', 0, 'nextContinuationData', 'continuation']),
+    );
+  }
+  final items = _list(json, [
+    'onResponseReceivedActions',
+    0,
+    'appendContinuationItemsAction',
+    'continuationItems',
+  ]);
+  final (tracks, next) = _playlistItems(items);
+  return (tracks: tracks, next: next);
+}
+
+(List<CatalogSong>, String?) _playlistItems(List<dynamic> items) {
+  final tracks = <CatalogSong>[];
+  String? next;
+  for (final it in items) {
+    final row = _map(it, ['musicResponsiveListItemRenderer']);
+    if (row != null) {
+      final song = _guard('playlist track', () => _songRow(row));
+      if (song != null) tracks.add(song);
+      continue;
+    }
+    next ??= _str(it, [
+      'continuationItemRenderer',
+      'continuationEndpoint',
+      'continuationCommand',
+      'token',
+    ]);
+  }
+  return (tracks, next);
 }

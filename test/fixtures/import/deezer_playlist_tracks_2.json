@@ -1,0 +1,41 @@
+{
+ "data": [
+  {
+   "id": 366450991,
+   "readable": true,
+   "title": "Nights In White Satin",
+   "title_short": "Nights In White Satin",
+   "title_version": "",
+   "isrc": "GBA176700080",
+   "duration": 265,
+   "artist": {
+    "id": 4212,
+    "name": "The Moody Blues"
+   },
+   "album": {
+    "id": 42219371,
+    "title": "Nights In White Satin"
+   },
+   "type": "track"
+  },
+  {
+   "id": 7677778,
+   "readable": true,
+   "title": "(I Can't Get No) Satisfaction (Mono)",
+   "title_short": "(I Can't Get No) Satisfaction",
+   "title_version": "(Mono)",
+   "isrc": "USA176510160",
+   "duration": 224,
+   "artist": {
+    "id": 11,
+    "name": "The Rolling Stones"
+   },
+   "album": {
+    "id": 708965,
+    "title": "Singles 1965-1967"
+   },
+   "type": "track"
+  }
+ ],
+ "total": 4
+}

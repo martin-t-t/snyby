@@ -117,10 +117,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     } else if (_query.isEmpty) {
       body = const _Message('Find a song, an album or an artist.');
     } else if (link) {
-      body = _Message('This is a link: import it from the Import page.',
+      body = _Message('This is a link: import its songs.',
           action: FilledButton(
-              onPressed: () => context.go(
-                  Uri(path: '/import', queryParameters: {'link': _query})
+              onPressed: () => context.push(
+                  Uri(path: '/import/link', queryParameters: {'link': _query})
                       .toString()),
               child: const Text('Import')));
     } else {
