@@ -48,7 +48,7 @@ Future<void> _addByIp(BuildContext context, WidgetRef ref) async {
         return AlertDialog(
           title: const Text('Add device by IP'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const MutedText('Use this when your devices can't find each '
+            const MutedText("Use this when your devices can't find each "
                 'other on their own. The other device must already be '
                 'paired: its address is under Sync › This device.'),
             const SizedBox(height: 12),
