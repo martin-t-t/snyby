@@ -79,7 +79,14 @@ Future<void> _settle(WidgetTester tester) async {
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
   }
-  await tester.pump(const Duration(milliseconds: 500));
+  await _frames(tester);
+}
+
+/// Runs pending animations (menus, dialogs) to the end.
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _tearDown(WidgetTester tester, AppServices s, FakeSync sync) async {
@@ -123,20 +130,20 @@ void main() {
 
     Future<void> openUnpair() async {
       await tester.tap(find.byTooltip('Device options'));
-      await tester.pump(const Duration(milliseconds: 500));
+      await _frames(tester);
       await tester.tap(find.text('Unpair'));
-      await tester.pump(const Duration(milliseconds: 500));
+      await _frames(tester);
       expect(find.text('Unpair Laptop?'), findsOneWidget);
     }
 
     await openUnpair();
     await tester.tap(find.text('Cancel'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await _frames(tester);
     expect(sync.unpaired, isEmpty);
 
     await openUnpair();
     await tester.tap(find.widgetWithText(FilledButton, 'Unpair'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await _frames(tester);
     expect(sync.unpaired, ['dev-b']);
 
     await _tearDown(tester, s, sync);
@@ -161,7 +168,7 @@ void main() {
 
       expect(find.text('Laptop deleted 73 items'), findsOneWidget);
       await tester.tap(find.text(button));
-      await tester.pump(const Duration(milliseconds: 500));
+      await _frames(tester);
       expect(sync.approved, approve ? ['dev-b'] : isEmpty);
       expect(sync.rejected, approve ? isEmpty : ['dev-b']);
       expect(find.text('Laptop deleted 73 items'), findsNothing);
