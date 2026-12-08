@@ -1,0 +1,471 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+
+import '../data/db/database.dart';
+import '../data/db/tables.dart';
+import '../data/repo/library_repository.dart';
+import '../library/importer.dart';
+import 'tagger.dart';
+import 'youtube_downloader.dart';
+
+final _log = Logger('downloads');
+
+/// Gets a wanted song's audio into a job directory (download + tags).
+abstract interface class SongDownloader {
+  Future<File> fetch(
+    WantedSong song,
+    Directory jobDir, {
+    void Function(DownloadProgress progress)? onProgress,
+    Future<void>? cancel,
+  });
+}
+
+/// Puts a downloaded file into the library; returns its track id.
+abstract interface class SongImporter {
+  Future<String> importDownloaded(File file);
+}
+
+/// [SongImporter] over the library's [Importer] (moves the file into the
+/// store).
+class LibrarySongImporter implements SongImporter {
+  LibrarySongImporter(this.importer);
+  final Importer importer;
+
+  @override
+  Future<String> importDownloaded(File file) async {
+    final r = await importer.importFile(file.path,
+        origin: ImportOrigin.userImport, moveIntoStore: true);
+    final id = r.trackId;
+    if (id == null || r.status == ImportStatus.failed) {
+      throw DownloadException(
+          DownloadErrorKind.failed, 'import failed: ${r.reason}');
+    }
+    return id;
+  }
+}
+
+/// YouTube Music through yt-dlp, then the catalog's tags (Windows, M3a).
+class YoutubeSongDownloader implements SongDownloader {
+  YoutubeSongDownloader(this.youtube, this.tagger);
+  final YoutubeDownloader youtube;
+  final CatalogTagger tagger;
+
+  @override
+  Future<File> fetch(
+    WantedSong song,
+    Directory jobDir, {
+    void Function(DownloadProgress progress)? onProgress,
+    Future<void>? cancel,
+  }) async {
+    if (!song.sourceKey.startsWith('ytm:')) {
+      throw DownloadException(
+          DownloadErrorKind.unavailable, 'unknown source ${song.sourceKey}');
+    }
+    final file = await youtube.download(song.sourceKey.substring(4), jobDir,
+        onProgress: onProgress, cancel: cancel);
+    try {
+      return await tagger.tag(
+          file,
+          SongTags(
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            coverUrl: song.coverUrl,
+          ),
+          jobDir);
+    } on TagException catch (e) {
+      // yt-dlp already wrote YouTube's own tags: better than nothing.
+      _log.info('${song.id}: keeping YouTube tags (${e.message})');
+      return file;
+    }
+  }
+}
+
+/// One song being downloaded now.
+class ActiveDownload {
+  const ActiveDownload(this.song, [this.progress]);
+  final WantedSong song;
+  final DownloadProgress? progress;
+}
+
+class QueueState {
+  const QueueState({
+    this.active = const [],
+    this.pausedUntil,
+    this.needsUser = false,
+    this.userPaused = false,
+  });
+
+  final List<ActiveDownload> active;
+
+  /// Set while YouTube asked SnyBy to slow down (D5).
+  final DateTime? pausedUntil;
+
+  /// YouTube kept refusing after every back-off step: the user decides.
+  final bool needsUser;
+
+  /// "Pause downloads" (tray menu, Downloads page).
+  final bool userPaused;
+
+  bool get paused => pausedUntil != null || needsUser || userPaused;
+}
+
+/// Downloads wanted songs, two at a time (plan Task 6, D2, D5).
+///
+/// - **Claims.** A song is claimed (`downloading`, `claimedBy` = this
+///   device) before it starts, so other devices leave it alone once they
+///   have synced. A claim not refreshed for [staleClaim] is free again.
+/// - **Failures.** "Unavailable" ends as `not_found` at once; other
+///   failures retry, and the third makes it `not_found`. Network errors do
+///   not count.
+/// - **Bot checks.** Everything pauses for 10 min, then 30 min, then 2 h,
+///   then waits for the user ([resume]).
+/// - **Cancel** stops the download and removes the wanted song and the
+///   playlist items waiting for it (R1).
+/// - **Restart.** Songs this device had claimed are taken up again; job
+///   directories nobody owns are deleted.
+class DownloadQueue {
+  DownloadQueue({
+    required this.repo,
+    required this.downloader,
+    required this.importer,
+    required this.jobsRoot,
+    this.concurrency = 2,
+    this.startGap = const Duration(seconds: 3),
+    this.backoff = const [
+      Duration(minutes: 10),
+      Duration(minutes: 30),
+      Duration(hours: 2),
+    ],
+    this.networkRetry = const Duration(minutes: 1),
+    this.staleClaim = const Duration(minutes: 30),
+    this.maxFailures = 3,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  final LibraryRepository repo;
+  final SongDownloader downloader;
+  final SongImporter importer;
+  final Directory jobsRoot;
+  final int concurrency;
+  final Duration startGap;
+  final List<Duration> backoff;
+  final Duration networkRetry;
+  final Duration staleClaim;
+  final int maxFailures;
+  final DateTime Function() _now;
+
+  String get deviceId => repo.deviceId;
+  AppDatabase get _db => repo.db;
+
+  static const _failuresKey = 'download_failures';
+
+  final _running = <String, _Job>{};
+  final _state = StreamController<QueueState>.broadcast();
+  QueueState _current = const QueueState();
+  StreamSubscription<List<WantedSong>>? _watch;
+  Timer? _wake;
+  bool _started = false;
+  bool _pumping = false;
+  bool _pumpAgain = false;
+  int _botStrikes = 0;
+  DateTime? _lastStart;
+
+  QueueState get state => _current;
+  Stream<QueueState> get states => _state.stream;
+
+  /// Starts watching for songs to download.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    await jobsRoot.create(recursive: true);
+    await _cleanOrphans();
+    _watch = repo.watchPendingWanted().listen((_) => pump());
+  }
+
+  Future<void> stop() async {
+    _started = false;
+    _wake?.cancel();
+    await _watch?.cancel();
+    for (final j in _running.values.toList()) {
+      j.cancel(releaseClaim: false);
+    }
+    await Future.wait(_running.values.map((j) => j.done));
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _state.close();
+  }
+
+  /// "Pause downloads": running downloads finish, none start.
+  void pause() => _emit(userPaused: true);
+
+  /// Ends a user pause or a bot-check pause.
+  void resume() {
+    _botStrikes = 0;
+    _wake?.cancel();
+    _emit(userPaused: false, pausedUntil: null, needsUser: false);
+    pump();
+  }
+
+  /// Stops [wantedId] if it is downloading, then removes it and the
+  /// playlist items still waiting for it (R1).
+  Future<void> cancel(String wantedId) async {
+    final job = _running[wantedId];
+    if (job != null) {
+      job.cancel(releaseClaim: false);
+      await job.done;
+    }
+    await repo.removeWanted(wantedId);
+    await _clearFailures(wantedId);
+    await _deleteJobDir(wantedId);
+  }
+
+  /// "Search again" on a not-found song.
+  Future<void> retry(String wantedId) async {
+    await _clearFailures(wantedId);
+    await repo.setWantedState(wantedId, WantedState.wanted);
+  }
+
+  // ------------------------------------------------------------- scheduling
+
+  void _emit({
+    Object? pausedUntil = _keep,
+    bool? needsUser,
+    bool? userPaused,
+  }) {
+    _current = QueueState(
+      active: [
+        for (final j in _running.values) ActiveDownload(j.song, j.progress),
+      ],
+      pausedUntil: identical(pausedUntil, _keep)
+          ? _current.pausedUntil
+          : pausedUntil as DateTime?,
+      needsUser: needsUser ?? _current.needsUser,
+      userPaused: userPaused ?? _current.userPaused,
+    );
+    if (!_state.isClosed) _state.add(_current);
+  }
+
+  static const _keep = Object();
+
+  /// Starts as many downloads as allowed. Safe to call any time.
+  Future<void> pump() async {
+    if (!_started) return;
+    if (_pumping) {
+      _pumpAgain = true;
+      return;
+    }
+    _pumping = true;
+    try {
+      do {
+        _pumpAgain = false;
+        await _fill();
+      } while (_pumpAgain);
+    } finally {
+      _pumping = false;
+    }
+  }
+
+  Future<void> _fill() async {
+    final until = _current.pausedUntil;
+    if (until != null && _now().isBefore(until)) return;
+    if (until != null) _emit(pausedUntil: null);
+    if (_current.needsUser || _current.userPaused) return;
+
+    while (_running.length < concurrency && _started) {
+      final gap = _lastStart == null
+          ? Duration.zero
+          : startGap - _now().difference(_lastStart!);
+      if (gap > Duration.zero) {
+        _schedule(gap);
+        return;
+      }
+      final next = await _nextCandidate();
+      if (next == null) return;
+      final claimed = await repo.setWantedState(
+          next.id, WantedState.downloading,
+          claimedBy: deviceId);
+      _lastStart = _now();
+      _startJob(claimed);
+    }
+  }
+
+  void _schedule(Duration d) {
+    _wake?.cancel();
+    _wake = Timer(d, pump);
+  }
+
+  /// Oldest song this device may take: unclaimed, its own claim (restart),
+  /// or a claim gone stale.
+  Future<WantedSong?> _nextCandidate() async {
+    final staleBefore = _now().subtract(staleClaim).millisecondsSinceEpoch;
+    final rows = await (_db.select(_db.wantedSongs)
+          ..where((w) =>
+              w.deleted.equals(false) &
+              (w.state.equals(WantedState.wanted) |
+                  (w.state.equals(WantedState.downloading) &
+                      (w.claimedBy.equals(deviceId) |
+                          w.claimedBy.isNull() |
+                          w.claimedAt.isSmallerThanValue(staleBefore)))))
+          ..orderBy([(w) => OrderingTerm(expression: w.addedAt)]))
+        .get();
+    for (final w in rows) {
+      if (!_running.containsKey(w.id)) return w;
+    }
+    return null;
+  }
+
+  void _startJob(WantedSong song) {
+    final job = _Job(song);
+    _running[song.id] = job;
+    _emit();
+    job.done = _run(job).whenComplete(() {
+      _running.remove(song.id);
+      _emit();
+      unawaited(pump());
+    });
+  }
+
+  // -------------------------------------------------------------- one song
+
+  Directory _jobDir(String id) => Directory(p.join(jobsRoot.path, id));
+
+  Future<void> _run(_Job job) async {
+    final song = job.song;
+    final dir = _jobDir(song.id);
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+      final file = await downloader.fetch(song, dir,
+          onProgress: (pr) {
+            job.progress = pr;
+            _emit();
+          },
+          cancel: job.cancelled.future);
+      // Removed or taken by another device while downloading: drop it.
+      final now = await repo.wantedById(song.id);
+      if (now == null ||
+          now.deleted ||
+          now.state == WantedState.resolved ||
+          now.claimedBy != deviceId) {
+        _log.info('${song.id}: no longer ours, discarded');
+        return;
+      }
+      final trackId = await importer.importDownloaded(file);
+      await repo.resolveWanted(song.id, trackId);
+      await _clearFailures(song.id);
+      _botStrikes = 0;
+      _log.info('${song.id}: downloaded');
+    } on DownloadException catch (e) {
+      await _failed(job, e);
+    } on Object catch (e, st) {
+      _log.warning('${song.id}: unexpected error', e, st);
+      await _failed(job, DownloadException(DownloadErrorKind.failed, '$e'));
+    } finally {
+      await _deleteJobDir(song.id);
+    }
+  }
+
+  Future<void> _failed(_Job job, DownloadException e) async {
+    final id = job.song.id;
+    _log.info('$id: ${e.kind.name}: ${e.message}');
+    switch (e.kind) {
+      case DownloadErrorKind.cancelled:
+        if (job.releaseClaim) await _release(id, WantedState.wanted);
+      case DownloadErrorKind.botCheck:
+        await _release(id, WantedState.wanted);
+        _botStrikes++;
+        if (_botStrikes > backoff.length) {
+          _emit(needsUser: true);
+        } else {
+          final until = _now().add(backoff[_botStrikes - 1]);
+          _emit(pausedUntil: until);
+          _schedule(backoff[_botStrikes - 1]);
+        }
+      case DownloadErrorKind.network:
+        await _release(id, WantedState.wanted);
+        _emit(pausedUntil: _now().add(networkRetry));
+        _schedule(networkRetry);
+      case DownloadErrorKind.unavailable:
+        await _release(id, WantedState.notFound);
+      case DownloadErrorKind.failed:
+        final n = await _addFailure(id);
+        await _release(
+            id, n >= maxFailures ? WantedState.notFound : WantedState.wanted);
+    }
+  }
+
+  Future<void> _release(String id, String state) async {
+    final w = await repo.wantedById(id);
+    if (w == null || w.deleted || w.state == WantedState.resolved) return;
+    if (w.claimedBy != deviceId) return; // someone else's now
+    await repo.setWantedState(id, state);
+  }
+
+  // ---------------------------------------------------------- bookkeeping
+
+  Future<Map<String, int>> _failures() async {
+    final raw = await repo.pref(_failuresKey);
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map<String, dynamic>)
+          .map((k, v) => MapEntry(k, v as int));
+    } on Object {
+      return {};
+    }
+  }
+
+  Future<int> _addFailure(String id) async {
+    final f = await _failures();
+    f[id] = (f[id] ?? 0) + 1;
+    await repo.setPref(_failuresKey, jsonEncode(f));
+    return f[id]!;
+  }
+
+  Future<void> _clearFailures(String id) async {
+    final f = await _failures();
+    if (f.remove(id) != null) await repo.setPref(_failuresKey, jsonEncode(f));
+  }
+
+  Future<void> _deleteJobDir(String id) async {
+    final d = _jobDir(id);
+    try {
+      if (await d.exists()) await d.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      _log.info('could not delete ${d.path}: ${e.message}');
+    }
+  }
+
+  /// Job directories left by a crash: nothing runs yet, so all are orphans.
+  Future<void> _cleanOrphans() async {
+    await for (final e in jobsRoot.list(followLinks: false)) {
+      if (e is Directory) {
+        try {
+          await e.delete(recursive: true);
+        } on FileSystemException catch (err) {
+          _log.info('could not delete ${e.path}: ${err.message}');
+        }
+      }
+    }
+  }
+}
+
+class _Job {
+  _Job(this.song);
+  final WantedSong song;
+  DownloadProgress? progress;
+  final cancelled = Completer<void>();
+  bool releaseClaim = true;
+  late Future<void> done;
+
+  void cancel({required bool releaseClaim}) {
+    this.releaseClaim = releaseClaim;
+    if (!cancelled.isCompleted) cancelled.complete();
+  }
+}
