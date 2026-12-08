@@ -6,6 +6,9 @@ import '../app/theme.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
+import '../sync/sync_service.dart';
+import 'sync/sync_format.dart';
+import 'sync/sync_prompts.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -17,10 +20,11 @@ class Shell extends StatelessWidget {
   final String location;
   final Widget child;
 
-  static const _tabs = ['/library', '/import', '/settings'];
+  static const _tabs = ['/library', '/import', '/sync', '/settings'];
   static const _destinations = [
     (Icons.library_music_outlined, Icons.library_music, 'Library'),
     (Icons.download_outlined, Icons.download, 'Import'),
+    (Icons.sync_outlined, Icons.sync, 'Sync'),
     (Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
@@ -39,7 +43,7 @@ class Shell extends StatelessWidget {
           Expanded(
             child: Row(children: [
               _Sidebar(index: _index, onSelect: go),
-              Expanded(child: child),
+              Expanded(child: SyncPrompts(child: child)),
             ]),
           ),
           const PlayerBar(),
@@ -50,7 +54,7 @@ class Shell extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          Expanded(child: child),
+          Expanded(child: SyncPrompts(child: child)),
           const MiniPlayer(),
         ]),
       ),
@@ -101,7 +105,49 @@ class _Sidebar extends StatelessWidget {
               onTap: () => onSelect(i),
             ),
           ),
+        const Spacer(),
+        const _SyncFooter(),
       ]),
+    );
+  }
+}
+
+/// "Synced · 2 devices" with a status dot, under the sidebar.
+class _SyncFooter extends ConsumerWidget {
+  const _SyncFooter();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(syncProvider) == null) return const SizedBox.shrink();
+    final peers = ref.watch(pairedPeersProvider).value ?? const [];
+    final statuses = ref.watch(peerStatusesProvider).value ?? const {};
+    final states = [
+      for (final p in peers)
+        statuses[p.deviceId]?.state ??
+            (p.pausedReason != null ? PeerState.paused : PeerState.idle),
+    ];
+    final n = peers.length;
+    final (color, text) = n == 0
+        ? (Uv.muted, 'Not paired yet')
+        : states.contains(PeerState.syncing)
+            ? (Uv.accentText, 'Syncing…')
+            : states.any((s) => s == PeerState.paused || s == PeerState.error)
+                ? (Uv.warning, 'Sync needs attention')
+                : (
+                    states.contains(PeerState.upToDate) ? Uv.success : Uv.muted,
+                    'Synced · $n ${n == 1 ? 'device' : 'devices'}'
+                  );
+    return InkWell(
+      borderRadius: BorderRadius.circular(Uv.radiusRow),
+      onTap: () => context.go('/sync'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(children: [
+          StatusDot(color),
+          const SizedBox(width: 10),
+          Expanded(child: MutedText(text, size: 12, maxLines: 1)),
+        ]),
+      ),
     );
   }
 }
