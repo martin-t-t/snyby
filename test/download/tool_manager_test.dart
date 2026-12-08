@@ -115,8 +115,9 @@ void main() {
   test('two installs at once download once', () async {
     files['deno-2.9.8.zip'] = 'deno.exe';
     final m = manager([pinned('2.9.8', 'deno.exe')]);
-    final paths = await Future.wait([m.ensure(ToolId.deno), m.install(ToolId.deno)]);
-    expect(paths.first, paths.last.exePath);
+    final ensured = m.ensure(ToolId.deno);
+    final installed = m.install(ToolId.deno);
+    expect(await ensured, (await installed).exePath);
     expect(hits, hasLength(1));
   });
 

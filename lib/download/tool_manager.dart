@@ -278,7 +278,7 @@ class ToolManager {
       await tmp.rename(_current(s.id).path);
       await _removeOldVersions(dir, keep: version);
       _log.info('installed ${s.id.name} $version');
-      return status(s.id);
+      return await status(s.id);
     } finally {
       if (await download.exists()) await download.delete();
       if (await staging.exists()) await staging.delete(recursive: true);
