@@ -107,8 +107,8 @@ ThemeData buildUltravioletTheme() {
       indicatorColor: Uv.accent,
       indicatorSize: TabBarIndicatorSize.label,
       dividerColor: Uv.border,
-      labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-      unselectedLabelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+      labelStyle: TextStyle(fontFamily: Uv.bodyFont, fontSize: 14, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: TextStyle(fontFamily: Uv.bodyFont, fontSize: 14, fontWeight: FontWeight.w500),
       tabAlignment: TabAlignment.start,
     ),
     listTileTheme: ListTileThemeData(
@@ -117,8 +117,8 @@ ThemeData buildUltravioletTheme() {
       textColor: Uv.text,
       selectedColor: Uv.accentText,
       selectedTileColor: Uv.tint,
-      subtitleTextStyle: const TextStyle(fontSize: 13, color: Uv.muted),
-      leadingAndTrailingTextStyle: const TextStyle(
+      subtitleTextStyle: const TextStyle(fontFamily: Uv.bodyFont, fontSize: 13, color: Uv.muted),
+      leadingAndTrailingTextStyle: const TextStyle(fontFamily: Uv.bodyFont,
           fontSize: 13,
           color: Uv.muted,
           fontFeatures: [FontFeature.tabularFigures()]),
@@ -132,7 +132,7 @@ ThemeData buildUltravioletTheme() {
       iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
           size: 22,
           color: s.contains(WidgetState.selected) ? Uv.accentText : Uv.muted)),
-      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontFamily: Uv.bodyFont,
           fontSize: 11,
           fontWeight: s.contains(WidgetState.selected)
               ? FontWeight.w700
@@ -196,8 +196,8 @@ ThemeData buildUltravioletTheme() {
       fillColor: Uv.surface,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      hintStyle: const TextStyle(color: Uv.muted, fontSize: 14),
-      labelStyle: const TextStyle(color: Uv.muted),
+      hintStyle: const TextStyle(fontFamily: Uv.bodyFont, color: Uv.muted, fontSize: 14),
+      labelStyle: const TextStyle(fontFamily: Uv.bodyFont, color: Uv.muted),
       prefixIconColor: Uv.muted,
       suffixIconColor: Uv.muted,
       border: OutlineInputBorder(
@@ -247,7 +247,7 @@ ThemeData buildUltravioletTheme() {
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: Uv.surface,
-      contentTextStyle: const TextStyle(color: Uv.text),
+      contentTextStyle: const TextStyle(fontFamily: Uv.bodyFont, color: Uv.text),
       actionTextColor: Uv.accentText,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
