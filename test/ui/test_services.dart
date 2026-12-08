@@ -10,6 +10,7 @@ import 'package:snyby/core/platform_paths.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/device_identity.dart';
 import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/downloads.dart';
 import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/importer.dart';
 import 'package:snyby/library/tag_reader.dart';
@@ -82,4 +83,22 @@ AppServices withSync(AppServices s, SyncService sync) => AppServices(
       tags: s.tags,
       credentials: s.credentials,
       sync: sync,
+      downloads: s.downloads,
+    );
+
+/// [s] with [downloads] for search and downloads.
+AppServices withDownloads(AppServices s, Downloads downloads) => AppServices(
+      paths: s.paths,
+      db: s.db,
+      identity: s.identity,
+      repo: s.repo,
+      store: s.store,
+      importer: s.importer,
+      library: s.library,
+      player: s.player,
+      log: s.log,
+      tags: s.tags,
+      credentials: s.credentials,
+      sync: s.sync,
+      downloads: downloads,
     );

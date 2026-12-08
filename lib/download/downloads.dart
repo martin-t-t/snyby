@@ -1,0 +1,272 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+
+import '../catalog/ytmusic.dart';
+import '../core/ids.dart';
+import '../data/db/database.dart';
+import '../data/db/tables.dart';
+import '../data/repo/library_repository.dart';
+import '../library/importer.dart';
+import 'download_queue.dart';
+import 'fetcher.dart';
+import 'process_runner.dart';
+import 'soulseek.dart';
+import 'tagger.dart';
+import 'tool_manager.dart';
+import 'upgrade.dart';
+import 'youtube_downloader.dart';
+
+final _log = Logger('downloads');
+
+/// Soulseek's secrets in the platform's secure storage.
+class SecureSecretStore implements SecretStore {
+  const SecureSecretStore();
+  static const _storage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.first_unlock_this_device),
+  );
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+  @override
+  Future<void> write(String key, String? value) => value == null
+      ? _storage.delete(key: key)
+      : _storage.write(key: key, value: value);
+}
+
+/// Where a song stands, as search and playlists show it.
+enum SongStatus { none, inLibrary, downloading, waiting, notFound }
+
+/// Search, add and download, in one place for the UI (plan Task 10).
+///
+/// Search and adding work on every device. Downloading needs the PC parts
+/// ([queue], [tools], [soulseek]); where they are missing (the iPhone
+/// until M3b) added songs wait for a PC.
+class Downloads {
+  Downloads({
+    required this.repo,
+    required this.catalog,
+    this.queue,
+    this.tools,
+    this.soulseek,
+    this.upgrade,
+    this.replacer,
+    this.mobile = false,
+  });
+
+  final LibraryRepository repo;
+  final Catalog catalog;
+  final DownloadQueue? queue;
+  final ToolManager? tools;
+  final SoulseekService? soulseek;
+  final UpgradeService? upgrade;
+
+  /// Fetches a chosen catalog song for "Pick another" (D7).
+  final Future<void> Function(Track track, CatalogSong song)? replacer;
+
+  /// A phone: MP3 by default, and other devices download for it.
+  final bool mobile;
+
+  static const forOthersKey = 'download_for_others';
+
+  bool get canDownload => queue != null;
+
+  Timer? _upgradeTimer;
+
+  /// The Windows parts, built from the app's folders.
+  static Downloads windows({
+    required LibraryRepository repo,
+    required Importer importer,
+    required String appSupport,
+  }) {
+    const runner = IoProcessRunner();
+    final fetcher = IoFetcher();
+    final tools = ToolManager(
+      root: Directory(p.join(appSupport, 'tools')),
+      fetcher: fetcher,
+      unpacker: const SystemUnpacker(runner),
+    );
+    final tagger =
+        CatalogTagger(runner, () => tools.ensure(ToolId.ffmpeg), fetcher);
+    final youtube = YoutubeDownloader(
+        runner,
+        () async => YtDlpTools(
+              ytDlp: await tools.ensure(ToolId.ytDlp),
+              deno: await tools.ensure(ToolId.deno),
+              ffmpeg: await tools.ensure(ToolId.ffmpeg),
+            ));
+    final downloader = YoutubeSongDownloader(youtube, tagger);
+    final jobs = Directory(p.join(appSupport, 'download_jobs'));
+    late final Downloads d;
+    final queue = DownloadQueue(
+      repo: repo,
+      downloader: downloader,
+      importer: LibrarySongImporter(importer),
+      jobsRoot: jobs,
+      downloadForOthers: () => d.downloadForOthers(),
+    );
+    final soulseek = SoulseekService(
+      account: SoulseekAccount(const SecureSecretStore()),
+      slskd: () => tools.ensure(ToolId.slskd),
+      appDir: Directory(p.join(appSupport, 'slskd')),
+    );
+    final upgrade = UpgradeService(
+      repo: repo,
+      importer: importer,
+      client: () async {
+        try {
+          await soulseek.start();
+          return soulseek.client;
+        } on Object catch (e) {
+          _log.info('Soulseek unavailable: $e');
+          return null;
+        }
+      },
+      downloadsDir: () => soulseek.downloadsDir,
+      jobsRoot: jobs,
+      quality: () => d.quality(),
+      tagger: tagger,
+    );
+    Future<void> replace(Track track, CatalogSong song) async {
+      final job = Directory(p.join(jobs.path, 'replace-${newId()}'));
+      await job.create(recursive: true);
+      try {
+        final file = await downloader.fetch(_asWanted(song, repo.deviceId), job);
+        await importer.replaceFile(track.id, file.path);
+      } finally {
+        if (await job.exists()) await job.delete(recursive: true);
+      }
+    }
+
+    return d = Downloads(
+      repo: repo,
+      catalog: YtMusicCatalog(),
+      queue: queue,
+      tools: tools,
+      soulseek: soulseek,
+      upgrade: upgrade,
+      replacer: replace,
+    );
+  }
+
+  Future<void> start() async {
+    await queue?.start();
+    final u = upgrade;
+    if (u != null) {
+      _upgradeTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+        unawaited(_runUpgrades());
+      });
+      Timer(const Duration(minutes: 1), () => unawaited(_runUpgrades()));
+    }
+  }
+
+  Future<void> _runUpgrades() async {
+    try {
+      final n = await upgrade?.runOnce() ?? 0;
+      if (n > 0) _log.info('$n songs upgraded');
+    } on Object catch (e, st) {
+      _log.warning('upgrade pass failed', e, st);
+    }
+  }
+
+  Future<void> dispose() async {
+    _upgradeTimer?.cancel();
+    await queue?.dispose();
+    await soulseek?.stop();
+  }
+
+  // -------------------------------------------------------------- settings
+
+  Future<UpgradeQuality> quality() async => UpgradeQuality.parse(
+      await repo.pref(UpgradeQuality.prefKey),
+      fallback: UpgradeQuality.defaultFor(mobile: mobile));
+
+  Future<void> setQuality(UpgradeQuality q) async {
+    await repo.setPref(UpgradeQuality.prefKey, q.name);
+    if (q == UpgradeQuality.off) await soulseek?.stop();
+  }
+
+  Future<bool> downloadForOthers() async =>
+      await repo.pref(forOthersKey) != '0';
+
+  Future<void> setDownloadForOthers(bool on) async {
+    await repo.setPref(forOthersKey, on ? '1' : '0');
+    await queue?.pump();
+  }
+
+  // ---------------------------------------------------------------- adding
+
+  /// Adds [song] to the library, and to [playlistId] when given. A song
+  /// already downloaded goes straight in; others wait for a download.
+  Future<void> add(CatalogSong song, {String? playlistId}) async {
+    final w = await repo.addWanted(NewWanted(
+      sourceKey: song.sourceKey,
+      title: song.title,
+      artist: song.artist,
+      album: song.album?.title ?? '',
+      durationMs: song.durationMs,
+      coverUrl: _https(song.cover(544)),
+    ));
+    if (playlistId != null) {
+      final resolved = w.resolvedTrackId;
+      if (w.state == WantedState.resolved && resolved != null) {
+        await repo.addToPlaylist(playlistId, resolved);
+      } else {
+        await repo.addWantedToPlaylist(playlistId, w.id);
+      }
+    }
+    if (w.state == WantedState.notFound) await queue?.retry(w.id);
+  }
+
+  /// Adds every song of an album, in order.
+  Future<void> addAll(List<CatalogSong> songs, {String? playlistId}) async {
+    for (final s in songs) {
+      await add(s, playlistId: playlistId);
+    }
+  }
+
+  /// "Wrong version? Pick another" (D7): the chosen song's file replaces
+  /// [track]'s; playlists, favorite and play count stay.
+  Future<void> replace(Track track, CatalogSong song) async {
+    final r = replacer;
+    if (r == null) {
+      throw StateError('Pick another needs the PC app for now');
+    }
+    await r(track, song);
+  }
+
+  /// Status per source key, for search results.
+  Stream<Map<String, SongStatus>> statuses() =>
+      repo.watchWanted().map((ws) => {
+            for (final w in ws) w.sourceKey: statusOf(w),
+          });
+
+  SongStatus statusOf(WantedSong w) => switch (w.state) {
+        WantedState.resolved => SongStatus.inLibrary,
+        WantedState.notFound => SongStatus.notFound,
+        WantedState.downloading => SongStatus.downloading,
+        _ => canDownload ? SongStatus.downloading : SongStatus.waiting,
+      };
+}
+
+String? _https(String? url) =>
+    url != null && url.startsWith('https://') ? url : null;
+
+WantedSong _asWanted(CatalogSong s, String deviceId) => WantedSong(
+      id: wantedIdForSource(s.sourceKey),
+      hlc: '',
+      deleted: false,
+      sourceKey: s.sourceKey,
+      title: s.title,
+      artist: s.artist,
+      album: s.album?.title ?? '',
+      durationMs: s.durationMs,
+      coverUrl: _https(s.cover(544)),
+      addedAt: 0,
+      addedBy: deviceId,
+      stateHlc: '',
+      state: WantedState.wanted,
+    );

@@ -624,6 +624,36 @@ class LibraryRepository {
           .get();
 
   /// Live songs not resolved yet, oldest first.
+  /// The wanted song [trackId] was downloaded for, if any (track info).
+  Future<WantedSong?> wantedForTrack(String trackId) =>
+      (db.select(db.wantedSongs)
+            ..where((w) =>
+                w.resolvedTrackId.equals(trackId) & w.deleted.equals(false))
+            ..limit(1))
+          .getSingleOrNull();
+
+  /// Names of the live playlists holding [trackId].
+  Future<List<String>> playlistNamesFor(String trackId) async {
+    final rows = await db.customSelect(
+      'SELECT DISTINCT p.name FROM playlist_items i '
+      'JOIN playlists p ON p.id = i.playlist_id '
+      'LEFT JOIN wanted_songs w ON w.id = i.wanted_id '
+      'WHERE i.deleted = 0 AND p.deleted = 0 '
+      'AND COALESCE(w.resolved_track_id, i.track_id) = ? ORDER BY p.name',
+      variables: [Variable.withString(trackId)],
+      readsFrom: {db.playlistItems, db.playlists, db.wantedSongs},
+    ).get();
+    return [for (final r in rows) r.read<String>('name')];
+  }
+
+  /// Every live wanted song, newest first (search badges, Downloads page).
+  Stream<List<WantedSong>> watchWanted() => (db.select(db.wantedSongs)
+        ..where((w) => w.deleted.equals(false))
+        ..orderBy([
+          (w) => OrderingTerm(expression: w.addedAt, mode: OrderingMode.desc)
+        ]))
+      .watch();
+
   Stream<List<WantedSong>> watchPendingWanted() => (db.select(db.wantedSongs)
         ..where((w) =>
             w.deleted.equals(false) &

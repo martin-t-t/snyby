@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../catalog/ytmusic.dart';
 import '../core/hlc.dart';
 import '../core/logging.dart';
 import '../core/platform_paths.dart';
 import '../data/db/database.dart';
 import '../data/repo/device_identity.dart';
 import '../data/repo/library_repository.dart';
+import '../download/downloads.dart';
 import '../library/content_store.dart';
 import '../library/importer.dart';
 import '../library/tag_reader.dart';
@@ -34,6 +36,7 @@ class AppServices {
     required this.tags,
     required this.credentials,
     this.sync,
+    this.downloads,
   });
 
   final PlatformPaths paths;
@@ -50,6 +53,9 @@ class AppServices {
 
   /// Peer-to-peer sync; null in tests that don't need it.
   final SyncService? sync;
+
+  /// Search and downloads (M3); null in tests that don't need them.
+  final Downloads? downloads;
   final AppLog log;
   final TagReader tags;
 
@@ -86,6 +92,11 @@ class AppServices {
       discovery: BonsoirPeerDiscovery(
           deviceId: identity.deviceId, deviceName: identity.deviceName),
     );
+    final downloads = Platform.isWindows
+        ? Downloads.windows(
+            repo: repo, importer: importer, appSupport: paths.appSupport)
+        // iPhone until M3b: search and add; a PC downloads.
+        : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
     return AppServices(
       paths: paths,
       db: db,
@@ -99,6 +110,7 @@ class AppServices {
       tags: tags,
       credentials: credentials,
       sync: sync,
+      downloads: downloads,
     );
   }
 

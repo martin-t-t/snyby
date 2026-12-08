@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/theme.dart';
 import '../providers.dart';
+import 'downloads/download_settings.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -80,11 +81,14 @@ class SettingsPage extends ConsumerWidget {
       SectionTitle('About'),
       MutedText('SnyBy · free and open source · no account, no server'),
       MutedText(
-          'The upcoming Downloads feature uses third-party tools. Downloading '
-          'from YouTube breaks YouTube\'s Terms of Service, and you are '
-          'responsible for respecting copyright on anything you download.',
+          'Downloads use third-party tools (yt-dlp, FFmpeg, Deno, slskd). '
+          'Downloading from YouTube breaks YouTube\'s Terms of Service, and '
+          'you are responsible for respecting copyright on anything you '
+          'download.',
           size: 12),
     ]);
+    final d = s.downloads;
+    final downloadsCard = d == null ? null : DownloadSettingsCard(downloads: d);
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
@@ -96,6 +100,10 @@ class SettingsPage extends ConsumerWidget {
               flex: 6,
               child: Column(children: [
                 library,
+                if (downloadsCard != null) ...[
+                  const SizedBox(height: 20),
+                  downloadsCard,
+                ],
                 if (syncCard != null) ...[const SizedBox(height: 20), syncCard],
               ]),
             ),
@@ -107,6 +115,10 @@ class SettingsPage extends ConsumerWidget {
           ])
         else ...[
           library,
+          if (downloadsCard != null) ...[
+            const SizedBox(height: 16),
+            downloadsCard,
+          ],
           if (syncCard != null) ...[const SizedBox(height: 16), syncCard],
           const SizedBox(height: 16),
           logs,

@@ -1,0 +1,117 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:logging/logging.dart';
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
+
+import '../data/repo/library_repository.dart';
+import '../download/downloads.dart';
+
+final _log = Logger('tray');
+
+/// Windows: a tray icon, and closing the window keeps SnyBy running so
+/// downloads and sync go on (R8). Tray menu: Open, Pause downloads, Quit.
+class DesktopTray with TrayListener, WindowListener {
+  DesktopTray._(this.repo, this.downloads);
+
+  final LibraryRepository repo;
+  final Downloads? downloads;
+
+  /// Settings › "Keep running in the system tray" (on by default).
+  static const prefKey = 'keep_in_tray';
+
+  static Future<bool> keepRunning(LibraryRepository repo) async =>
+      await repo.pref(prefKey) != '0';
+
+  static Future<void> setKeepRunning(LibraryRepository repo, bool on) =>
+      repo.setPref(prefKey, on ? '1' : '0');
+
+  /// Null outside Windows, or when the plugins fail (the app still runs).
+  static Future<DesktopTray?> start(
+      {required LibraryRepository repo, Downloads? downloads}) async {
+    if (!Platform.isWindows) return null;
+    try {
+      await windowManager.ensureInitialized();
+      final t = DesktopTray._(repo, downloads);
+      await trayManager.setIcon('assets/tray/tray_icon.ico');
+      await trayManager.setToolTip('SnyBy');
+      await t._menu(paused: false);
+      trayManager.addListener(t);
+      windowManager.addListener(t);
+      await windowManager.setPreventClose(true);
+      downloads?.queue?.states.listen((s) => unawaited(t._menu(paused: s.userPaused)));
+      return t;
+    } on Object catch (e, st) {
+      _log.warning('tray unavailable; closing the window quits', e, st);
+      return null;
+    }
+  }
+
+  bool? _shownPaused;
+
+  Future<void> _menu({required bool paused}) async {
+    if (_shownPaused == paused) return;
+    _shownPaused = paused;
+    await trayManager.setContextMenu(Menu(items: [
+      MenuItem(key: 'open', label: 'Open SnyBy'),
+      if (downloads?.queue != null)
+        MenuItem(
+            key: 'pause',
+            label: paused ? 'Resume downloads' : 'Pause downloads'),
+      MenuItem.separator(),
+      MenuItem(key: 'quit', label: 'Quit'),
+    ]));
+  }
+
+  Future<void> _show() async {
+    await windowManager.show();
+    await windowManager.focus();
+  }
+
+  Future<void> _quit() async {
+    try {
+      await downloads?.dispose();
+    } on Object catch (e) {
+      _log.info('downloads did not stop cleanly: $e');
+    }
+    await trayManager.destroy();
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+
+  @override
+  void onWindowClose() {
+    unawaited(() async {
+      if (await keepRunning(repo)) {
+        await windowManager.hide();
+      } else {
+        await _quit();
+      }
+    }());
+  }
+
+  @override
+  void onTrayIconMouseDown() => unawaited(_show());
+
+  @override
+  void onTrayIconRightMouseDown() => unawaited(trayManager.popUpContextMenu());
+
+  @override
+  void onTrayMenuItemClick(MenuItem menuItem) {
+    final q = downloads?.queue;
+    switch (menuItem.key) {
+      case 'open':
+        unawaited(_show());
+      case 'pause':
+        if (q == null) return;
+        if (q.state.userPaused) {
+          q.resume();
+        } else {
+          q.pause();
+        }
+      case 'quit':
+        unawaited(_quit());
+    }
+  }
+}

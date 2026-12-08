@@ -1,0 +1,155 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:snyby/app/services.dart';
+import 'package:snyby/catalog/ytmusic.dart';
+import 'package:snyby/data/db/tables.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/downloads.dart';
+import 'package:snyby/ui/downloads/downloads_page.dart';
+import 'package:snyby/ui/library/playlists_page.dart';
+import 'package:snyby/ui/search/search_page.dart';
+
+import 'test_services.dart';
+
+const _lucky = CatalogSong(
+  videoId: 'aaaaaaaaaaa',
+  title: 'Get Lucky',
+  artists: [ArtistRef('Daft Punk')],
+  album: AlbumRef('Random Access Memories'),
+  durationMs: 369000,
+);
+const _crush = CatalogSong(
+  videoId: 'bbbbbbbbbbb',
+  title: 'Instant Crush',
+  artists: [ArtistRef('Daft Punk')],
+  durationMs: 337000,
+);
+
+class FakeCatalog implements Catalog {
+  final queries = <String>[];
+  @override
+  Future<SearchResults> search(String query) async {
+    queries.add(query);
+    return const SearchResults(
+      songs: [_lucky, _crush],
+      albums: [
+        CatalogAlbum(browseId: 'MPREb_x', title: 'Discovery', year: 2001),
+      ],
+      artists: [CatalogArtist(browseId: 'UC_dp', name: 'Daft Punk')],
+    );
+  }
+
+  @override
+  Future<List<CatalogSong>> searchSongs(String query) async => [_lucky];
+  @override
+  Future<AlbumPage> album(String browseId) async => const AlbumPage(
+      CatalogAlbum(browseId: 'MPREb_x', title: 'Discovery'), [_lucky]);
+  @override
+  Future<ArtistPage> artist(String browseId) async => const ArtistPage(
+      artist: CatalogArtist(browseId: 'UC_dp', name: 'Daft Punk'));
+}
+
+Future<void> settle(WidgetTester tester) async {
+  await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)));
+  await tester.pump();
+}
+
+void main() {
+  late AppServices s;
+  late FakeCatalog catalog;
+
+  Future<void> setUpServices(WidgetTester tester) async {
+    catalog = FakeCatalog();
+    s = (await tester.runAsync(() async {
+      final (base, _) = await buildTestServices();
+      return withDownloads(
+          base, Downloads(repo: base.repo, catalog: catalog, mobile: true));
+    }))!;
+  }
+
+  testWidgets('search shows songs, albums and the top artist; "+" adds',
+      (tester) async {
+    await setUpServices(tester);
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
+    await tester.enterText(find.byType(TextField), 'daft punk');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+
+    expect(catalog.queries, ['daft punk']);
+    expect(find.text('Top result'), findsOneWidget);
+    expect(find.text('Get Lucky'), findsOneWidget);
+    expect(find.text('Discovery'), findsOneWidget);
+    expect(find.textContaining('may be illegal'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Add').first);
+    await settle(tester);
+    expect(find.text('Library only'), findsOneWidget);
+    expect(find.textContaining('Your PC downloads it'), findsOneWidget);
+    await tester.tap(find.text('Library only'));
+    await settle(tester);
+    await settle(tester);
+
+    final wanted = await tester.runAsync(() => s.repo.watchWanted().first);
+    expect(wanted!.single.title, 'Get Lucky');
+    expect(wanted.single.sourceKey, 'ytm:aaaaaaaaaaa');
+    expect(wanted.single.artist, 'Daft Punk');
+    expect(find.text('Waiting for a device'), findsOneWidget);
+
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a pasted link is offered to the import page', (tester) async {
+    await setUpServices(tester);
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
+    await tester.enterText(
+        find.byType(TextField), 'https://open.spotify.com/playlist/37i9dQ');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(find.textContaining('This is a link'), findsOneWidget);
+    expect(catalog.queries, isEmpty);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a pending playlist item is greyed with its state',
+      (tester) async {
+    await setUpServices(tester);
+    final pl = (await tester.runAsync(() async {
+      final pl = await s.repo.createPlaylist('Mix');
+      await s.downloads!.add(_lucky, playlistId: pl.id);
+      return pl;
+    }))!;
+    await tester.pumpWidget(scoped(s,
+        MaterialApp(home: PlaylistDetailPage(playlistId: pl.id))));
+    await settle(tester);
+    expect(find.text('Get Lucky'), findsOneWidget);
+    expect(find.text('Daft Punk · Waiting for a device'), findsOneWidget);
+    expect(find.textContaining('1 not downloaded yet'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('Downloads lists waiting and not-found songs', (tester) async {
+    await setUpServices(tester);
+    await tester.runAsync(() async {
+      await s.downloads!.add(_lucky);
+      final w = await s.downloads!.repo.addWanted(const NewWanted(
+          sourceKey: 'ytm:bbbbbbbbbbb', title: 'Instant Crush'));
+      await s.repo.setWantedState(w.id, WantedState.notFound);
+    });
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: DownloadsPage())));
+    await settle(tester);
+    expect(find.text('Waiting for a device'), findsWidgets);
+    expect(find.text('Get Lucky'), findsOneWidget);
+    expect(find.text('Not found'), findsWidgets);
+    expect(find.text('Instant Crush'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  test('links are told apart from words', () {
+    expect(looksLikeLink('https://open.spotify.com/playlist/x'), isTrue);
+    expect(looksLikeLink('open.spotify.com/album/x'), isTrue);
+    expect(looksLikeLink('artist.bandcamp.com/album/x'), isTrue);
+    expect(looksLikeLink('daft punk'), isFalse);
+    expect(looksLikeLink('spotify:playlist:x'), isTrue);
+  });
+}
