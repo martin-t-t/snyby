@@ -1,0 +1,166 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/library/content_store.dart';
+import 'package:snyby/sync/file_sync.dart';
+
+void main() {
+  late Directory tmp;
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late ContentStore store;
+  late FileSync sync;
+
+  /// Content i: 2000 bytes, distinct per i.
+  List<int> content(int i) => List.generate(2000, (j) => (i * 31 + j) % 256);
+  String hashOf(int i) => sha256.convert(content(i)).toString();
+
+  Future<Track> track(int i) => repo.createTrack(NewTrack(
+      contentHash: hashOf(i), title: 'T$i', fileExt: 'mp3', fileSize: 2000));
+
+  /// Fake peer: serves content by hash, resuming like the real client.
+  final served = <String, List<int>>{};
+  Future<void> fetch(String hash, File dest) async {
+    final have = await dest.exists() ? await dest.length() : 0;
+    await dest.writeAsBytes(served[hash]!.sublist(have),
+        mode: have > 0 ? FileMode.append : FileMode.write);
+  }
+
+  Future<void> addLocal(int i, String source,
+          {bool missing = false, bool excluded = false, String? path}) =>
+      db.into(db.localFiles).insert(LocalFilesCompanion.insert(
+          path: path ?? store.relativeObjectPath(hashOf(i), 'mp3'),
+          contentHash: hashOf(i),
+          source: source,
+          size: 2000,
+          mtime: 0,
+          missing: Value(missing),
+          excluded: Value(excluded)));
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('snyby_fs_');
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('dev-b'), deviceId: 'dev-b');
+    store = ContentStore(p.join(tmp.path, 'lib'));
+    sync = FileSync(db: db, store: store);
+    served.clear();
+    for (var i = 0; i < 10; i++) {
+      served[hashOf(i)] = content(i);
+    }
+  });
+  tearDown(() async {
+    await db.close();
+    await tmp.delete(recursive: true);
+  });
+
+  test('wanted = live tracks without a usable local copy', () async {
+    await track(0); // no copy → wanted
+    await track(1);
+    await addLocal(1, 'store'); // has a copy
+    await track(2);
+    await addLocal(2, 'external', excluded: true, path: '/music/2.mp3');
+    await track(3);
+    await addLocal(3, 'external', missing: true, path: '/usb/3.mp3');
+    final t4 = await track(4);
+    await repo.deleteTrack(t4.id); // tombstoned → not wanted
+    final wanted = (await sync.wanted()).map((w) => w.hash).toSet();
+    expect(wanted, {hashOf(0), hashOf(2)});
+  });
+
+  test('a verified download is moved into the store and indexed', () async {
+    await track(0);
+    final r = await sync.download(fetch);
+    expect(r.downloaded, 1);
+    final dest = File(store.objectPath(hashOf(0), 'mp3'));
+    expect(await dest.readAsBytes(), content(0));
+    final row = (await db.select(db.localFiles).get()).single;
+    expect(row.source, 'store');
+    expect(row.path, store.relativeObjectPath(hashOf(0), 'mp3'));
+    expect(await sync.wanted(), isEmpty);
+    expect(Directory(sync.partialDir).listSync(), isEmpty);
+  });
+
+  test('at most 3 downloads run at once', () async {
+    for (var i = 0; i < 8; i++) {
+      await track(i);
+    }
+    var running = 0, peak = 0;
+    final r = await sync.download((hash, dest) async {
+      running++;
+      peak = running > peak ? running : peak;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await fetch(hash, dest);
+      running--;
+    });
+    expect(r.downloaded, 8);
+    expect(peak, 3);
+  });
+
+  test('an interrupted download resumes from its partial file', () async {
+    await track(0);
+    await Directory(sync.partialDir).create(recursive: true);
+    final part = File(p.join(sync.partialDir, '${hashOf(0)}.part'));
+    await part.writeAsBytes(content(0).sublist(0, 700));
+    final asked = <int>[];
+    final r = await sync.download((hash, dest) async {
+      asked.add(await dest.length());
+      await fetch(hash, dest);
+    });
+    expect(asked, [700]);
+    expect(r.downloaded, 1);
+    expect(await File(store.objectPath(hashOf(0), 'mp3')).readAsBytes(),
+        content(0));
+  });
+
+  test('a failed download keeps its partial file for next time', () async {
+    await track(0);
+    final r = await sync.download((hash, dest) async {
+      await dest.writeAsBytes(content(0).sublist(0, 500));
+      throw const SocketException('connection lost');
+    });
+    expect(r.failed, 1);
+    expect(
+        await File(p.join(sync.partialDir, '${hashOf(0)}.part')).length(), 500);
+    expect(await db.select(db.localFiles).get(), isEmpty);
+  });
+
+  test('a hash mismatch discards the file and indexes nothing', () async {
+    await track(0);
+    served[hashOf(0)] = content(9);
+    final r = await sync.download(fetch);
+    expect(r.corrupt, 1);
+    expect(r.downloaded, 0);
+    expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isFalse);
+    expect(Directory(sync.partialDir).listSync(), isEmpty);
+    expect(await db.select(db.localFiles).get(), isEmpty);
+  });
+
+  test('deleted tracks: store copy removed, external copy only excluded',
+      () async {
+    final t0 = await track(0);
+    await sync.download(fetch);
+    final ext = File(p.join(tmp.path, 'music', 'one.mp3'));
+    await ext.parent.create(recursive: true);
+    await ext.writeAsBytes(content(1));
+    final t1 = await track(1);
+    await addLocal(1, 'external', path: ext.path);
+
+    // Both deleted on another device and merged here.
+    await repo.deleteTrack(t0.id);
+    await repo.deleteTrack(t1.id);
+
+    expect(await sync.removeDeleted(), 1);
+    expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isFalse);
+    expect(await ext.exists(), isTrue);
+    final rows = await db.select(db.localFiles).get();
+    expect(rows.single.path, ext.path);
+    expect(rows.single.excluded, isTrue);
+    expect(await sync.removeDeleted(), 0); // idempotent
+  });
+}
