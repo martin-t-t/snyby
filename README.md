@@ -1,13 +1,13 @@
 # SnyBy
 
-SnyBy is a free music player for **Windows** and **iPhone**. Your music lives on your own devices, plays offline, and (from milestone 2) syncs directly between your devices over local Wi-Fi. There is no server and no account.
+SnyBy is a free music player for **Windows** and **iPhone**. Your music lives on your own devices, plays offline, and syncs directly between your devices over local Wi-Fi. There is no server and no account.
 
 ## Status
 
 | Milestone | Scope | State |
 |---|---|---|
 | M1 | Library, import, player (gapless, lock screen, media keys), playlists, logs | In progress |
-| M2 | Peer-to-peer Wi-Fi sync with QR pairing | Planned |
+| M2 | Peer-to-peer Wi-Fi sync with QR pairing | Built (v0.2.0); device acceptance pending ([checklist](docs/m2-acceptance.md)) |
 | M3 | PC downloader (yt-dlp, torrents, direct URLs), iPhone request queue | Planned |
 | M4 | EQ, crossfade, MusicBrainz metadata lookup | Planned |
 
