@@ -44,8 +44,8 @@ class DeviceCredentials {
       ..init(ParametersWithRandom(
           ECKeyGeneratorParameters(ECCurve_prime256v1()), rnd));
     final pair = gen.generateKeyPair();
-    final priv = pair.privateKey as ECPrivateKey;
-    final pub = pair.publicKey as ECPublicKey;
+    final priv = pair.privateKey;
+    final pub = pair.publicKey;
     final pubPoint = pub.Q!.getEncoded(false); // 0x04 || X || Y
 
     final algId = Der.seq([Der.oid(_oidEcdsaSha256)]); // no parameters
