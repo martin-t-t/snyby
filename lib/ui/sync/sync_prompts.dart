@@ -78,7 +78,7 @@ Future<void> offerRemoveUnwanted(BuildContext context, SyncService sync) async {
     builder: (d) => AlertDialog(
       title: const Text('Remove music from this device?'),
       content: Text('${removable.length} tracks are only in playlists you '
-          'don't keep here (${formatBytes(size)}). Remove their copies '
+          "don't keep here (${formatBytes(size)}). Remove their copies "
           'from this device? They stay in your library and on your other '
           'devices.'),
       actions: [

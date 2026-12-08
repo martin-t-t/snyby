@@ -108,7 +108,7 @@ class PlaylistsPage extends ConsumerWidget {
                           value: 'keep',
                           child: Text(optedOut.contains(pl.id)
                               ? 'Keep on this device'
-                              : 'Don't keep on this device')),
+                              : "Don't keep on this device")),
                     const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),

@@ -40,7 +40,7 @@ class SettingsPage extends ConsumerWidget {
                   ? 'Nothing to repair'
                   : clock.reason ??
                       '${clock.futureRows} changes made here are dated in the '
-                          'future. Send them again with today's date.',
+                          "future. Send them again with today's date.",
               trailing: OutlinedButton(
                 style: smallPill,
                 onPressed: clock != null && clock.canRepair
