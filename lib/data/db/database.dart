@@ -7,6 +7,9 @@ import 'tables.dart';
 
 part 'database.g.dart';
 
+const _idxItemsWanted =
+    'CREATE INDEX idx_pl_items_wanted ON playlist_items(wanted_id)';
+
 @DriftDatabase(tables: [
   Tracks,
   Playlists,
@@ -22,9 +25,6 @@ part 'database.g.dart';
   SyncLog,
   WantedSongs,
 ])
-const _idxItemsWanted =
-    'CREATE INDEX idx_pl_items_wanted ON playlist_items(wanted_id)';
-
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
