@@ -775,6 +775,37 @@ class LibraryRepository {
             'track_play_counts', '$trackId|$deviceId', h, row.toJson());
       });
 
+  /// Records a counted play in the play history (M4). Synced.
+  Future<Play> recordPlay(String trackId,
+          {required int playedAt, int listenedMs = 0}) =>
+      db.transaction(() async {
+        final row = Play(
+            id: newId(),
+            hlc: clock.send().toString(),
+            deleted: false,
+            trackId: trackId,
+            deviceId: deviceId,
+            playedAt: playedAt,
+            listenedMs: listenedMs);
+        await db.into(db.plays).insert(row);
+        await _recordChange('plays', row.id, row.hlc, row.toJson());
+        return row;
+      });
+
+  /// Sets how long one of this device's plays was listened to.
+  Future<void> updatePlayListened(String playId, int listenedMs) =>
+      db.transaction(() async {
+        final p = await (db.select(db.plays)..where((t) => t.id.equals(playId)))
+            .getSingleOrNull();
+        if (p == null || p.deviceId != deviceId || p.listenedMs == listenedMs) {
+          return;
+        }
+        final row =
+            p.copyWith(listenedMs: listenedMs, hlc: clock.send().toString());
+        await db.update(db.plays).replace(row);
+        await _recordChange('plays', row.id, row.hlc, row.toJson());
+      });
+
   Future<int> playCount(String trackId) async {
     final r = await db.customSelect(
         'SELECT COALESCE(SUM(play_count), 0) AS n FROM track_play_counts WHERE track_id = ?',

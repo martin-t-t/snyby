@@ -9,6 +9,8 @@ part 'database.g.dart';
 
 const _idxItemsWanted =
     'CREATE INDEX idx_pl_items_wanted ON playlist_items(wanted_id)';
+const _idxPlaysAt = 'CREATE INDEX idx_plays_at ON plays(played_at)';
+const _idxPlaysTrack = 'CREATE INDEX idx_plays_track ON plays(track_id)';
 
 @DriftDatabase(tables: [
   Tracks,
@@ -24,6 +26,7 @@ const _idxItemsWanted =
   RevokedDevices,
   SyncLog,
   WantedSongs,
+  Plays,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -34,7 +37,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -51,6 +54,8 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(
               'CREATE INDEX idx_local_files_hash ON local_files(content_hash)');
           await customStatement(_idxItemsWanted);
+          await customStatement(_idxPlaysAt);
+          await customStatement(_idxPlaysTrack);
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) {
@@ -70,6 +75,17 @@ class AppDatabase extends _$AppDatabase {
           if (from < 4) {
             // M3 quality upgrade: a track can change its file.
             await m.addColumn(tracks, tracks.originalHash);
+          }
+          if (from < 5) {
+            // M4 play history.
+            await m.createTable(plays);
+            await customStatement(_idxPlaysAt);
+            await customStatement(_idxPlaysTrack);
+            // Before this version, plays pulled from updated peers were
+            // skipped as an unknown entity while the watermark moved on:
+            // pull everything again (the merge is idempotent).
+            await customStatement(
+                'UPDATE peers SET last_synced_seq_from_them = 0');
           }
         },
         beforeOpen: (details) async {

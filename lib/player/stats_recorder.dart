@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import '../data/repo/library_repository.dart';
 
 /// Applies play-count and resume-position rules for the current track:
 /// - a play counts once when ≥ 50 % of the duration or ≥ 4 min was listened,
 ///   whichever comes first (listened time, so seeking does not count);
+/// - a counted play is added to the play history (M4), and its listened
+///   time is brought up to date on pause, stop, track change and end;
 /// - the position is saved every 10 s while playing and on pause/stop;
 /// - when a counted track ends, its saved position resets to 0.
 class StatsRecorder {
@@ -23,10 +27,19 @@ class StatsRecorder {
   bool _counted = false;
   bool _playing = false;
 
+  /// When listening to the current track started, epoch ms.
+  int? _startedAt;
+
+  /// The current track's play-history row, once counted.
+  String? _playId;
+
   bool get counted => _counted;
 
   void startTrack(String trackId, Duration duration,
       {Duration from = Duration.zero}) {
+    unawaited(_flushPlay());
+    _playId = null;
+    _startedAt = null;
     _trackId = trackId;
     _duration = duration;
     _lastPos = from;
@@ -47,12 +60,16 @@ class StatsRecorder {
     if (!_playing || delta <= Duration.zero || delta > const Duration(seconds: 2)) {
       return;
     }
+    _startedAt ??= _now() - _listened.inMilliseconds - delta.inMilliseconds;
     _listened += delta;
     _sinceSave += delta;
     if (!_counted && _reachedThreshold()) {
       _counted = true;
       await repo.incrementPlayCount(id);
       await repo.markPlayed(id, _now());
+      _playId = (await repo.recordPlay(id,
+              playedAt: _startedAt!, listenedMs: _listened.inMilliseconds))
+          .id;
       _sinceSave = Duration.zero;
       return;
     }
@@ -76,6 +93,7 @@ class StatsRecorder {
   Future<void> onCompleted() async {
     final id = _trackId;
     if (id == null) return;
+    await _flushPlay();
     await repo.savePosition(id, 0);
     _trackId = null;
   }
@@ -85,9 +103,17 @@ class StatsRecorder {
     _trackId = null;
   }
 
+  /// Brings the current play's listened time up to date.
+  Future<void> _flushPlay() async {
+    final play = _playId;
+    if (play == null) return;
+    await repo.updatePlayListened(play, _listened.inMilliseconds);
+  }
+
   Future<void> _saveNow() async {
     final id = _trackId;
     if (id == null) return;
+    await _flushPlay();
     _sinceSave = Duration.zero;
     await repo.savePosition(id, _counted ? 0 : _lastPos.inMilliseconds);
   }

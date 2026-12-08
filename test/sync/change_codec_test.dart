@@ -34,6 +34,7 @@ void main() {
     await repo.addWantedToPlaylist(pl.id, w.id);
     await repo.setFavorite(t.id, true);
     await repo.incrementPlayCount(t.id);
+    await repo.recordPlay(t.id, playedAt: _now - 60000, listenedMs: 30000);
     await repo.trustDevice(deviceId: 'dev-b', certFingerprint: _fp, name: 'PC');
     await repo.revokeDevice('dev-c');
     final changes = await db.select(db.changes).get()

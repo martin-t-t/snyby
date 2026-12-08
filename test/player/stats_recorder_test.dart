@@ -73,4 +73,44 @@ void main() {
     await rec.onCompleted();
     expect((await repo.statsFor(id))!.positionMs, 0);
   });
+
+  test('a counted play goes into the history with the time listened',
+      () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await playSeconds(0, 29);
+    expect(await db.select(db.plays).get(), isEmpty);
+    await playSeconds(30, 31);
+    var play = await db.select(db.plays).getSingle();
+    expect(play.trackId, id);
+    expect(play.deviceId, 'd');
+    expect(play.listenedMs, 30000);
+
+    // Listening on, then a pause: the time is brought up to date.
+    await playSeconds(32, 45);
+    await rec.onPlaying(false);
+    play = await db.select(db.plays).getSingle();
+    expect(play.listenedMs, 45000);
+
+    // A seek forward adds nothing; the end of the song updates it.
+    await rec.onPlaying(true);
+    await rec.onPosition(const Duration(seconds: 58));
+    await playSeconds(59, 60);
+    await rec.onCompleted();
+    play = await db.select(db.plays).getSingle();
+    expect(play.listenedMs, 47000);
+  });
+
+  test('changing song updates the previous play; an uncounted song adds none',
+      () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await playSeconds(0, 40);
+    rec.startTrack(id, const Duration(seconds: 60));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect((await db.select(db.plays).getSingle()).listenedMs, 40000);
+    await playSeconds(0, 10);
+    await rec.stop();
+    expect(await db.select(db.plays).get(), hasLength(1));
+  });
 }
