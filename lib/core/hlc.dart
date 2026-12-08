@@ -70,6 +70,14 @@ class HlcClock {
 
   Hlc get last => Hlc(_millis, _counter, deviceId);
 
+  /// Clock repair only (decision D2): moves the clock back to [wallMillis]
+  /// after it was carried into the future by a wrong wall clock. Breaks
+  /// monotonicity on purpose; the caller re-stamps the future rows.
+  void resetTo(int wallMillis) {
+    _millis = wallMillis;
+    _counter = 0;
+  }
+
   /// Restore after restart from the max HLC persisted in the change log.
   void seed(Hlc h) {
     if (h.millis > _millis || (h.millis == _millis && h.counter > _counter)) {

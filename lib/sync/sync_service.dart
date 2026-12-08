@@ -11,6 +11,7 @@ import '../data/repo/library_repository.dart';
 import '../data/repo/peer_repository.dart';
 import '../library/content_store.dart';
 import 'change_codec.dart';
+import 'clock_repair.dart';
 import 'credentials.dart';
 import 'discovery.dart';
 import 'file_sync.dart';
@@ -79,6 +80,8 @@ class SyncService {
         manual = ManualPeers(repo),
         optOut = OptOut(db, repo),
         _store = store {
+    clockRepair = ClockRepair(db, clock,
+        deviceId: clock.deviceId, nowMillis: nowMillis);
     files = FileSync(db: db, store: store, optOut: optOut);
     _linkFactory = linkFactory ??
         ((host, port, fp) => PeerClient(
@@ -115,6 +118,7 @@ class SyncService {
   final OptOut optOut;
   final ContentStore _store;
   late final Merger merger;
+  late final ClockRepair clockRepair;
   late final PeerServer server;
 
   /// Interval of the background pull while devices are reachable; null
@@ -427,6 +431,20 @@ class SyncService {
     if (port != null) await discovery.advertise(port);
     _setStatus(device.deviceId, const PeerStatus(PeerState.idle));
     unawaited(syncPeer(device.deviceId));
+  }
+
+  /// Whether this device stamped rows in the future (a wall clock that was
+  /// once wrong) and whether they can be repaired now (decision D2).
+  Future<ClockState> clockState() => clockRepair.check();
+
+  /// "Repair sync clock": re-stamps this device's future rows. The change
+  /// log grows, so peers are nudged as for any local edit. Throws
+  /// [StateError] while the wall clock still looks wrong.
+  Future<int> repairClock() async {
+    final n = await clockRepair.repair();
+    await peers.log(SyncLogKind.sent, 'Sync clock repaired: $n change(s) re-sent',
+        itemCount: n);
+    return n;
   }
 
   /// Turns "Keep a full copy of all music" on or off. Turning it off removes

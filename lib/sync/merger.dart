@@ -277,6 +277,29 @@ class Merger {
       incoming != null && (local == null || incoming.compareTo(local) > 0);
 }
 
+/// The HLC columns of [entity] (one per field group), drift JSON keys.
+List<String> hlcFieldsOf(String entity) =>
+    _entities[entity]?.groups.keys.toList() ?? const ['hlc'];
+
+/// Writes a synced row from its full JSON payload (insert or replace).
+Future<void> writeSyncedRow(
+    AppDatabase db, String entity, Map<String, dynamic> row) async {
+  switch (entity) {
+    case SyncEntity.trustedDevices:
+      await db
+          .into(db.trustedDevices)
+          .insertOnConflictUpdate(TrustedDevice.fromJson(row));
+    case SyncEntity.revokedDevices:
+      await db
+          .into(db.revokedDevices)
+          .insertOnConflictUpdate(RevokedDevice.fromJson(row));
+    default:
+      final e = _entities[entity];
+      if (e == null) throw ArgumentError.value(entity, 'entity');
+      await e.save(db, row);
+  }
+}
+
 /// How to read, write and split one synced table. Payloads are drift JSON.
 class _Entity {
   const _Entity({
