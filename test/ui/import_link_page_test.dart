@@ -37,15 +37,20 @@ void main() {
               mobile: true));
     }))!;
 
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(scoped(
         s,
         const MaterialApp(
             home: ImportLinkPage(
                 initialText: 'https://www.deezer.com/playlist/908622995'))));
-    for (var i = 0; i < 20 && find.text('Options').evaluate().isEmpty; i++) {
+    // The reading and matching pace themselves with timers on the fake
+    // clock; the database answers on the real one.
+    for (var i = 0; i < 60 && find.text('Options').evaluate().isEmpty; i++) {
       await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await tester.pump();
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 200));
     }
 
     expect(find.text('IMPORT FROM DEEZER'), findsOneWidget);

@@ -518,8 +518,18 @@ SourceList parseCsv(String text, {String name = 'Imported playlist'}) {
   final rows = parseCsvRows(text.startsWith('﻿') ? text.substring(1) : text);
   if (rows.length < 2) throw ImportException('This CSV file has no songs');
   final header = [for (final h in rows.first) h.trim().toLowerCase()];
-  int col(List<String> names) =>
-      header.indexWhere((h) => names.any((n) => h == n || h.startsWith('$n ')));
+  // Exact names first, in order of preference, then "name (unit)".
+  int col(List<String> names) {
+    for (final n in names) {
+      final i = header.indexOf(n);
+      if (i >= 0) return i;
+    }
+    for (final n in names) {
+      final i = header.indexWhere((h) => h.startsWith('$n ('));
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
   final title = col(['title', 'track name', 'track', 'name', 'song']);
   final artist = col(['artist name(s)', 'artist', 'artists', 'artist name']);
   final album = col(['album name', 'album']);
