@@ -12,7 +12,7 @@ import 'process_runner.dart';
 final _log = Logger('tools');
 
 /// The external programs SnyBy downloads on the PC (plan Task 3).
-enum ToolId { ytDlp, deno, ffmpeg }
+enum ToolId { ytDlp, deno, ffmpeg, slskd }
 
 class ToolException implements Exception {
   ToolException(this.message);
@@ -80,6 +80,15 @@ const kWindowsTools = [
     url: 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/'
         'ffmpeg-9.1-essentials_build.zip',
     sha256: 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
+    zip: true,
+  ),
+  ToolSpec(
+    id: ToolId.slskd,
+    exeName: 'slskd.exe',
+    version: '0.26.2',
+    url: 'https://github.com/slskd/slskd/releases/download/0.26.2/'
+        'slskd-0.26.2-win-x64.zip',
+    sha256: 'ffe186ecbedce15bf19b6a690c6213c669f34acc793ef53aa92390a5cd9c48f0',
     zip: true,
   ),
 ];

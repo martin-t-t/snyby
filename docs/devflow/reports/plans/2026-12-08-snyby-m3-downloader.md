@@ -107,8 +107,8 @@
 - [x] Commit `feat(download): downloads for other devices`.
 
 ### Task 8: Soulseek on the PC (slskd)
-- [ ] Failing tests with a fake slskd REST API: ToolManager installs slskd (pinned SHA-256); SnyBy writes its config (user's credentials, **no shared folders**, listen port, UPnP on, web API bound to localhost with a random key kept out of logs); login status shown; search, enqueue download, follow progress, cancel.
-- [ ] Account created automatically on first use (R14: random name `snyby-xxxxxx` + random password, secure storage; retry with a new name if taken); Settings › Downloads › Soulseek shows status, "Use my own account" and port help. Commit `feat(download): Soulseek client on Windows`.
+- [x] Failing tests with a fake slskd REST API: ToolManager installs slskd (pinned SHA-256); SnyBy writes its config (user's credentials, **no shared folders**, listen port 2234 (slskd has no UPnP: Settings shows port-forwarding help instead), web API bound to localhost with a random key kept out of logs); login status shown; search, enqueue download, follow progress, cancel.
+- [x] Account created automatically on first use (R14: random name `snyby-xxxxxx` + random password, secure storage; retry with a new name if taken). The Settings › Downloads › Soulseek screen (status, "Use my own account", port help) comes with the Task 10 UI. Commit `feat(download): Soulseek client on Windows`.
 
 ### Task 9: Quality upgrade
 - [ ] Failing tests: per-device preference (FLAC / MP3 320 / off); candidate filter and ranking (D3: duration, names, blocked words, bitrate/format, peer free slot and speed); a verified file replaces the YouTube copy with no change to identity, playlists, favorite or play counts; nothing found → keep the YouTube file and retry later (at most once a day per song).
