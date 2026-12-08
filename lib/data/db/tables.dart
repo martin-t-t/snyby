@@ -161,6 +161,10 @@ class SyncLog extends Table {
   TextColumn get kind => textEnum<SyncLogKind>()();
   TextColumn get peerId => text().nullable()();
   TextColumn get summary => text()();
+
+  /// For [SyncLogKind.deleted]: tombstones counted by the bulk-deletion
+  /// guard (0 once the user approved them).
+  IntColumn get itemCount => integer().withDefault(const Constant(0))();
 }
 
 const kSyncLogKeep = 500;

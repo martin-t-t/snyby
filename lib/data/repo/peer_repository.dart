@@ -79,15 +79,30 @@ class PeerRepository {
   // --------------------------------------------------------------- sync log
 
   /// Appends to the activity log and drops rows beyond [kSyncLogKeep].
-  Future<void> log(SyncLogKind kind, String summary, {String? peerId}) =>
+  Future<void> log(SyncLogKind kind, String summary,
+          {String? peerId, int itemCount = 0}) =>
       db.transaction(() async {
         await db.into(db.syncLog).insert(SyncLogCompanion.insert(
-            at: _now(), kind: kind, summary: summary, peerId: Value(peerId)));
+            at: _now(),
+            kind: kind,
+            summary: summary,
+            peerId: Value(peerId),
+            itemCount: Value(itemCount)));
         await db.customStatement(
             'DELETE FROM sync_log WHERE id <= '
             '(SELECT MAX(id) FROM sync_log) - ?',
             [kSyncLogKeep]);
       });
+
+  /// Tombstones from [peerId] counted by the guard since [sinceMillis].
+  Future<int> deletionsSince(String peerId, int sinceMillis) async {
+    final r = await db.customSelect(
+        'SELECT COALESCE(SUM(item_count), 0) AS n FROM sync_log '
+        "WHERE kind = 'deleted' AND peer_id = ? AND at > ?",
+        variables: [Variable.withString(peerId), Variable.withInt(sinceMillis)],
+        readsFrom: {db.syncLog}).getSingle();
+    return r.read<int>('n');
+  }
 
   /// Newest first.
   Stream<List<SyncLogEntry>> watchLog({int limit = 100}) =>

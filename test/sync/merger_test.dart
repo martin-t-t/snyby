@@ -260,7 +260,7 @@ void main() {
     expect(entries.single.track.id, t.id);
   });
 
-  test('trust sets are left to their own rules (Task 7)', () async {
+  test('trust entries from a peer B does not trust are refused', () async {
     await a.repo
         .trustDevice(deviceId: 'dev-x', certFingerprint: 'f' * 64, name: 'X');
     final r = await b.pull(a);
