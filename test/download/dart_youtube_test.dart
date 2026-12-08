@@ -40,7 +40,7 @@ class RangeServer {
       final res = req.response;
       final fail = failures[n];
       if (fail == -1) {
-        final socket = await res.detachSocket();
+        final socket = await res.detachSocket(writeHeaders: false);
         await socket.close();
         return;
       }
@@ -176,9 +176,9 @@ void main() {
       final f = await http().download(server.url, File(p.join(tmp.path, 'd')),
           size: body.length);
       expect(await f.readAsBytes(), body);
-      // Three ranges, one of them asked twice.
-      expect(server.ranges, hasLength(4));
-      expect(server.ranges.toSet(), hasLength(3));
+      // The dropped range is asked again; nothing is downloaded twice.
+      expect(server.ranges,
+          ['bytes=0-999', 'bytes=1000-1999', 'bytes=1000-1999', 'bytes=2000-2499']);
     });
 
     test('403 and 429 are bot checks; 404 a failure', () async {
