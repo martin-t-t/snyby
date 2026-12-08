@@ -90,7 +90,10 @@ class Importer {
       return ImportResult(ImportStatus.failed, path, reason: e.message);
     }
 
-    final existing = await repo.trackById(_trackIdFor(hash));
+    // A live track may hold this content under another id (its file was
+    // upgraded): that is the duplicate to report.
+    final existing = await repo.findLiveTrackByHash(hash) ??
+        await repo.trackById(_trackIdFor(hash));
     final tombstoned = existing != null && existing.deleted;
 
     if (tombstoned && origin == ImportOrigin.rescan) {
@@ -158,6 +161,44 @@ class Importer {
       if (copiedNew) await store.remove(hash, ext);
       return ImportResult(ImportStatus.failed, path, reason: '$e');
     }
+  }
+
+  /// Replaces [trackId]'s file with [path] (moved into the store) and keeps
+  /// the track's id, tags, playlists and counts (M3 quality upgrade). The
+  /// old store copy goes once no live track uses it. Returns the track.
+  Future<Track> replaceFile(String trackId, String path) async {
+    final ext = p.extension(path).replaceFirst('.', '').toLowerCase();
+    if (!ContentStore.isAudioExtension(ext)) {
+      throw ArgumentError.value(path, 'path', 'not an audio file');
+    }
+    final old = await repo.trackById(trackId);
+    if (old == null || old.deleted) throw StateError('no live track $trackId');
+    final stat = await File(path).stat();
+    final hash = await hasher(path);
+    final duration = (await tags.read(path)).durationMs;
+    if (await repo.findLiveTrackByHash(hash) != null) {
+      throw StateError('this file is already in the library');
+    }
+    await store.addMove(path, hash, ext);
+    await _upsertLocal(store.relativeObjectPath(hash, ext), hash, 'store',
+        stat.size, stat.modified.millisecondsSinceEpoch);
+    final track = await repo.replaceTrackFile(trackId,
+        contentHash: hash,
+        fileExt: ext,
+        fileSize: stat.size,
+        durationMs: duration > 0 ? duration : null);
+    if (await repo.findLiveTrackByHash(old.contentHash) == null) {
+      final stored = await (db.select(db.localFiles)
+            ..where((f) =>
+                f.contentHash.equals(old.contentHash) & f.source.equals('store')))
+          .get();
+      for (final f in stored) {
+        await store.remove(old.contentHash, old.fileExt);
+        await (db.delete(db.localFiles)..where((l) => l.path.equals(f.path)))
+            .go();
+      }
+    }
+    return track;
   }
 
   String _trackIdFor(String hash) => trackIdForHash(hash);

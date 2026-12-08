@@ -140,6 +140,27 @@ void main() {
           RejectReason.badTrackId);
     });
 
+    test('an upgraded track keeps the id of its original file', () {
+      // Valid: the old hash moves to originalHash, the new one is any hash.
+      final ok = decodeEdited(row('tracks'), (j) {
+        final p = j['payload'] as Map;
+        p['originalHash'] = p['contentHash'];
+        p['contentHash'] = 'b' * 64;
+      });
+      expect(ok, isNot(isA<RejectedChange>()));
+      expect(
+          reasonOf(decodeEdited(row('tracks'), (j) {
+            final p = j['payload'] as Map;
+            p['originalHash'] = 'c' * 64; // not what the id derives from
+          })),
+          RejectReason.badTrackId);
+      expect(
+          reasonOf(decodeEdited(row('tracks'), (j) {
+            (j['payload'] as Map)['originalHash'] = 'not a hash';
+          })),
+          RejectReason.badContentHash);
+    });
+
     test('payload id differs from the change id', () {
       expect(
           reasonOf(decodeEdited(

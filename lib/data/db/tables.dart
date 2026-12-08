@@ -16,8 +16,14 @@ mixin Synced on Table {
 }
 
 class Tracks extends Table with Synced {
-  // id = trackIdForHash(contentHash) — deterministic (lib/core/ids.dart)
+  // id = trackIdForHash(originalHash ?? contentHash) — deterministic
+  // (lib/core/ids.dart).
   TextColumn get contentHash => text()();
+
+  /// Hash of the first file, once the file was replaced (M3 quality
+  /// upgrade): the id stays derived from it, so playlists, favorite and
+  /// play counts follow the new file.
+  TextColumn get originalHash => text().nullable()();
   TextColumn get mediaKind => text().withDefault(const Constant('audio'))();
   TextColumn get fileExt => text()();
   IntColumn get fileSize => integer()();
