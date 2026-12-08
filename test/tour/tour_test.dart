@@ -213,7 +213,7 @@ void main() {
         await shot('library_${tab.toLowerCase()}');
       }
       // A playlist with a song still downloading.
-      final road = (await tester.runAsync(s.repo.watchPlaylists().first))!
+      final road = (await tester.runAsync(() => s.repo.watchPlaylists().first))!
           .firstWhere((p) => p.name == 'Road trip');
       router.go('/library/playlist/${road.id}');
       await shot('playlist');
