@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/theme.dart';
 import '../providers.dart';
+import '../spike/sync_lab.dart';
 import 'widgets/uv_widgets.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -27,6 +28,15 @@ class SettingsPage extends ConsumerWidget {
       CardRow(
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
+      CardRow(
+        label: 'Sync lab (test build)',
+        sub: 'Pair and ping devices on this Wi-Fi',
+        trailing: const Icon(Icons.chevron_right_rounded, color: Uv.muted),
+        onTap: () => openSyncLab(context,
+            appSupport: s.paths.appSupport,
+            deviceId: s.identity.deviceId,
+            deviceName: s.identity.deviceName),
+      ),
     ]);
     final logs = UvCard(gap: 4, children: [
       const SectionTitle('Logs'),
