@@ -218,7 +218,7 @@ void goSection(BuildContext context, String path,
     context.go(path);
     return;
   }
-  state.goBranch(i, initialLocation: i == state.currentIndex);
+  state.goBranch(i, initialLocation: i == state.widget.currentIndex);
 }
 
 /// Back to the page below, or to [fallback] when there is none.
