@@ -34,13 +34,21 @@ class LibraryPage extends StatelessWidget {
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Import'),
                 )
-              else
+              else ...[
+                IconButton(
+                  tooltip: 'Stats',
+                  style: uvOutlinedIconStyle,
+                  icon: const Icon(Icons.bar_chart_rounded),
+                  onPressed: () => goSection(context, '/stats'),
+                ),
+                const SizedBox(width: 8),
                 IconButton(
                   tooltip: 'Import',
                   style: uvOutlinedIconStyle,
                   icon: const Icon(Icons.add_rounded),
                   onPressed: () => goSection(context, '/import'),
                 ),
+              ],
             ]),
           ),
           Padding(

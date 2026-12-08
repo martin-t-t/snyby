@@ -1,0 +1,187 @@
+import 'package:drift/drift.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/data/repo/stats_repository.dart';
+
+const _min = 60 * 1000;
+
+void main() {
+  // Wednesday 9 December 2026, 15:00 local time.
+  final now = DateTime(2026, 12, 9, 15);
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late StatsRepository stats;
+  var n = 0;
+
+  setUp(() {
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('me'), deviceId: 'me');
+    stats = StatsRepository(db, now: () => now);
+  });
+  tearDown(() => db.close());
+
+  Future<Track> track(String title,
+          {String artist = '', String album = '', String albumArtist = ''}) =>
+      repo.createTrack(NewTrack(
+          contentHash: (++n).toRadixString(16).padLeft(64, '0'),
+          title: title,
+          artist: artist,
+          album: album,
+          albumArtist: albumArtist,
+          fileExt: 'mp3',
+          fileSize: 1));
+
+  /// A counted play, as the recorder makes it.
+  Future<void> play(Track t, DateTime at, {int minutes = 3}) async {
+    await repo.incrementPlayCount(t.id);
+    await repo.recordPlay(t.id,
+        playedAt: at.millisecondsSinceEpoch, listenedMs: minutes * _min);
+  }
+
+  test('periods start on local Monday, the 1st, and January 1st', () {
+    expect(StatsRepository.periodStart(StatsPeriod.week, now),
+        DateTime(2026, 12, 7));
+    expect(StatsRepository.periodStart(StatsPeriod.month, now),
+        DateTime(2026, 12));
+    expect(StatsRepository.periodStart(StatsPeriod.year, now), DateTime(2026));
+    expect(StatsRepository.periodStart(StatsPeriod.all, now), isNull);
+    // A Monday is the start of its own week.
+    expect(StatsRepository.periodStart(StatsPeriod.week, DateTime(2026, 12, 7, 1)),
+        DateTime(2026, 12, 7));
+  });
+
+  test('the artist is the album artist, else the first artist', () {
+    Track t(String artist, [String albumArtist = '']) => Track(
+        id: 'x', hlc: 'h', deleted: false, contentHash: 'c', mediaKind: 'audio',
+        fileExt: 'mp3', fileSize: 1, addedAt: 0, durationMs: 0, tagsHlc: 'h',
+        title: 't', artist: artist, album: '', albumArtist: albumArtist,
+        genre: '');
+    expect(StatsRepository.artistOf(t('Daft Punk, Pharrell Williams')), 'Daft Punk');
+    expect(StatsRepository.artistOf(t('M83 feat. Zola Jesus')), 'M83');
+    expect(StatsRepository.artistOf(t('Simon & Garfunkel')), 'Simon');
+    expect(StatsRepository.artistOf(t('Various', 'Daft Punk')), 'Daft Punk');
+    expect(StatsRepository.artistOf(t('')), '');
+  });
+
+  test('top songs, artists and albums for the week, ties by listening time',
+      () async {
+    final lucky = await track('Get Lucky',
+        artist: 'Daft Punk, Pharrell Williams',
+        album: 'Random Access Memories',
+        albumArtist: 'Daft Punk');
+    final love = await track('Digital Love', artist: 'Daft Punk', album: 'Discovery');
+    final city = await track('Midnight City', artist: 'M83', album: 'Hurry Up');
+    final old = await track('Teardrop', artist: 'Massive Attack');
+
+    await play(lucky, DateTime(2026, 12, 8, 20), minutes: 6);
+    await play(lucky, DateTime(2026, 12, 9, 9), minutes: 6);
+    await play(city, DateTime(2026, 12, 8, 21), minutes: 4);
+    await play(love, DateTime(2026, 12, 8, 22), minutes: 5);
+    // Last week and last month: not in this week.
+    await play(old, DateTime(2026, 12, 6, 23));
+    await play(old, DateTime(2026, 11, 20));
+
+    final s = await stats.summary(StatsPeriod.week);
+    expect(s.plays, 4);
+    expect(s.listenedMs, 21 * _min);
+    expect(s.songs, 3);
+    expect(s.artists, 2);
+    expect(s.topSongs.map((x) => x.track.title),
+        ['Get Lucky', 'Digital Love', 'Midnight City']);
+    expect(s.topSongs.first.plays, 2);
+    expect(s.topArtists.map((a) => (a.name, a.plays)),
+        [('Daft Punk', 3), ('M83', 1)]);
+    expect(s.topAlbums.map((a) => a.album),
+        ['Random Access Memories', 'Discovery', 'Hurry Up']);
+    expect(s.topAlbums.first.artist, 'Daft Punk');
+
+    final month = await stats.summary(StatsPeriod.month);
+    expect(month.plays, 5);
+    final year = await stats.summary(StatsPeriod.year);
+    expect(year.plays, 6);
+  });
+
+  test('all time adds the play counts from before the history', () async {
+    final t = await track('Clair de Lune', artist: 'Claude Debussy');
+    // Played 3 times with SnyBy 0.4 (counts only), then once with history.
+    for (var i = 0; i < 3; i++) {
+      await repo.incrementPlayCount(t.id);
+    }
+    await play(t, DateTime(2026, 12, 8), minutes: 5);
+
+    final all = await stats.summary(StatsPeriod.all);
+    expect(all.plays, 4);
+    expect(all.topSongs.single.plays, 4);
+    expect(all.listenedMs, 5 * _min);
+    final week = await stats.summary(StatsPeriod.week);
+    expect(week.plays, 1);
+  });
+
+  test('deleted songs are left out', () async {
+    final keep = await track('Keep', artist: 'A');
+    final gone = await track('Gone', artist: 'B');
+    await play(keep, DateTime(2026, 12, 8));
+    await play(gone, DateTime(2026, 12, 8, 1));
+    await repo.deleteTrack(gone.id);
+
+    for (final p in StatsPeriod.values) {
+      final s = await stats.summary(p);
+      expect(s.topSongs.map((x) => x.track.title), ['Keep'], reason: '$p');
+      expect(s.topArtists.map((a) => a.name), ['A'], reason: '$p');
+    }
+    expect((await stats.summary(StatsPeriod.week)).recent.map((r) => r.track.title),
+        ['Keep']);
+  });
+
+  test('recently played: newest first, with the device names', () async {
+    final a = await track('First');
+    final b = await track('Second');
+    await play(a, DateTime(2026, 12, 9, 8));
+    await play(b, DateTime(2026, 12, 9, 9));
+    await repo.trustDevice(deviceId: 'phone', certFingerprint: 'f' * 64, name: 'iPhone');
+    await db.into(db.plays).insert(PlaysCompanion.insert(
+        id: 'p-phone',
+        hlc: HlcClock('phone').send().toString(),
+        trackId: a.id,
+        deviceId: 'phone',
+        playedAt: DateTime(2026, 12, 9, 10).millisecondsSinceEpoch));
+
+    final r = (await stats.summary(StatsPeriod.week)).recent;
+    expect(r.map((x) => x.track.title), ['First', 'Second', 'First']);
+    expect(r.first.deviceId, 'phone');
+    expect(r.first.deviceName, 'iPhone');
+    expect(r[1].deviceId, 'me');
+  });
+
+  test('50,000 plays are summed quickly', () async {
+    final tracks = [
+      for (var i = 0; i < 500; i++)
+        await track('Song $i', artist: 'Artist ${i % 60}', album: 'Album ${i % 90}'),
+    ];
+    final start = DateTime(2026, 1, 1).millisecondsSinceEpoch;
+    await db.batch((b) {
+      for (var i = 0; i < 50000; i++) {
+        b.insert(
+            db.plays,
+            PlaysCompanion.insert(
+                id: 'p$i',
+                hlc: '0000000000001-00000-me',
+                trackId: tracks[i % tracks.length].id,
+                deviceId: 'me',
+                playedAt: start + i * 9 * _min,
+                listenedMs: const Value(180000)));
+      }
+    });
+    // Warm up (statement preparation), then time each period.
+    await stats.summary(StatsPeriod.year);
+    for (final p in StatsPeriod.values) {
+      final sw = Stopwatch()..start();
+      final s = await stats.summary(p);
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(400), reason: '$p');
+      if (p == StatsPeriod.year) expect(s.plays, greaterThan(40000));
+    }
+  });
+}

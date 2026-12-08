@@ -98,6 +98,13 @@ Future<void> _seed(AppServices s) async {
     await r.incrementPlayCount(ids[0]);
   }
   await r.incrementPlayCount(ids[5]);
+  // Play history for the Stats page: this week, on two devices.
+  final now = DateTime.now().millisecondsSinceEpoch;
+  for (final (k, i) in [0, 5, 0, 3, 10, 0, 5, 1, 4, 6].indexed) {
+    await r.incrementPlayCount(ids[i]);
+    await r.recordPlay(ids[i],
+        playedAt: now - (k + 1) * 7 * 60000, listenedMs: 200000 + k * 9000);
+  }
 
   final road = await r.createPlaylist('Road trip');
   for (final i in [0, 3, 5, 10, 7]) {
@@ -149,6 +156,7 @@ const _routes = {
   'downloads': '/downloads',
   'sync': '/sync',
   'settings': '/settings',
+  'stats': '/stats',
   'now_playing': '/now-playing',
 };
 
