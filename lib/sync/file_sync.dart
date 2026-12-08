@@ -1,0 +1,146 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+import 'package:pool/pool.dart';
+
+import '../core/hashing.dart';
+import '../data/db/database.dart';
+import '../library/content_store.dart';
+
+final _log = Logger('sync.files');
+
+/// A file this device should fetch from a peer.
+class WantedFile {
+  const WantedFile(this.hash, this.ext);
+  final String hash;
+  final String ext;
+}
+
+class FileSyncResult {
+  int downloaded = 0;
+  int failed = 0;
+
+  /// Downloads whose content did not match the hash (file discarded).
+  int corrupt = 0;
+
+  @override
+  String toString() =>
+      'FileSyncResult(downloaded: $downloaded, failed: $failed, corrupt: $corrupt)';
+}
+
+/// Brings the content store in line with the merged metadata (spec §4.4):
+/// downloads the files of live tracks this device has no copy of, and
+/// removes store files of tracks deleted elsewhere.
+class FileSync {
+  FileSync({
+    required this.db,
+    required this.store,
+    this.maxParallel = 3,
+    this.hasher = sha256File,
+  });
+
+  final AppDatabase db;
+  final ContentStore store;
+  final int maxParallel;
+  final Future<String> Function(String path) hasher;
+
+  /// Interrupted downloads, kept between syncs so they can resume.
+  String get partialDir => p.join(store.root, 'partial');
+
+  /// Live tracks with no local copy. A file on an unplugged drive still counts
+  /// as a copy (`missing` rows are kept), so reconnecting a drive does not
+  /// trigger a full download; a user-deleted (`excluded`) copy does not.
+  /// Playlist opt-out (Task 13) will narrow this further.
+  Future<List<WantedFile>> wanted() async {
+    final rows = await db.customSelect(
+      'SELECT DISTINCT content_hash, file_ext FROM tracks t '
+      'WHERE deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files f '
+      'WHERE f.content_hash = t.content_hash AND f.excluded = 0)',
+      readsFrom: {db.tracks, db.localFiles},
+    ).get();
+    return [
+      for (final r in rows)
+        WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext')),
+    ];
+  }
+
+  /// Downloads every [wanted] file with [fetch], at most [maxParallel] at a
+  /// time. A file is moved into the store only after its hash checks out; a
+  /// mismatch discards it and is not retried until the next sync.
+  Future<FileSyncResult> download(
+      Future<void> Function(String hash, File dest) fetch) async {
+    final result = FileSyncResult();
+    final files = await wanted();
+    if (files.isEmpty) return result;
+    await Directory(partialDir).create(recursive: true);
+    final pool = Pool(maxParallel);
+    await Future.wait([
+      for (final f in files) pool.withResource(() => _one(f, fetch, result)),
+    ]);
+    await pool.close();
+    return result;
+  }
+
+  Future<void> _one(WantedFile f, Future<void> Function(String, File) fetch,
+      FileSyncResult result) async {
+    if (!isHexSha256(f.hash) || !ContentStore.isAudioExtension(f.ext)) return;
+    final part = File(p.join(partialDir, '${f.hash}.part'));
+    try {
+      await fetch(f.hash, part);
+    } on Object catch (e) {
+      // Keep the partial file: the next sync resumes it.
+      _log.warning('download of ${f.hash} failed: $e');
+      result.failed++;
+      return;
+    }
+    final actual = await hasher(part.path);
+    if (actual != f.hash) {
+      _log.severe('hash mismatch for ${f.hash}: got $actual; file discarded');
+      await part.delete();
+      result.corrupt++;
+      return;
+    }
+    final size = await part.length();
+    final dest = await store.addMove(part.path, f.hash, f.ext);
+    await db.into(db.localFiles).insertOnConflictUpdate(LocalFilesCompanion.insert(
+          path: store.relativeObjectPath(f.hash, f.ext),
+          contentHash: f.hash,
+          source: 'store',
+          size: size,
+          mtime: (await File(dest).stat()).modified.millisecondsSinceEpoch,
+          missing: const Value(false),
+          excluded: const Value(false),
+        ));
+    result.downloaded++;
+  }
+
+  /// For tracks that are tombstoned and whose content no live track uses:
+  /// deletes the store copy and its row, and marks external copies
+  /// `excluded` (files outside the store are never deleted). Returns the
+  /// number of store files removed.
+  Future<int> removeDeleted() async {
+    final rows = await db.customSelect(
+      'SELECT f.path, f.source, t.content_hash, t.file_ext FROM local_files f '
+      'JOIN tracks t ON t.content_hash = f.content_hash '
+      'WHERE t.deleted = 1 AND f.excluded = 0 AND NOT EXISTS '
+      '(SELECT 1 FROM tracks l WHERE l.content_hash = t.content_hash '
+      'AND l.deleted = 0)',
+      readsFrom: {db.tracks, db.localFiles},
+    ).get();
+    var removed = 0;
+    for (final r in rows) {
+      final path = r.read<String>('path');
+      if (r.read<String>('source') == 'store') {
+        await store.remove(r.read<String>('content_hash'), r.read<String>('file_ext'));
+        await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
+        removed++;
+      } else {
+        await (db.update(db.localFiles)..where((f) => f.path.equals(path)))
+            .write(const LocalFilesCompanion(excluded: Value(true)));
+      }
+    }
+    return removed;
+  }
+}
