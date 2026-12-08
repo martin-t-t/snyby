@@ -351,7 +351,8 @@ class SyncService {
         futureRows += page.rejected
             .where((r) => r.reason == RejectReason.future)
             .length;
-        final r = await merger.apply(page.changes, fromPeer: deviceId);
+        final r = await merger.apply(page.changes,
+            fromPeer: deviceId, lastPage: !page.more);
         if (r.paused) {
           final p = await peers.peer(deviceId);
           _setStatus(deviceId,

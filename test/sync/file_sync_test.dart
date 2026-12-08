@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -182,6 +183,38 @@ void main() {
     final rows = await db.select(db.localFiles).get();
     expect(rows.single.contentHash, hashOf(1));
     expect((await repo.trackById(t.id))!.originalHash, hashOf(0));
+  });
+
+  test("an upgraded track's old copy stays until the new one is here",
+      () async {
+    final t = await track(0);
+    await addLocal(0, 'store');
+    final old = File(store.objectPath(hashOf(0), 'mp3'));
+    await old.create(recursive: true);
+    // Upgraded on another device; its new file has not arrived yet.
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
+    expect(await sync.removeDeleted(), 0);
+    expect(await old.exists(), isTrue);
+  });
+
+  test('two peers wanting the same file download it once', () async {
+    await track(2);
+    var calls = 0;
+    final gate = Completer<void>();
+    Future<void> slow(String hash, File dest) async {
+      calls++;
+      await gate.future;
+      await fetch(hash, dest);
+    }
+
+    final a = sync.download(slow);
+    final b = sync.download(slow);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    gate.complete();
+    await Future.wait([a, b]);
+    expect(calls, 1);
+    expect(await File(store.objectPath(hashOf(2), 'mp3')).exists(), isTrue);
   });
 
   test('the new file of an upgraded track is wanted on other devices',

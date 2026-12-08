@@ -75,6 +75,8 @@ class IoProcessRunner implements ProcessRunner {
 
     var timedOut = false;
     var cancelled = false;
+    // Once it exited, its pid may belong to another program: never kill it.
+    var exited = false;
     Timer? timer;
     if (timeout != null) {
       timer = Timer(timeout, () {
@@ -84,11 +86,13 @@ class IoProcessRunner implements ProcessRunner {
     }
     if (cancel != null) {
       unawaited(cancel.then((_) {
+        if (exited) return null;
         cancelled = true;
         return killTree(process);
       }));
     }
     final code = await process.exitCode;
+    exited = true;
     timer?.cancel();
     await pumps;
     return RunResult(

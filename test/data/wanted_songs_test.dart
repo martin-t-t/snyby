@@ -267,6 +267,28 @@ void main() {
       }
     });
 
+    test('a song whose track was deleted can be added again, on every '
+        'device', () async {
+      final w = await a.repo.addWanted(_get);
+      final song = await a.repo.createTrack(_file('c', 'Get Lucky'));
+      await a.repo.resolveWanted(w.id, song.id);
+      await b.pull(a);
+      a.now = b.now = 5000;
+      await a.repo.deleteTrack(song.id);
+      // Search no longer calls it "in library".
+      expect(await a.repo.watchWanted().first, isEmpty);
+
+      a.now = b.now = 9000;
+      final again = await a.repo.addWanted(_get);
+      expect(again.state, WantedState.wanted);
+      expect(again.resolvedTrackId, isNull);
+      await b.pull(a);
+      expect((await b.repo.wantedById(w.id))!.state, WantedState.wanted);
+      // And B's old resolution does not undo it on A.
+      await a.pull(b);
+      expect((await a.repo.wantedById(w.id))!.state, WantedState.wanted);
+    });
+
     test('an item added before the resolution was seen still plays',
         () async {
       final w = await a.repo.addWanted(_get);

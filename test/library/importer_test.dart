@@ -191,6 +191,16 @@ void main() {
     expect(await localFiles(), isEmpty);
   });
 
+  test('inbox: moved files keep their tags', () async {
+    final inbox = Directory(p.join(tmp.path, 'lib', 'Inbox'))..createSync(recursive: true);
+    File(p.join(music, 'a.mp3')).copySync(p.join(inbox.path, 'a.mp3'));
+    final r = (await importer.scanInbox(inbox.path)).single;
+    expect(r.status, ImportStatus.imported);
+    final t = (await repo.trackById(r.trackId!))!;
+    expect(t.title, 'Tone'); // from the tags, not the file name
+    expect(t.durationMs, greaterThan(0));
+  });
+
   test('inbox: files are moved into the store and may revive deleted tracks', () async {
     final inbox = Directory(p.join(tmp.path, 'lib', 'Inbox'))..createSync(recursive: true);
     final first = await importer.importFile(p.join(music, 'a.mp3'));

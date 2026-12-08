@@ -538,7 +538,15 @@ class LibraryRepository {
   Future<WantedSong> addWanted(NewWanted w) => db.transaction(() async {
         final id = wantedIdForSource(w.sourceKey);
         final existing = await wantedById(id);
-        if (existing != null && !existing.deleted) return existing;
+        if (existing != null && !existing.deleted) {
+          // Downloaded, then the track was deleted: start over (a new
+          // addedAt lets this reset win over the old resolution on peers).
+          final rid = existing.resolvedTrackId;
+          final gone = existing.state == WantedState.resolved &&
+              rid != null &&
+              ((await trackById(rid))?.deleted ?? false);
+          if (!gone) return existing;
+        }
         final h = clock.send().toString();
         await db.into(db.wantedSongs).insertOnConflictUpdate(
               WantedSongsCompanion(
@@ -676,13 +684,18 @@ class LibraryRepository {
     return [for (final r in rows) r.read<String>('name')];
   }
 
-  /// Every live wanted song, newest first (search badges, Downloads page).
-  Stream<List<WantedSong>> watchWanted() => (db.select(db.wantedSongs)
-        ..where((w) => w.deleted.equals(false))
-        ..orderBy([
-          (w) => OrderingTerm(expression: w.addedAt, mode: OrderingMode.desc)
-        ]))
-      .watch();
+  /// Every live wanted song, newest first (search badges, Downloads page,
+  /// link import). A song whose downloaded track was deleted is left out:
+  /// it is no longer in the library, and adding it again downloads it.
+  Stream<List<WantedSong>> watchWanted() => db
+      .customSelect(
+          'SELECT w.* FROM wanted_songs w WHERE w.deleted = 0 AND NOT '
+          "(w.state = 'resolved' AND EXISTS (SELECT 1 FROM tracks t "
+          'WHERE t.id = w.resolved_track_id AND t.deleted = 1)) '
+          'ORDER BY w.added_at DESC',
+          readsFrom: {db.wantedSongs, db.tracks})
+      .watch()
+      .asyncMap((rows) => Future.wait(rows.map(db.wantedSongs.mapFromRow)));
 
   Stream<List<WantedSong>> watchPendingWanted() => (db.select(db.wantedSongs)
         ..where((w) =>

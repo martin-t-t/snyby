@@ -104,6 +104,17 @@ class Importer {
       return ImportResult(ImportStatus.skipped, path, trackId: existing.id);
     }
 
+    // Tags first: moving the file into the store (Inbox, downloads) takes it
+    // away from [path].
+    final needsTags = existing == null || existing.deleted;
+    final TrackTags? t;
+    try {
+      t = needsTags ? await tags.read(path) : null;
+    } on Object catch (e, st) {
+      _log.warning('tag read failed for $path', e, st);
+      return ImportResult(ImportStatus.failed, path, reason: '$e');
+    }
+
     // Place the file.
     String localPath;
     String source;
@@ -132,10 +143,9 @@ class Importer {
     }
 
     try {
-      final t = await tags.read(path);
       final track = await repo.createTrack(NewTrack(
         contentHash: hash,
-        title: t.title,
+        title: t!.title,
         artist: t.artist,
         album: t.album,
         albumArtist: t.albumArtist,
@@ -158,7 +168,9 @@ class Importer {
           trackId: track.id);
     } catch (e, st) {
       _log.warning('import failed for $path', e, st);
-      if (copiedNew) await store.remove(hash, ext);
+      // A copy can go; a moved file is the only one left, so it stays in
+      // the store (a later scan or import finds it).
+      if (copiedNew && !moveIntoStore) await store.remove(hash, ext);
       return ImportResult(ImportStatus.failed, path, reason: '$e');
     }
   }
