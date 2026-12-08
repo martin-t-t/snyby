@@ -176,7 +176,9 @@ void main() {
       final f = await http().download(server.url, File(p.join(tmp.path, 'd')),
           size: body.length);
       expect(await f.readAsBytes(), body);
-      expect(server.ranges[1], server.ranges[2]);
+      // Three ranges, one of them asked twice.
+      expect(server.ranges, hasLength(4));
+      expect(server.ranges.toSet(), hasLength(3));
     });
 
     test('403 and 429 are bot checks; 404 a failure', () async {
@@ -210,7 +212,7 @@ void main() {
   group('DartYoutubeDownloader', () {
     late Directory tmp;
     late RangeServer server;
-    final body = List<int>.generate(300, (i) => i);
+    final body = List<int>.generate(300, (i) => i % 256);
 
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('snyby_dyt_');
