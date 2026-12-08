@@ -56,6 +56,19 @@ class DownloadSettingsCard extends ConsumerWidget {
         ),
       ),
       if (soulseek != null) _SoulseekRows(soulseek: soulseek, pill: smallPill),
+      if (downloads.dartSoulseek != null)
+        CardRow(
+          label: 'Soulseek on mobile data',
+          sub: 'Better copies are looked for on Wi-Fi only, while SnyBy is '
+              'open. SnyBy shares nothing on Soulseek.',
+          trailing: Switch(
+            value: ref.watch(soulseekCellularProvider).value ?? false,
+            onChanged: (v) async {
+              await downloads.setSoulseekOnCellular(v);
+              ref.invalidate(soulseekCellularProvider);
+            },
+          ),
+        ),
       if (Platform.isWindows)
         CardRow(
           label: 'Keep running in the system tray',

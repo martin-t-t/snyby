@@ -147,8 +147,8 @@
 - [x] The iPhone downloads its own wanted songs per D6 (one at a time; songs in no playlist or in a kept playlist, or all with "Keep a full copy"), falling back to the PC queue: a song it cannot get, or a big import (more than 25 songs, unless "Download on this iPhone" is switched on), is left to the PC (device pref `download_deferred`) and shows "Waiting for a device". Catalog tags go into the library after import. "Download songs added on other devices" is off on the iPhone by default. Commit `feat(download): YouTube downloads on iPhone`.
 
 ### Task 14: Soulseek client in Dart
-- [ ] Failing tests against a fake Soulseek server and peer: login, search, results, peer connection (direct, then indirect through the server when firewalled), queue position, transfer, resume; **no shared folders** (always answers "0 files"); clean shutdown when the app is backgrounded.
-- [ ] Upgrade (Task 9 rules) on the iPhone, Wi-Fi only by default. Commit `feat(download): Soulseek on iPhone`.
+- [x] Failing tests against a fake Soulseek server and peer: login (and a refused login), search, results, peer connection (direct, then indirect through the server when firewalled), transfer, resume; **no shared folders** (always answers "0 files"); clean shutdown when the app is backgrounded. Queue positions are only logged.
+- [x] Upgrade (Task 9 rules) on the iPhone, Wi-Fi only by default ("Soulseek on mobile data" in Settings), only while SnyBy is open. The upgrade service now works on a `SoulseekSource` (slskd on the PC, `lib/download/slsk/` on the iPhone). Commit `feat(download): Soulseek on iPhone`.
 
 ### Task 15: Docs and release M3b
 - [ ] Spec §4.6 rewritten to match this plan; iPhone docs (keep the app open, Wi-Fi for Soulseek); acceptance checks for the iPhone. First iOS build here or at the final release, as the user decides.

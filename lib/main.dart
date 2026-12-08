@@ -79,6 +79,12 @@ Future<void> main() async {
     unawaited(downloads.start().catchError((Object e, StackTrace st) {
       Logger('downloads').severe('downloads failed to start', e, st);
     }));
+    if (Platform.isIOS) {
+      AppLifecycleListener(
+        onStateChange: (state) => unawaited(
+            downloads.setForeground(state == AppLifecycleState.resumed)),
+      );
+    }
   }
 
   await DesktopTray.start(repo: services.repo, downloads: downloads);

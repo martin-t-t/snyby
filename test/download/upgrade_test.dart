@@ -269,12 +269,12 @@ void main() {
       service = UpgradeService(
         repo: repo,
         importer: importer,
-        client: () async => client,
-        downloadsDir: () => slskd.downloads.path,
+        client: () async => SlskdSource(client,
+            downloadsDir: () => slskd.downloads.path,
+            pollEvery: const Duration(milliseconds: 5)),
         jobsRoot: Directory(p.join(tmp.path, 'jobs')),
         quality: () async => quality,
         now: () => now,
-        pollEvery: const Duration(milliseconds: 5),
         searchTimeout: const Duration(milliseconds: 50),
         transferTimeout: const Duration(seconds: 2),
       );
@@ -369,7 +369,6 @@ void main() {
         repo: repo,
         importer: importer,
         client: () async => null,
-        downloadsDir: () => slskd.downloads.path,
         jobsRoot: Directory(p.join(tmp.path, 'jobs')),
         quality: () async => quality,
       );

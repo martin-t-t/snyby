@@ -156,6 +156,9 @@ final upgradeQualityProvider = FutureProvider.autoDispose<UpgradeQuality?>(
 final downloadForOthersProvider = FutureProvider.autoDispose<bool>(
     (ref) async => await ref.watch(downloadsProvider)?.downloadForOthers() ?? true);
 
+final soulseekCellularProvider = FutureProvider.autoDispose<bool>(
+    (ref) async => await ref.watch(downloadsProvider)?.soulseekOnCellular() ?? false);
+
 final toolStatusesProvider = FutureProvider.autoDispose<List<ToolStatus>>(
     (ref) async => await ref.watch(downloadsProvider)?.tools?.statuses() ?? const []);
 
