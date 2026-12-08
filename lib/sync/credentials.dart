@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 
+import '../core/base32.dart';
 import 'der.dart';
 
 /// This device's TLS identity: an ECDSA P-256 key pair and a self-signed
@@ -218,46 +219,16 @@ String confirmationCode(String fpA, String fpB) {
   return (n % 1000000).toString().padLeft(6, '0');
 }
 
-const _b32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-/// Hex fingerprint as unpadded RFC 4648 base32 (52 chars), for typing.
-String fingerprintToBase32(String hexFp) {
-  final bytes = [
-    for (var i = 0; i < hexFp.length; i += 2)
-      int.parse(hexFp.substring(i, i + 2), radix: 16),
-  ];
-  final out = StringBuffer();
-  var buffer = 0, bits = 0;
-  for (final b in bytes) {
-    buffer = (buffer << 8) | b;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out.write(_b32[(buffer >> bits) & 31]);
-    }
-    buffer &= (1 << bits) - 1;
-  }
-  if (bits > 0) out.write(_b32[(buffer << (5 - bits)) & 31]);
-  return out.toString();
-}
+/// Hex fingerprint as unpadded base32 (52 chars), for typing.
+String fingerprintToBase32(String hexFp) => base32Encode([
+      for (var i = 0; i < hexFp.length; i += 2)
+        int.parse(hexFp.substring(i, i + 2), radix: 16),
+    ]);
 
 /// Inverse of [fingerprintToBase32]; case, spaces and dashes are ignored.
 /// Returns null unless the input decodes to exactly 32 bytes.
 String? fingerprintFromBase32(String input) {
-  final s = input.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
-  final out = <int>[];
-  var buffer = 0, bits = 0;
-  for (final ch in s.split('')) {
-    final v = _b32.indexOf(ch);
-    if (v < 0) return null;
-    buffer = (buffer << 5) | v;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out.add((buffer >> bits) & 0xff);
-      buffer &= (1 << bits) - 1;
-    }
-  }
-  if (out.length != 32 || buffer != 0) return null;
-  return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  final bytes = base32Decode(input);
+  if (bytes == null || bytes.length != 32) return null;
+  return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 }

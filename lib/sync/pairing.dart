@@ -1,0 +1,373 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:logging/logging.dart';
+
+import '../core/base32.dart';
+import '../core/hashing.dart';
+import '../data/db/tables.dart';
+import '../data/repo/library_repository.dart';
+import '../data/repo/peer_repository.dart';
+import 'credentials.dart';
+import 'der.dart';
+import 'peer_server.dart';
+
+final _log = Logger('sync.pairing');
+
+/// How long a pairing window stays open.
+const kPairingWindow = Duration(minutes: 2);
+
+/// What the device showing the code (the host) gives the joining device:
+/// who it is, the fingerprint to pin, where to connect, and a one-time token
+/// (spec §4.4, decision D4).
+class PairingPayload {
+  const PairingPayload({
+    required this.deviceId,
+    required this.fingerprint,
+    required this.host,
+    required this.port,
+    required this.token,
+  });
+
+  final String deviceId;
+
+  /// Lowercase hex SHA-256 of the host's certificate.
+  final String fingerprint;
+  final String host;
+  final int port;
+
+  /// 26 base32 characters (128 random bits).
+  final String token;
+
+  String get _hostPort => host.contains(':') ? '[$host]:$port' : '$host:$port';
+
+  /// `snyby://pair?d=<id>&f=<fp>&h=<ip:port>&t=<token>`, shown as a QR code.
+  String toUri() => Uri(scheme: 'snyby', host: 'pair', queryParameters: {
+        'd': deviceId,
+        'f': fingerprint,
+        'h': _hostPort,
+        't': token,
+      }).toString();
+
+  /// The typed form for PC ↔ PC: fingerprint (base32), address and token,
+  /// one per line, letters grouped by 4.
+  String toTypedCode() => '${groupCode(fingerprintToBase32(fingerprint))}\n'
+      '$_hostPort\n'
+      '${groupCode(token)}';
+
+  static PairingPayload? parseUri(String text) {
+    final uri = Uri.tryParse(text.trim());
+    if (uri == null || uri.scheme != 'snyby' || uri.host != 'pair') {
+      return null;
+    }
+    final q = uri.queryParameters;
+    final id = q['d'], fp = q['f'], h = q['h'], t = q['t'];
+    if (id == null || id.isEmpty || fp == null || h == null || t == null) {
+      return null;
+    }
+    return _build(id, fp, h, t);
+  }
+
+  /// Parses [toTypedCode]'s three parts (any whitespace between them). The
+  /// device id is not typed: it comes back in the pairing reply.
+  static PairingPayload? parseTyped(String text) {
+    final parts = text.trim().split(RegExp(r'\s+'));
+    if (parts.length != 3) return null;
+    final fp = fingerprintFromBase32(parts[0]);
+    if (fp == null) return null;
+    return _build('', fp, parts[1], parts[2].toUpperCase().replaceAll('-', ''));
+  }
+
+  static PairingPayload? _build(String id, String fp, String hostPort, String t) {
+    if (!isHexSha256(fp) || !_isToken(t)) return null;
+    final m = RegExp(r'^\[?([0-9A-Fa-f:.]+?)\]?:(\d{1,5})$').firstMatch(hostPort);
+    final host = m == null ? null : InternetAddress.tryParse(m[1]!);
+    final port = m == null ? null : int.tryParse(m[2]!);
+    if (host == null || port == null || port == 0 || port > 65535) return null;
+    return PairingPayload(
+        deviceId: id,
+        fingerprint: fp,
+        host: host.address,
+        port: port,
+        token: t);
+  }
+
+  static bool _isToken(String t) =>
+      t.length == 26 && base32Decode(t)?.length == 16;
+}
+
+/// A device this one has just paired with.
+class PairedDevice {
+  PairedDevice({
+    required this.deviceId,
+    required this.name,
+    required this.certPem,
+    required this.host,
+    required this.port,
+  });
+
+  final String deviceId;
+  final String name;
+  final String certPem;
+
+  /// Where its sync server was, as far as the pairing could tell.
+  final String host;
+  final int port;
+
+  late final List<int> certDer = Der.fromPem(certPem);
+  late final String fingerprint = DeviceCredentials.fingerprintOf(certDer);
+}
+
+/// Single-use pairing token: expires after [kPairingWindow] and is voided by
+/// the first wrong attempt.
+class PairingToken {
+  PairingToken({DateTime Function()? clock, String? value})
+      : _clock = clock ?? DateTime.now,
+        value = value ?? _random() {
+    _expires = _clock().add(kPairingWindow);
+  }
+
+  final String value;
+  final DateTime Function() _clock;
+  late final DateTime _expires;
+  bool _spent = false;
+
+  bool get isUsable => !_spent && _clock().isBefore(_expires);
+
+  /// True once, for the right token within the window. Any other call spends
+  /// the token.
+  bool consume(String candidate) {
+    if (!isUsable) return false;
+    _spent = true;
+    return _equal(candidate, value);
+  }
+
+  static String _random() {
+    final r = Random.secure();
+    return base32Encode(List.generate(16, (_) => r.nextInt(256)));
+  }
+
+  static bool _equal(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+}
+
+/// The host side: a short-lived TLS listener that does not ask for a client
+/// certificate. The joiner proves itself with the token, and sends its
+/// certificate in the request body. Closes after one attempt, right or wrong.
+class PairingHost {
+  PairingHost({
+    required this.credentials,
+    required this.deviceId,
+    required this.deviceName,
+    required this.mainPort,
+    this.address,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final DeviceCredentials credentials;
+  final String deviceId;
+  final String deviceName;
+
+  /// This device's sync server port, sent to the joiner (0 if not listening).
+  final int Function() mainPort;
+  final InternetAddress? address;
+  final DateTime Function() _clock;
+
+  HttpServer? _server;
+  PairingToken? _token;
+  Timer? _timer;
+  Completer<PairedDevice?>? _done;
+
+  bool get isOpen => _server != null;
+
+  /// Opens the window and returns what to show. [advertisedHost] is this
+  /// device's LAN address as the other device should dial it. The returned
+  /// future [result] completes with the paired device, or null when the
+  /// window closes without one.
+  Future<PairingPayload> open({required String advertisedHost}) async {
+    await close();
+    final server = await HttpServer.bindSecure(
+        address ?? InternetAddress.anyIPv6, 0, credentials.securityContext());
+    _server = server;
+    _token = PairingToken(clock: _clock);
+    _done = Completer<PairedDevice?>();
+    _timer = Timer(kPairingWindow, close);
+    server.listen((req) => unawaited(_handle(req)),
+        onError: (Object e) => _log.fine('pairing connection error: $e'));
+    _log.info('pairing window open on port ${server.port}');
+    return PairingPayload(
+        deviceId: deviceId,
+        fingerprint: credentials.fingerprint,
+        host: advertisedHost,
+        port: server.port,
+        token: _token!.value);
+  }
+
+  Future<PairedDevice?> get result =>
+      _done?.future ?? Future<PairedDevice?>.value();
+
+  Future<void> close() async {
+    _timer?.cancel();
+    _timer = null;
+    final s = _server;
+    _server = null;
+    _token = null;
+    await s?.close(force: true);
+    final d = _done;
+    if (d != null && !d.isCompleted) d.complete(null);
+    if (s != null) _log.info('pairing window closed');
+  }
+
+  Future<void> _handle(HttpRequest req) async {
+    final res = req.response;
+    final remote = req.connectionInfo?.remoteAddress;
+    PairedDevice? paired;
+    try {
+      if (req.method != 'POST' || req.uri.path != '/pair') {
+        res.statusCode = HttpStatus.notFound;
+      } else if (remote == null || !isAllowedPeerAddress(remote)) {
+        res.statusCode = HttpStatus.forbidden;
+      } else {
+        final body = jsonDecode(utf8.decode(await _readLimited(req)))
+            as Map<String, dynamic>;
+        final token = _token;
+        if (token == null || !token.consume('${body['token']}')) {
+          _log.warning('pairing refused: wrong or expired code');
+          res.statusCode = HttpStatus.forbidden;
+        } else {
+          paired = PairedDevice(
+              deviceId: body['id'] as String,
+              name: body['name'] as String,
+              certPem: body['cert'] as String,
+              host: remote.address,
+              port: body['port'] as int? ?? 0);
+          if (!isHexSha256(paired.fingerprint)) {
+            throw const FormatException('bad certificate');
+          }
+          res.headers.contentType = ContentType.json;
+          res.write(jsonEncode({
+            'id': deviceId,
+            'name': deviceName,
+            'cert': credentials.certPem,
+            'port': mainPort(),
+          }));
+        }
+      }
+    } on Object catch (e) {
+      _log.warning('pairing request rejected: ${e.runtimeType}');
+      paired = null;
+      res.statusCode = HttpStatus.badRequest;
+    }
+    await res.close();
+    // One attempt per window, whatever its outcome.
+    if (req.uri.path == '/pair') {
+      final d = _done;
+      if (d != null && !d.isCompleted) d.complete(paired);
+      unawaited(close());
+    }
+  }
+}
+
+/// The request body, refusing anything over 64 KiB.
+Future<List<int>> _readLimited(Stream<List<int>> s) async {
+  final out = <int>[];
+  await for (final chunk in s) {
+    out.addAll(chunk);
+    if (out.length > 64 * 1024) {
+      throw const FormatException('pairing request too large');
+    }
+  }
+  return out;
+}
+
+class PairingException implements Exception {
+  PairingException(this.message);
+  final String message;
+  @override
+  String toString() => 'PairingException: $message';
+}
+
+/// The joiner side: connects to [payload]'s host, pinning its fingerprint,
+/// and exchanges certificates.
+Future<PairedDevice> joinPairing(
+  PairingPayload payload, {
+  required DeviceCredentials credentials,
+  required String deviceId,
+  required String deviceName,
+  required int mainPort,
+}) async {
+  final client = HttpClient(context: credentials.securityContext())
+    ..connectionTimeout = const Duration(seconds: 5)
+    ..badCertificateCallback = (cert, h, p) =>
+        DeviceCredentials.fingerprintOf(cert.der) == payload.fingerprint;
+  try {
+    final req = await client.postUrl(Uri(
+        scheme: 'https', host: payload.host, port: payload.port, path: '/pair'));
+    req.headers.contentType = ContentType.json;
+    req.write(jsonEncode({
+      'token': payload.token,
+      'id': deviceId,
+      'name': deviceName,
+      'cert': credentials.certPem,
+      'port': mainPort,
+    }));
+    final res = await req.close().timeout(const Duration(seconds: 15));
+    final body = await utf8.decodeStream(res);
+    if (res.statusCode != HttpStatus.ok) {
+      throw PairingException(res.statusCode == HttpStatus.forbidden
+          ? 'The code was wrong or has expired'
+          : 'Pairing failed (HTTP ${res.statusCode})');
+    }
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final host = PairedDevice(
+        deviceId: j['id'] as String,
+        name: j['name'] as String,
+        certPem: j['cert'] as String,
+        host: payload.host,
+        port: j['port'] as int? ?? 0);
+    if (host.fingerprint != payload.fingerprint ||
+        (payload.deviceId.isNotEmpty && host.deviceId != payload.deviceId)) {
+      throw PairingException('The other device is not the one in the code');
+    }
+    return host;
+  } on HandshakeException {
+    throw PairingException('The other device is not the one in the code');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Records a finished pairing on this device: `peers` row, trusted-set entry
+/// (which then syncs to the rest of the group), activity log, and a reload
+/// of the sync server's trust store.
+Future<void> savePairing(
+  PairedDevice device, {
+  required PeerRepository peers,
+  required LibraryRepository repo,
+  required PeerServer server,
+}) async {
+  await peers.savePeer(
+      deviceId: device.deviceId,
+      name: device.name,
+      certDer: Der.fromPem(device.certPem),
+      certFingerprint: device.fingerprint);
+  if (device.port > 0) {
+    await peers.markSeen(device.deviceId, '${device.host}:${device.port}');
+  }
+  await repo.trustDevice(
+      deviceId: device.deviceId,
+      certFingerprint: device.fingerprint,
+      name: device.name);
+  await peers.log(SyncLogKind.paired, 'Paired with ${device.name}',
+      peerId: device.deviceId);
+  await server.reloadTrust();
+  _log.info('paired with ${device.name}');
+}
