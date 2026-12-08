@@ -7,6 +7,7 @@ import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:smtc_windows/smtc_windows.dart';
 
 import 'app/app.dart';
@@ -15,6 +16,7 @@ import 'app/services.dart';
 import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
+import 'ui/setup/library_setup.dart';
 import 'player/media_kit_engine.dart';
 import 'player/media_session/audio_service_bridge.dart';
 import 'player/media_session/media_session_bridge.dart';
@@ -26,6 +28,12 @@ Future<void> main() async {
   MediaKit.ensureInitialized();
   registerFontLicenses();
 
+  if (Platform.isWindows) {
+    // Where the music lives: asked once, and files moved after a change,
+    // before anything opens the library.
+    await runLibrarySetupIfNeeded(
+        (await getApplicationSupportDirectory()).path);
+  }
   final paths = await PlatformPaths.resolve();
   final log = AppLog(dir: p.join(paths.appSupport, 'logs'))..attach();
   unawaited(log.prune());

@@ -62,13 +62,18 @@ class CatalogTagger {
     final ext = p.extension(audio.path).replaceFirst('.', '').toLowerCase();
     final cover = await _cover(tags.coverUrl, jobDir);
     final meta = File(p.join(jobDir.path, 'tags.ffmeta'));
+    // Ogg/Opus/FLAC: FFmpeg writes Vorbis comment names as given, and some
+    // readers only know the usual upper-case ones (TITLE, not title).
+    final vorbis = _vorbisLike.contains(ext);
+    String k(String generic, String upper) => vorbis ? upper : generic;
     await meta.writeAsString(ffmetadata({
-      'title': tags.title,
-      if (tags.artist.isNotEmpty) 'artist': tags.artist,
-      if (tags.album.isNotEmpty) 'album': tags.album,
-      if (tags.albumArtist.isNotEmpty) 'album_artist': tags.albumArtist,
-      if (tags.trackNo != null) 'track': '${tags.trackNo}',
-      if (tags.year != null) 'date': '${tags.year}',
+      k('title', 'TITLE'): tags.title,
+      if (tags.artist.isNotEmpty) k('artist', 'ARTIST'): tags.artist,
+      if (tags.album.isNotEmpty) k('album', 'ALBUM'): tags.album,
+      if (tags.albumArtist.isNotEmpty)
+        k('album_artist', 'ALBUMARTIST'): tags.albumArtist,
+      if (tags.trackNo != null) k('track', 'TRACKNUMBER'): '${tags.trackNo}',
+      if (tags.year != null) k('date', 'DATE'): '${tags.year}',
       if (cover != null && _vorbisLike.contains(ext))
         'METADATA_BLOCK_PICTURE':
             base64.encode(flacPictureBlock(await cover.readAsBytes())),

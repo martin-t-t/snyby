@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -277,7 +279,10 @@ class PlayerBar extends ConsumerWidget {
             Row(children: [
               Text(formatDuration(state.position), style: muted),
               const SizedBox(width: 10),
-              Expanded(child: _Progress(state: state)),
+              Expanded(
+                  child: SeekBar(
+                      state: state,
+                      onSeek: (d) => unawaited(player.seek(d)))),
               const SizedBox(width: 10),
               Text(formatDuration(state.duration), style: muted),
             ]),
@@ -386,6 +391,85 @@ class _Progress extends StatelessWidget {
       minHeight: height,
       borderRadius: rounded ? BorderRadius.circular(height) : BorderRadius.zero,
     );
+  }
+}
+
+/// The desktop progress bar: click anywhere to jump there, or drag.
+class SeekBar extends StatefulWidget {
+  const SeekBar({super.key, required this.state, required this.onSeek});
+
+  final PlayerState state;
+  final void Function(Duration position) onSeek;
+
+  @override
+  State<SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends State<SeekBar> {
+  /// Where the pointer is while dragging (0..1), shown instead of the
+  /// player's position until released.
+  double? _drag;
+  bool _hover = false;
+
+  int get _total => widget.state.duration.inMilliseconds;
+
+  double _fraction(Offset local, double width) =>
+      width <= 0 ? 0 : (local.dx / width).clamp(0.0, 1.0);
+
+  void _seekTo(double f) {
+    if (_total <= 0) return;
+    widget.onSeek(Duration(milliseconds: (f * _total).round()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playing = _total > 0
+        ? (widget.state.position.inMilliseconds / _total).clamp(0.0, 1.0)
+        : 0.0;
+    final shown = _drag ?? playing;
+    return LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth;
+      return MouseRegion(
+        cursor: _total > 0 ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) => _seekTo(_fraction(d.localPosition, w)),
+          onHorizontalDragStart: (d) =>
+              setState(() => _drag = _fraction(d.localPosition, w)),
+          onHorizontalDragUpdate: (d) =>
+              setState(() => _drag = _fraction(d.localPosition, w)),
+          onHorizontalDragEnd: (_) {
+            final f = _drag;
+            setState(() => _drag = null);
+            if (f != null) _seekTo(f);
+          },
+          onHorizontalDragCancel: () => setState(() => _drag = null),
+          // A taller target than the 4 px line.
+          child: SizedBox(
+            height: 16,
+            child: Stack(alignment: Alignment.centerLeft, children: [
+              LinearProgressIndicator(
+                value: shown,
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              if ((_hover || _drag != null) && _total > 0)
+                Positioned(
+                  left: (shown * w - 6).clamp(0.0, w - 12),
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: const BoxDecoration(
+                        color: Uv.text, shape: BoxShape.circle),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
+    });
   }
 }
 

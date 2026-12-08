@@ -49,13 +49,35 @@ class LibrarySongImporter implements SongImporter {
       throw DownloadException(
           DownloadErrorKind.failed, 'import failed: ${r.reason}');
     }
-    if (catalogTags && song != null && r.status == ImportStatus.imported) {
-      await importer.repo.updateTrackTags(id,
+    if (song != null && r.status == ImportStatus.imported) {
+      await applyCatalogTags(importer.repo, id, song, force: catalogTags);
+    }
+    return id;
+  }
+}
+
+/// Puts the catalog's title, artist, album and length on a downloaded
+/// track. With [force] false (the PC, whose files are tagged by FFmpeg),
+/// only when the file's own tags did not come through: no artist, or the
+/// title is the file name.
+Future<void> applyCatalogTags(
+    LibraryRepository repo, String trackId, WantedSong song,
+    {bool force = false}) async {
+  final t = await repo.trackById(trackId);
+  if (t == null) return;
+  final untagged = t.artist.isEmpty || t.title == 'tagged' || t.title.isEmpty;
+  if (force || untagged) {
+    if (t.title != song.title ||
+        t.artist != song.artist ||
+        (song.album.isNotEmpty && t.album != song.album)) {
+      await repo.updateTrackTags(trackId,
           title: song.title,
           artist: song.artist,
           album: song.album.isEmpty ? null : song.album);
     }
-    return id;
+  }
+  if (t.durationMs == 0 && song.durationMs > 0) {
+    await repo.setTrackDuration(trackId, song.durationMs);
   }
 }
 
