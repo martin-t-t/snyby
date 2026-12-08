@@ -141,7 +141,7 @@ class YoutubeDownloader {
     return f;
   }
 
-  /// Parses " <downloaded> <total> <estimate> <speed>" ("NA" when unknown).
+  /// Parses " `downloaded` `total` `estimate` `speed`" ("NA" when unknown).
   static DownloadProgress? parseProgress(String s) {
     final parts = s.trim().split(RegExp(r'\s+'));
     if (parts.length < 4) return null;
