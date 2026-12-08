@@ -157,7 +157,7 @@ class CardRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label, style: const TextStyle(fontSize: 14)),
-                if (sub != null) MutedText(sub!, size: 12, maxLines: 2),
+                if (sub != null) MutedText(sub!, size: 12),
               ]),
         ),
         if (trailing != null) ...[const SizedBox(width: 16), trailing!],
@@ -182,7 +182,8 @@ class BackLink extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: Uv.muted,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          textStyle: const TextStyle(
+              fontFamily: Uv.bodyFont, fontSize: 14, fontWeight: FontWeight.w500),
         ),
         onPressed: onTap,
         icon: const Icon(Icons.chevron_left_rounded, size: 20),
@@ -190,6 +191,34 @@ class BackLink extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The shell's sections, in the router's branch order (lib/app/router.dart).
+const sectionPaths = [
+  '/library',
+  '/search',
+  '/import',
+  '/downloads',
+  '/sync',
+  '/settings',
+];
+
+/// Shows the section at [path] as it was left (its page, scroll and state),
+/// or its first page when it is already showing. Outside the shell (tests),
+/// a plain `go`.
+void goSection(BuildContext context, String path,
+    {StatefulNavigationShell? shell}) {
+  final i = sectionPaths.indexOf(path);
+  if (i >= 0 && shell != null) {
+    shell.goBranch(i, initialLocation: i == shell.currentIndex);
+    return;
+  }
+  final state = i < 0 ? null : StatefulNavigationShell.maybeOf(context);
+  if (state == null) {
+    context.go(path);
+    return;
+  }
+  state.goBranch(i, initialLocation: i == state.widget.currentIndex);
 }
 
 /// Back to the page below, or to [fallback] when there is none.
@@ -408,7 +437,9 @@ class CoverGrid extends StatelessWidget {
           crossAxisCount: cols,
           crossAxisSpacing: gap,
           mainAxisSpacing: gap,
-          mainAxisExtent: coverSize + 52,
+          // Cover + 8 + the taller of two text lines and a trailing menu
+          // button (44 px, 48 on touch screens).
+          mainAxisExtent: coverSize + 60,
         ),
         itemCount: itemCount,
         itemBuilder: (context, i) => itemBuilder(context, i, coverSize),

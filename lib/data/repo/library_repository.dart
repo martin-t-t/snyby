@@ -41,10 +41,15 @@ class NewTrack {
 }
 
 class AlbumSummary {
-  const AlbumSummary(this.album, this.albumArtist, this.trackCount);
+  const AlbumSummary(this.album, this.albumArtist, this.trackCount,
+      {this.artist = ''});
   final String album;
   final String albumArtist;
   final int trackCount;
+
+  /// Who to show under the album: its album artist, else the artist of its
+  /// tracks ("Various artists" when they differ), else nothing.
+  final String artist;
 }
 
 class ArtistSummary {
@@ -276,8 +281,9 @@ class LibraryRepository {
         await _recordTrack((await trackById(id))!);
       });
 
-  static const _order =
-      'ORDER BY artist, album, disc_no, track_no, title';
+  // Songs without an artist or album come last, not first.
+  static const _order = "ORDER BY artist = '', artist COLLATE NOCASE, "
+      "album = '', album COLLATE NOCASE, disc_no, track_no, title COLLATE NOCASE";
 
   Stream<List<Track>> watchTracks({String? search}) {
     final q = search?.trim() ?? '';
@@ -315,19 +321,29 @@ class LibraryRepository {
 
   Stream<List<AlbumSummary>> watchAlbums() => db
       .customSelect(
-          'SELECT album, album_artist, COUNT(*) AS n FROM tracks WHERE deleted = 0 '
-          'GROUP BY album, album_artist ORDER BY album, album_artist',
+          'SELECT album, album_artist, COUNT(*) AS n, MIN(artist) AS a, '
+          'COUNT(DISTINCT artist) AS na FROM tracks WHERE deleted = 0 '
+          "GROUP BY album, album_artist ORDER BY album = '', "
+          'album COLLATE NOCASE, album_artist COLLATE NOCASE',
           readsFrom: {db.tracks})
       .watch()
       .map((rows) => rows
-          .map((r) => AlbumSummary(r.read<String>('album'),
-              r.read<String>('album_artist'), r.read<int>('n')))
+          .map((r) {
+            final albumArtist = r.read<String>('album_artist');
+            return AlbumSummary(
+                r.read<String>('album'), albumArtist, r.read<int>('n'),
+                artist: albumArtist.isNotEmpty
+                    ? albumArtist
+                    : r.read<int>('na') > 1
+                        ? 'Various artists'
+                        : r.read<String>('a'));
+          })
           .toList());
 
   Stream<List<ArtistSummary>> watchArtists() => db
       .customSelect(
           'SELECT artist, COUNT(*) AS n FROM tracks WHERE deleted = 0 '
-          'GROUP BY artist ORDER BY artist',
+          "GROUP BY artist ORDER BY artist = '', artist COLLATE NOCASE",
           readsFrom: {db.tracks})
       .watch()
       .map((rows) => rows
@@ -680,6 +696,14 @@ class LibraryRepository {
   Future<TrackStat?> statsFor(String trackId) =>
       (db.select(db.trackStats)..where((s) => s.id.equals(trackId)))
           .getSingleOrNull();
+
+  /// Whether [trackId] is a favorite, updated when it changes (here or
+  /// through sync).
+  Stream<bool> watchFavorite(String trackId) =>
+      (db.select(db.trackStats)..where((s) => s.id.equals(trackId)))
+          .watchSingleOrNull()
+          .map((s) => s?.favorite ?? false)
+          .distinct();
 
   Future<TrackStat> _upsertStats(
       String trackId, TrackStatsCompanion Function(String h) build) {

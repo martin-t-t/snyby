@@ -1,0 +1,22 @@
+name: tour
+# Screenshot tour for design reviews: every screen at PC and iPhone sizes.
+on:
+  push:
+    branches: ['qa/**']
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { channel: stable, cache: true }
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter test --update-goldens test/tour
+        env: { SNYBY_TOUR: '1' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: tour, path: test/tour/goldens }

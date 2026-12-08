@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/core/hlc.dart';
@@ -52,6 +53,13 @@ class FakeEngine implements AudioEngine {
   Future<void> play() async => play_.add(true);
   @override
   Future<void> pause() async => play_.add(false);
+  var stopped = false;
+  @override
+  Future<void> stop() async {
+    stopped = true;
+    paths = [];
+    play_.add(false);
+  }
   @override
   Future<void> seek(Duration d) async => seeks.add(d);
   @override
@@ -151,6 +159,50 @@ void main() {
     expect(engine.startedAt, const Duration(seconds: 42));
     await player.setShuffle(false);
     expect(player.state.queue.order, ids);
+  });
+
+  test('Shuffle starts anywhere; Play plays in order; a tapped row keeps '
+      'shuffle on', () async {
+    final starts = <String>{};
+    for (var seed = 0; seed < 12; seed++) {
+      await player.playTracks(ids, shuffle: true, random: Random(seed));
+      expect(player.state.shuffle, isTrue);
+      expect(player.state.queue.order.toSet(), ids.toSet());
+      starts.add(player.state.queue.current!);
+    }
+    expect(starts.length, greaterThan(1), reason: 'not always track 1');
+
+    await player.playTracks(ids, start: 1);
+    expect(player.state.shuffle, isTrue);
+    expect(player.state.queue.current, ids[1]);
+
+    await player.playTracks(ids, shuffle: false);
+    expect(player.state.shuffle, isFalse);
+    expect(player.state.queue.order, ids);
+  });
+
+  test('removing the last song stops playback', () async {
+    await player.playTracks([ids[0]]);
+    engine.play_.add(true);
+    await player.removeAt(0);
+    expect(engine.stopped, isTrue);
+    expect(player.state.nowPlaying, isNull);
+    expect(player.state.playing, isFalse);
+  });
+
+  test('a new track shows its library length at once', () async {
+    final long = await repo.createTrack(const NewTrack(
+        contentHash: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+        title: 'D',
+        fileExt: 'mp3',
+        fileSize: 1,
+        durationMs: 263000));
+    available['d' * 64] = '/music/D.mp3';
+    await player.playTracks([ids[0], long.id]);
+    engine.dur.add(const Duration(seconds: 99));
+    expect(player.state.duration, const Duration(seconds: 99));
+    engine.idx.add(1);
+    expect(player.state.duration, const Duration(milliseconds: 263000));
   });
 
   test('restore reloads last queue paused at the saved position', () async {

@@ -41,7 +41,8 @@ class TrackList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
+    final nowId = ref.watch(
+        playerStateProvider.select((s) => s.value?.nowPlaying?.id));
     final wide = isWide(context);
     final pad = padding ?? pagePadding(context);
     void play(int i) => ref
@@ -331,25 +332,37 @@ class _PhoneRow extends StatelessWidget {
 Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) async {
   final player = ref.read(playerProvider);
   final repo = ref.read(repoProvider);
+  final favorite = (await repo.statsFor(t.id))?.favorite ?? false;
+  if (!context.mounted) return;
   final action = await showModalBottomSheet<String>(
     context: context,
+    // Taller than 9/16 of a phone screen: let it grow, and scroll if needed.
+    isScrollControlled: true,
     builder: (context) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(title: Text(t.title), subtitle: Text(t.artist)),
-        const Divider(height: 1),
-        for (final (key, icon, label) in const [
-          ('next', Icons.playlist_play, 'Play next'),
-          ('queue', Icons.queue_music, 'Add to queue'),
-          ('playlist', Icons.playlist_add, 'Add to playlist…'),
-          ('fav', Icons.favorite_border, 'Toggle favorite'),
-          ('info', Icons.info_outline, 'Song info'),
-          ('delete', Icons.delete_outline, 'Delete'),
-        ])
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(context, key)),
-      ]),
+              title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: t.artist.isEmpty
+                  ? null
+                  : Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          const Divider(height: 1),
+          for (final (key, icon, label) in [
+            ('next', Icons.playlist_play, 'Play next'),
+            ('queue', Icons.queue_music, 'Add to queue'),
+            ('playlist', Icons.playlist_add, 'Add to playlist…'),
+            favorite
+                ? ('fav', Icons.favorite, 'Remove from favorites')
+                : ('fav', Icons.favorite_border, 'Add to favorites'),
+            ('info', Icons.info_outline, 'Song info'),
+            ('delete', Icons.delete_outline, 'Delete'),
+          ])
+            ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(context, key)),
+        ]),
+      ),
     ),
   );
   if (!context.mounted) return;
@@ -363,8 +376,7 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) asyn
     case 'info':
       await showTrackInfo(context, t);
     case 'fav':
-      final s = await repo.statsFor(t.id);
-      await repo.setFavorite(t.id, !(s?.favorite ?? false));
+      await repo.setFavorite(t.id, !favorite);
     case 'delete':
       final ok = await showDialog<bool>(
         context: context,

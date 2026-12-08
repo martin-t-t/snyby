@@ -16,11 +16,6 @@ import 'sync_prompts.dart';
 
 const _deviceNameKey = 'device_name';
 
-final _deviceNameProvider = FutureProvider.autoDispose<String>((ref) async {
-  final s = ref.watch(servicesProvider);
-  return await s.repo.pref(_deviceNameKey) ?? s.identity.deviceName;
-});
-
 final _ownAddressProvider = FutureProvider.autoDispose<String?>(
     (ref) async => ref.watch(syncProvider)?.ownAddress());
 
@@ -367,7 +362,7 @@ class _ThisDeviceCard extends ConsumerWidget {
     final v = next?.trim() ?? '';
     if (v.isEmpty || v == name) return;
     await ref.read(servicesProvider).repo.setPref(_deviceNameKey, v);
-    ref.invalidate(_deviceNameProvider);
+    ref.invalidate(deviceNameProvider);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Your other devices see the new name after SnyBy '
@@ -384,7 +379,7 @@ class _ThisDeviceCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = ref.watch(_deviceNameProvider).value ?? '';
+    final name = ref.watch(deviceNameProvider).value ?? '';
     final keep = ref.watch(keepFullCopyProvider).value ?? true;
     final size = ref.watch(librarySizeProvider).value;
     final manual = ref.watch(_manualPeersProvider).value ?? const <String>[];

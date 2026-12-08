@@ -29,7 +29,7 @@ class ArtistsPage extends ConsumerWidget {
                       padding: const EdgeInsets.only(bottom: 2),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(Uv.radiusRow),
-                        onTap: () => context.go(Uri(
+                        onTap: () => context.push(Uri(
                             path: '/library/artist',
                             queryParameters: {'name': a.artist}).toString()),
                         child: Padding(
@@ -98,13 +98,12 @@ class ArtistDetailPage extends ConsumerWidget {
             actions: playShuffleActions(
               onPlay: list.isEmpty
                   ? null
-                  : () => player.playTracks([for (final t in list) t.id]),
+                  : () => player.playTracks([for (final t in list) t.id],
+                      shuffle: false),
               onShuffle: list.isEmpty
                   ? null
-                  : () async {
-                      await player.playTracks([for (final t in list) t.id]);
-                      await player.setShuffle(true);
-                    },
+                  : () => player.playTracks([for (final t in list) t.id],
+                      shuffle: true),
             ),
           ),
           if (albums.isNotEmpty) ...[
@@ -126,7 +125,7 @@ class ArtistDetailPage extends ConsumerWidget {
                       cover: CoverPlaceholder(size: size, radius: 12, seed: name),
                       title: name,
                       subtitle: '',
-                      onTap: () => context.go(Uri(
+                      onTap: () => context.push(Uri(
                           path: '/library/album',
                           queryParameters: {
                             'name': name,

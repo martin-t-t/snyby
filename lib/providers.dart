@@ -51,9 +51,22 @@ final playlistRowsProvider =
     StreamProvider.autoDispose.family<List<PlaylistRow>, String>(
         (ref, id) => ref.watch(repoProvider).watchPlaylistRows(id));
 
-final playerStateProvider = StreamProvider<PlayerState>((ref) {
+final favoriteProvider = StreamProvider.autoDispose.family<bool, String>(
+    (ref, trackId) => ref.watch(repoProvider).watchFavorite(trackId));
+
+/// This device's name as the user set it (Sync › This device), shown
+/// everywhere; the name from first start until renamed.
+final deviceNameProvider = FutureProvider.autoDispose<String>((ref) async {
+  final s = ref.watch(servicesProvider);
+  return await s.repo.pref('device_name') ?? s.identity.deviceName;
+});
+
+final playerStateProvider = StreamProvider<PlayerState>((ref) async* {
   final player = ref.watch(playerProvider);
-  return player.states;
+  // The current state first: a queue restored before the UI started listening
+  // must show (states only carries later changes).
+  yield player.state;
+  yield* player.states;
 });
 
 // ------------------------------------------------------------------ sync

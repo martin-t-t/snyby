@@ -49,3 +49,4 @@ app.*.map.json
 
 # drift/build_runner output (generated in CI)
 *.g.dart
+test/tour/goldens/

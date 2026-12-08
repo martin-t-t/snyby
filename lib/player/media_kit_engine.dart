@@ -50,6 +50,8 @@ class MediaKitEngine implements AudioEngine {
   @override
   Future<void> pause() => _player.pause();
   @override
+  Future<void> stop() => _player.stop();
+  @override
   Future<void> seek(Duration d) => _player.seek(d);
   @override
   Future<void> jump(int index) => _player.jump(index);

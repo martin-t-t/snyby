@@ -56,7 +56,10 @@ class Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 720;
     final tabs = wide ? _wideTabs : _narrowTabs;
-    void go(int i) => context.go(tabs[i].$1);
+    final shell = child is StatefulNavigationShell
+        ? child as StatefulNavigationShell
+        : null;
+    void go(int i) => goSection(context, tabs[i].$1, shell: shell);
     if (wide) {
       return Scaffold(
         body: Column(children: [
@@ -262,7 +265,11 @@ class PlayerBar extends ConsumerWidget {
         Expanded(
           flex: 14,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            // Five buttons need 216 px: in a narrow window they shrink a
+            // little rather than overflow.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
               _ShuffleButton(state: state, player: player),
               IconButton(
                   tooltip: 'Previous',
@@ -276,6 +283,7 @@ class PlayerBar extends ConsumerWidget {
                   onPressed: player.next),
               _RepeatButton(state: state, player: player),
             ]),
+            ),
             Row(children: [
               Text(formatDuration(state.position), style: muted),
               const SizedBox(width: 10),
