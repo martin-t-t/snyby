@@ -463,7 +463,7 @@ class SoulseekClient implements SoulseekSource {
         await f.close();
       }
       if (await part.length() != size) return null;
-      return part.rename(dest.path);
+      return await part.rename(dest.path);
     } on TimeoutException {
       _log.info('$username: took too long');
       return null;
