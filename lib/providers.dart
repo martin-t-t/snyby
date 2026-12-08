@@ -5,6 +5,7 @@ import 'app/tray.dart';
 import 'catalog/ytmusic.dart';
 import 'data/db/database.dart';
 import 'data/repo/library_repository.dart';
+import 'data/repo/stats_repository.dart';
 import 'download/download_queue.dart';
 import 'download/downloads.dart';
 import 'download/soulseek.dart';
@@ -53,6 +54,12 @@ final playlistRowsProvider =
 
 final favoriteProvider = StreamProvider.autoDispose.family<bool, String>(
     (ref, trackId) => ref.watch(repoProvider).watchFavorite(trackId));
+
+/// Listening stats for one period, updated as songs are played (M4).
+final statsProvider =
+    StreamProvider.autoDispose.family<StatsSummary, StatsPeriod>(
+        (ref, period) =>
+            StatsRepository(ref.watch(servicesProvider).db).watch(period));
 
 /// This device's name as the user set it (Sync › This device), shown
 /// everywhere; the name from first start until renamed.

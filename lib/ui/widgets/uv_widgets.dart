@@ -199,6 +199,7 @@ const sectionPaths = [
   '/search',
   '/import',
   '/downloads',
+  '/stats',
   '/sync',
   '/settings',
 ];

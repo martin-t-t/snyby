@@ -28,11 +28,12 @@ class Shell extends StatelessWidget {
     ('/search', Icons.search_rounded, Icons.search_rounded, 'Search'),
     ('/import', Icons.file_upload_outlined, Icons.file_upload, 'Import'),
     ('/downloads', Icons.download_outlined, Icons.download, 'Downloads'),
+    ('/stats', Icons.bar_chart_rounded, Icons.bar_chart_rounded, 'Stats'),
     ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
-  /// Bottom bar (phone): Downloads opens from Search.
+  /// Bottom bar (phone): Downloads opens from Search, Stats from Library.
   static const _narrowTabs = [
     ('/library', Icons.library_music_outlined, Icons.library_music, 'Library'),
     ('/search', Icons.search_rounded, Icons.search_rounded, 'Search'),
@@ -43,11 +44,15 @@ class Shell extends StatelessWidget {
 
   static int _indexIn(
       List<(String, IconData, IconData, String)> tabs, String location) {
-    // /downloads belongs to Search on the phone.
-    final loc = !tabs.any((t) => location.startsWith(t.$1)) &&
-            location.startsWith('/downloads')
-        ? '/search'
-        : location;
+    // On the phone /downloads belongs to Search, /stats to Library.
+    final inTabs = tabs.any((t) => location.startsWith(t.$1));
+    final loc = inTabs
+        ? location
+        : location.startsWith('/downloads')
+            ? '/search'
+            : location.startsWith('/stats')
+                ? '/library'
+                : location;
     final i = tabs.indexWhere((t) => loc.startsWith(t.$1));
     return i < 0 ? 0 : i;
   }
