@@ -1,0 +1,255 @@
+// Screenshot tour: renders every screen at PC and iPhone sizes with sample
+// data and writes PNGs to test/tour/goldens/, for a design review.
+// Skipped unless SNYBY_TOUR is set. Run with:
+//   SNYBY_TOUR=1 flutter test --update-goldens test/tour
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:snyby/app/app.dart';
+import 'package:snyby/app/router.dart';
+import 'package:snyby/app/services.dart';
+import 'package:snyby/app/theme.dart';
+import 'package:snyby/core/library_location.dart';
+import 'package:snyby/data/db/tables.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/downloads.dart';
+import 'package:snyby/ui/setup/library_setup.dart';
+
+import '../ui/search_page_test.dart' show FakeCatalog;
+import '../ui/sync_page_test.dart' show FakeSync;
+import '../ui/test_services.dart';
+
+final _enabled = Platform.environment['SNYBY_TOUR'] != null;
+
+Future<void> _loadFonts() async {
+  Future<void> family(String name, List<String> files) async {
+    final loader = FontLoader(name);
+    for (final f in files) {
+      final bytes = File(f).readAsBytesSync();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  }
+
+  await family('Inter', [
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold'])
+      'assets/fonts/Inter-$w.ttf',
+  ]);
+  await family('Sora', [
+    'assets/fonts/Sora-Regular.ttf',
+    'assets/fonts/Sora-SemiBold.ttf',
+  ]);
+  // Material icons come with the Flutter SDK.
+  final root = Platform.environment['FLUTTER_ROOT'] ??
+      File(Platform.resolvedExecutable).parent.parent.parent.parent.parent.parent.path;
+  final icons = '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
+  if (File(icons).existsSync()) await family('MaterialIcons', [icons]);
+}
+
+String _hash(int i) => i.toRadixString(16).padLeft(64, '0');
+
+Future<void> _seed(AppServices s) async {
+  final r = s.repo;
+  final ids = <String>[];
+  var n = 0;
+  Future<String> add(String title, String artist, String album,
+      {int? no, int? year, int ms = 215000, String albumArtist = ''}) async {
+    final t = await r.createTrack(NewTrack(
+        contentHash: _hash(++n),
+        title: title,
+        artist: artist,
+        album: album,
+        albumArtist: albumArtist,
+        trackNo: no,
+        year: year,
+        fileExt: 'mp3',
+        fileSize: 5000000,
+        durationMs: ms));
+    ids.add(t.id);
+    return t.id;
+  }
+
+  await add('Get Lucky', 'Daft Punk, Pharrell Williams', 'Random Access Memories',
+      no: 8, year: 2013, ms: 369000, albumArtist: 'Daft Punk');
+  await add('Instant Crush', 'Daft Punk, Julian Casablancas',
+      'Random Access Memories', no: 5, year: 2013, ms: 337000,
+      albumArtist: 'Daft Punk');
+  await add('Giorgio by Moroder', 'Daft Punk', 'Random Access Memories',
+      no: 3, year: 2013, ms: 544000, albumArtist: 'Daft Punk');
+  await add('One More Time', 'Daft Punk', 'Discovery', no: 1, year: 2001);
+  await add('Digital Love', 'Daft Punk', 'Discovery', no: 3, year: 2001);
+  await add('Midnight City', 'M83', "Hurry Up, We're Dreaming", no: 2, year: 2011);
+  await add('Wait', 'M83', "Hurry Up, We're Dreaming", no: 4, year: 2011);
+  await add(
+      'A Really Long Song Title That Goes On And On (Extended Club Mix) [Remastered 2024]',
+      'An Artist With A Very Long Name feat. Somebody Else',
+      'An Album Title That Is Also Far Too Long For Most Screens',
+      no: 1, year: 2024);
+  await add('Untitled recording 03', '', '');
+  await add('tagged', '', '', ms: 0);
+  await add('Teardrop', 'Massive Attack', 'Mezzanine', no: 3, year: 1998);
+  await add('Angel', 'Massive Attack', 'Mezzanine', no: 1, year: 1998);
+
+  await r.setFavorite(ids[0], true);
+  await r.setFavorite(ids[5], true);
+  for (var i = 0; i < 7; i++) {
+    await r.incrementPlayCount(ids[0]);
+  }
+  await r.incrementPlayCount(ids[5]);
+
+  final road = await r.createPlaylist('Road trip');
+  for (final i in [0, 3, 5, 10, 7]) {
+    await r.addToPlaylist(road.id, ids[i]);
+  }
+  final pending = await r.addWanted(const NewWanted(
+      sourceKey: 'ytm:ccccccccccc',
+      title: 'Around the World',
+      artist: 'Daft Punk',
+      album: 'Homework',
+      durationMs: 429000));
+  await r.addWantedToPlaylist(road.id, pending.id);
+  await r.createPlaylist('Chill evening');
+  await r.createPlaylist('Empty playlist');
+
+  final busy = await r.addWanted(const NewWanted(
+      sourceKey: 'ytm:ddddddddddd',
+      title: 'Harder, Better, Faster, Stronger',
+      artist: 'Daft Punk',
+      album: 'Discovery',
+      durationMs: 224000));
+  await r.setWantedState(busy.id, WantedState.downloading);
+  final lost = await r.addWanted(const NewWanted(
+      sourceKey: 'ytm:eeeeeeeeeee',
+      title: 'Some Obscure B-Side',
+      artist: 'Unknown Band',
+      durationMs: 180000));
+  await r.setWantedState(lost.id, WantedState.notFound);
+
+  // Something is playing, so the player bar shows.
+  await s.player.playTracks([ids[0], ids[1], ids[5]]);
+}
+
+const _sizes = {
+  'pc': Size(1280, 800),
+  'phone': Size(390, 844),
+};
+
+const _routes = {
+  'library_tracks': '/library',
+  'album': '/library/album?name=Random%20Access%20Memories&artist=Daft%20Punk',
+  'artist': '/library/artist?name=Daft%20Punk',
+  'search': '/search?q=daft%20punk',
+  'search_album': '/search/album/MPREb_x',
+  'search_artist': '/search/artist/UC_dp',
+  'import': '/import',
+  'import_link': '/import/link',
+  'downloads': '/downloads',
+  'sync': '/sync',
+  'pair_show': '/sync/pair?mode=show',
+  'settings': '/settings',
+  'now_playing': '/now-playing',
+};
+
+void main() {
+  if (!_enabled) return;
+
+  setUpAll(_loadFonts);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  for (final MapEntry(key: sizeName, value: size) in _sizes.entries) {
+    testWidgets('tour $sizeName', (tester) async {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+
+      final (s, sync) = (await tester.runAsync(() async {
+        final (base, _) = await buildTestServices();
+        final withDl = withDownloads(
+            base, Downloads(repo: base.repo, catalog: FakeCatalog(),
+                mobile: sizeName == 'phone'));
+        final sync = FakeSync(withDl);
+        await sync.peers.savePeer(
+            deviceId: 'peer-iphone',
+            name: "Martin's iPhone",
+            certDer: Uint8List.fromList([1]),
+            certFingerprint: 'a' * 64);
+        final all = withSync(withDl, sync);
+        await _seed(all);
+        return (all, sync);
+      }))!;
+
+      final router = buildRouter();
+      await tester.pumpWidget(scoped(s, SnyByApp(router: router)));
+      await settle(tester);
+
+      Future<void> shot(String name) async {
+        await settle(tester);
+        await expectLater(find.byType(SnyByApp),
+            matchesGoldenFile('goldens/${sizeName}_$name.png'));
+      }
+
+      for (final MapEntry(key: name, value: route) in _routes.entries) {
+        router.go(route);
+        await shot(name);
+      }
+
+      // Library tabs.
+      router.go('/library');
+      await settle(tester);
+      for (final tab in ['Albums', 'Artists', 'Playlists']) {
+        final f = find.text(tab);
+        if (f.evaluate().isEmpty) continue;
+        await tester.tap(f.first);
+        await shot('library_${tab.toLowerCase()}');
+      }
+      // A playlist with a song still downloading.
+      final road = (await tester.runAsync(s.repo.watchPlaylists().first))!
+          .firstWhere((p) => p.name == 'Road trip');
+      router.go('/library/playlist/${road.id}');
+      await shot('playlist');
+
+      // Search with nothing typed yet.
+      router.go('/search');
+      await shot('search_empty');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(() async {
+        await sync.close();
+        await s.player.dispose();
+        await s.db.close();
+      });
+    });
+  }
+
+  testWidgets('tour first start', (tester) async {
+    for (final MapEntry(key: sizeName, value: size) in _sizes.entries) {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      final tmp = Directory.systemTemp.createTempSync('snyby_tour_');
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildUltravioletTheme(),
+        home: LibrarySetupPage(
+          location: LibraryLocation(tmp.path),
+          initial: const LibrarySetting(),
+          onDone: () {},
+        ),
+      ));
+      await settle(tester);
+      await expectLater(find.byType(LibrarySetupPage),
+          matchesGoldenFile('goldens/${sizeName}_first_start.png'));
+    }
+    tester.view.reset();
+  });
+}
