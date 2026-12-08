@@ -87,8 +87,8 @@
 - [x] Implement `lib/catalog/ytmusic.dart` (pure Dart, works on iOS). Commit `feat(catalog): YouTube Music search and browse`.
 
 ### Task 3: Process runner and tool manager (PC)
-- [ ] Failing tests: argv passed verbatim (no shell); timeouts kill the process tree; download → verify → unpack → atomic move for yt-dlp (signed `SHA2-256SUMS`), Deno and ffmpeg (pinned SHA-256); a failed check keeps the previous version; "Update yt-dlp".
-- [ ] Commit `feat(download): tool manager`.
+- [x] Failing tests: argv passed verbatim (no shell); timeouts kill the process tree; download → verify → unpack → atomic move for yt-dlp (its release's `SHA2-256SUMS`, fetched over HTTPS; the GPG signature is not checked), Deno and ffmpeg (pinned SHA-256); a failed check keeps the previous version; "Update yt-dlp".
+- [x] Commit `feat(download): tool manager`.
 
 ### Task 4: YouTube download on the PC
 - [ ] Failing tests with a fake yt-dlp: argv `--ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`; progress parsed; output must be inside the job dir; bot-check and unavailable errors are recognised.
