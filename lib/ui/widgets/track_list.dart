@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../downloads/track_info_page.dart';
+import '../library/edit_tags_page.dart';
 import 'uv_widgets.dart';
 
 String formatDuration(Duration d) {
@@ -354,6 +355,7 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) asyn
             favorite
                 ? ('fav', Icons.favorite, 'Remove from favorites')
                 : ('fav', Icons.favorite_border, 'Add to favorites'),
+            ('edit', Icons.edit_outlined, 'Edit tags'),
             ('info', Icons.info_outline, 'Song info'),
             ('delete', Icons.delete_outline, 'Delete'),
           ])
@@ -373,6 +375,8 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) asyn
       await player.append([t.id]);
     case 'playlist':
       await _addToPlaylist(context, ref, t);
+    case 'edit':
+      await showTagEditor(context, [t]);
     case 'info':
       await showTrackInfo(context, t);
     case 'fav':

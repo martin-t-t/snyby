@@ -2,11 +2,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/db/database.dart';
 import '../../providers.dart';
+import 'edit_tags_page.dart';
 import '../widgets/track_list.dart';
 import '../widgets/uv_widgets.dart';
 
 String _albumName(String a) => a.isEmpty ? 'Unknown album' : a;
+
+/// Edits every song of an album at once; follows the album if renamed.
+Future<void> _editAlbum(
+    BuildContext context, WidgetRef ref, List<Track> list) async {
+  if (!await showTagEditor(context, list) || !context.mounted) return;
+  final t = await ref.read(repoProvider).trackById(list.first.id);
+  if (t == null || !context.mounted) return;
+  if (t.album != list.first.album || t.albumArtist != list.first.albumArtist) {
+    context.replace(Uri(
+        path: '/library/album',
+        queryParameters: {'name': t.album, 'artist': t.albumArtist}).toString());
+  }
+}
 
 void _openAlbum(BuildContext context, String album, String albumArtist) =>
     context.push(Uri(
@@ -79,16 +94,26 @@ class AlbumDetailPage extends ConsumerWidget {
             kind: 'Album',
             title: _albumName(album),
             meta: meta,
-            actions: playShuffleActions(
-              onPlay: list.isEmpty
-                  ? null
-                  : () => player.playTracks([for (final t in list) t.id],
-                      shuffle: false),
-              onShuffle: list.isEmpty
-                  ? null
-                  : () => player.playTracks([for (final t in list) t.id],
-                      shuffle: true),
-            ),
+            actions: [
+              ...playShuffleActions(
+                onPlay: list.isEmpty
+                    ? null
+                    : () => player.playTracks([for (final t in list) t.id],
+                        shuffle: false),
+                onShuffle: list.isEmpty
+                    ? null
+                    : () => player.playTracks([for (final t in list) t.id],
+                        shuffle: true),
+              ),
+              IconButton(
+                tooltip: 'Edit album',
+                style: uvOutlinedIconStyle,
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: list.isEmpty
+                    ? null
+                    : () => _editAlbum(context, ref, list),
+              ),
+            ],
           ),
         ]);
     return Scaffold(
