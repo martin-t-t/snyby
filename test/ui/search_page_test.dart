@@ -70,10 +70,6 @@ void main() {
 
   testWidgets('search shows songs, albums and the top artist; "+" adds',
       (tester) async {
-    // Tall enough for the legal line under the results.
-    tester.view.physicalSize = const Size(1200, 4000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     await setUpServices(tester);
     await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
     await tester.enterText(find.byType(TextField), 'daft punk');
@@ -84,7 +80,12 @@ void main() {
     expect(find.text('Top result'), findsOneWidget);
     expect(find.text('Get Lucky'), findsOneWidget);
     expect(find.text('Discovery'), findsOneWidget);
+    // The legal line is under the results.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -5000));
+    await tester.pump();
     expect(find.textContaining('may be illegal'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 5000));
+    await tester.pump();
 
     await tester.tap(find.byTooltip('Add').first);
     await settle(tester);
