@@ -16,6 +16,10 @@ part 'database.g.dart';
   Changes,
   LocalFiles,
   DevicePrefs,
+  Peers,
+  TrustedDevices,
+  RevokedDevices,
+  SyncLog,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -26,7 +30,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -42,6 +46,15 @@ class AppDatabase extends _$AppDatabase {
               'CREATE INDEX idx_pl_items ON playlist_items(playlist_id, position)');
           await customStatement(
               'CREATE INDEX idx_local_files_hash ON local_files(content_hash)');
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            // M2: sync tables. Existing library tables are unchanged.
+            await m.createTable(peers);
+            await m.createTable(trustedDevices);
+            await m.createTable(revokedDevices);
+            await m.createTable(syncLog);
+          }
         },
         beforeOpen: (details) async {
           if (executor.dialect == SqlDialect.sqlite) {
