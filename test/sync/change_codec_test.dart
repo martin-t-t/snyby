@@ -1,0 +1,216 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/sync/change_codec.dart';
+
+const _now = 1700000000000;
+final _fp = 'f' * 64;
+
+void main() {
+  late AppDatabase db;
+  late LibraryRepository repo;
+  late List<ChangeRow> rows; // one of each entity, as the repository wrote them
+
+  setUp(() async {
+    db = AppDatabase.memory();
+    repo = LibraryRepository(db, HlcClock('dev-a', nowMillis: () => _now),
+        deviceId: 'dev-a', nowMillis: () => _now);
+    final t = await repo.createTrack(const NewTrack(
+        contentHash:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        title: 'Song',
+        artist: 'Art',
+        fileExt: 'flac',
+        fileSize: 1234,
+        trackNo: 3,
+        durationMs: 200000));
+    final pl = await repo.createPlaylist('Mix');
+    await repo.addToPlaylist(pl.id, t.id);
+    await repo.setFavorite(t.id, true);
+    await repo.incrementPlayCount(t.id);
+    await repo.trustDevice(deviceId: 'dev-b', certFingerprint: _fp, name: 'PC');
+    await repo.revokeDevice('dev-c');
+    final changes = await db.select(db.changes).get()
+      ..sort((a, b) => a.seq.compareTo(b.seq));
+    rows = [for (final c in changes) ChangeRow.fromChange(c)];
+  });
+  tearDown(() => db.close());
+
+  ChangeRow row(String entity) => rows.firstWhere((r) => r.entity == entity);
+
+  /// [r] re-encoded with [edit] applied to its wire JSON.
+  Object decodeEdited(ChangeRow r, void Function(Map<String, dynamic> j) edit,
+      {int now = _now}) {
+    final j = jsonDecode(jsonEncode(r.toJson())) as Map<String, dynamic>;
+    edit(j);
+    return ChangeCodec.decodeRow(j, nowMillis: now);
+  }
+
+  RejectReason reasonOf(Object decoded) {
+    expect(decoded, isA<RejectedChange>());
+    return (decoded as RejectedChange).reason;
+  }
+
+  test('every entity the repository writes round-trips through a page',
+      () {
+    expect(rows.map((r) => r.entity).toSet(), SyncEntity.all);
+    final body = ChangeCodec.encodePage(rows, nextAfter: 99, more: true);
+    final page = ChangeCodec.decodePage(body, nowMillis: _now);
+    expect(page.rejected, isEmpty, reason: '${page.rejected}');
+    expect(page.nextAfter, 99);
+    expect(page.more, isTrue);
+    expect(page.changes, hasLength(rows.length));
+    for (var i = 0; i < rows.length; i++) {
+      final a = rows[i], b = page.changes[i];
+      expect(b.seq, a.seq);
+      expect(b.entity, a.entity);
+      expect(b.entityId, a.entityId);
+      expect(b.hlc, a.hlc);
+      expect(b.originDevice, 'dev-a');
+      expect(b.payload, a.payload);
+    }
+  });
+
+  test('unknown payload fields from a newer peer are dropped', () {
+    final d = decodeEdited(row('playlists'),
+        (j) => (j['payload'] as Map<String, dynamic>)['colour'] = 'red');
+    expect(d, isA<ChangeRow>());
+    expect((d as ChangeRow).payload.containsKey('colour'), isFalse);
+  });
+
+  group('rejects individually', () {
+    test('unknown entity', () {
+      expect(reasonOf(decodeEdited(row('playlists'), (j) => j['entity'] = 'users')),
+          RejectReason.unknownEntity);
+    });
+
+    test('entity names are not SQL', () {
+      expect(
+          reasonOf(decodeEdited(
+              row('playlists'), (j) => j['entity'] = 'tracks; DROP TABLE x')),
+          RejectReason.unknownEntity);
+    });
+
+    test('wrong payload types', () {
+      expect(
+          reasonOf(decodeEdited(row('tracks'),
+              (j) => (j['payload'] as Map)['fileSize'] = '1234')),
+          RejectReason.badPayload);
+      expect(
+          reasonOf(decodeEdited(
+              row('tracks'), (j) => (j['payload'] as Map).remove('title'))),
+          RejectReason.badPayload);
+      expect(
+          reasonOf(decodeEdited(row('track_stats'),
+              (j) => (j['payload'] as Map)['positionMs'] = -1)),
+          RejectReason.badPayload);
+      expect(
+          reasonOf(decodeEdited(row('playlists'),
+              (j) => (j['payload'] as Map)['deleted'] = 'no')),
+          RejectReason.badPayload);
+    });
+
+    test('missing envelope fields', () {
+      expect(reasonOf(decodeEdited(row('playlists'), (j) => j.remove('hlc'))),
+          RejectReason.malformed);
+      expect(reasonOf(ChangeCodec.decodeRow(42, nowMillis: _now)),
+          RejectReason.malformed);
+    });
+
+    test('content hash not 64 lowercase hex', () {
+      expect(
+          reasonOf(decodeEdited(row('tracks'), (j) {
+            final p = j['payload'] as Map;
+            p['contentHash'] = (p['contentHash'] as String).toUpperCase();
+          })),
+          RejectReason.badContentHash);
+    });
+
+    test('track id not derived from the content hash', () {
+      expect(
+          reasonOf(decodeEdited(row('tracks'), (j) {
+            (j['payload'] as Map)['contentHash'] = 'a' * 64;
+          })),
+          RejectReason.badTrackId);
+    });
+
+    test('payload id differs from the change id', () {
+      expect(
+          reasonOf(decodeEdited(
+              row('playlists'), (j) => (j['payload'] as Map)['id'] = 'other')),
+          RejectReason.idMismatch);
+      expect(
+          reasonOf(decodeEdited(
+              row('track_play_counts'), (j) => j['id'] = 'x|dev-a')),
+          RejectReason.idMismatch);
+    });
+
+    test('file extension outside the content-store list', () {
+      for (final ext in ['exe', 'FLAC', '../mp3', '']) {
+        expect(
+            reasonOf(decodeEdited(
+                row('tracks'), (j) => (j['payload'] as Map)['fileExt'] = ext)),
+            RejectReason.badExtension,
+            reason: ext);
+      }
+    });
+
+    test('trusted device fingerprint not 64 hex', () {
+      expect(
+          reasonOf(decodeEdited(row('trusted_devices'),
+              (j) => (j['payload'] as Map)['certFingerprint'] = 'abc')),
+          RejectReason.badPayload);
+    });
+
+    test('unparsable HLC, in the envelope or a field group', () {
+      expect(
+          reasonOf(decodeEdited(row('playlists'), (j) => j['hlc'] = 'yesterday')),
+          RejectReason.badHlc);
+      expect(
+          reasonOf(decodeEdited(row('tracks'),
+              (j) => (j['payload'] as Map)['tagsHlc'] = '12-3-x')),
+          RejectReason.badHlc);
+    });
+
+    test('HLC more than 24 h ahead is refused as future', () {
+      final ahead = Hlc(_now + kMaxFutureMillis + 1, 0, 'dev-a').toString();
+      final edge = Hlc(_now + kMaxFutureMillis, 0, 'dev-a').toString();
+      expect(reasonOf(decodeEdited(row('playlists'), (j) => j['hlc'] = ahead)),
+          RejectReason.future);
+      expect(
+          reasonOf(decodeEdited(row('tracks'),
+              (j) => (j['payload'] as Map)['tagsHlc'] = ahead)),
+          RejectReason.future);
+      expect(decodeEdited(row('playlists'), (j) => j['hlc'] = edge),
+          isA<ChangeRow>());
+    });
+  });
+
+  test('a bad row never fails the page', () {
+    final good = rows.map((r) => r.toJson()).toList();
+    final bad = jsonDecode(jsonEncode(row('tracks').toJson()))
+        as Map<String, dynamic>;
+    (bad['payload'] as Map)['fileExt'] = 'exe';
+    final body = jsonEncode({
+      'changes': [good.first, bad, 'junk', ...good.skip(1)],
+      'nextAfter': 12,
+      'more': false,
+    });
+    final page = ChangeCodec.decodePage(body, nowMillis: _now);
+    expect(page.changes, hasLength(rows.length));
+    expect(page.rejected.map((r) => r.reason),
+        [RejectReason.badExtension, RejectReason.malformed]);
+    expect(page.rejected.first.entity, 'tracks');
+    expect(page.nextAfter, 12);
+  });
+
+  test('an unreadable envelope throws', () {
+    expect(() => ChangeCodec.decodePage('not json', nowMillis: _now),
+        throwsFormatException);
+    expect(() => ChangeCodec.decodePage('{"changes": []}', nowMillis: _now),
+        throwsFormatException);
+  });
+}
