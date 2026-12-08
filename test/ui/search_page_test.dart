@@ -53,6 +53,8 @@ Future<void> settle(WidgetTester tester) async {
   await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)));
   await tester.pump();
+  // Lets sheets and dialogs finish opening.
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 void main() {

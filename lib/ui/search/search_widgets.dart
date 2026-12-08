@@ -169,7 +169,9 @@ Future<void> showAddTo(
   final choice = await showModalBottomSheet<String>(
     context: context,
     builder: (c) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      // Scrolls when there are many playlists.
+      child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
             title: Text(title),
             subtitle: songs.length == 1 ? Text(songs.single.artist) : null),
@@ -191,7 +193,7 @@ Future<void> showAddTo(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           child: MutedText(where, size: 12),
         ),
-      ]),
+      ])),
     ),
   );
   if (choice == null || !context.mounted) return;
