@@ -15,8 +15,12 @@ import 'package:snyby/library/importer.dart';
 import 'package:snyby/library/tag_reader.dart';
 import 'package:snyby/player/player_service.dart';
 import 'package:snyby/providers.dart';
+import 'package:snyby/sync/credentials.dart';
 
 import '../player/player_service_test.dart' show FakeEngine;
+
+/// Generated once: key generation is the slow part.
+final _credentials = DeviceCredentials.generate('test-device');
 
 /// Real services over an in-memory DB, a fake audio engine and a resolver
 /// that pretends every track exists on disk.
@@ -43,6 +47,7 @@ Future<(AppServices, FakeEngine)> buildTestServices() async {
       player: player,
       log: AppLog(dir: '${tmp.path}/logs'),
       tags: tags,
+      credentials: _credentials,
     ),
     engine,
   );
