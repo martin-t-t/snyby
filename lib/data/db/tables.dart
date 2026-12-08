@@ -107,3 +107,60 @@ class DevicePrefs extends Table {
   @override
   Set<Column> get primaryKey => {key};
 }
+
+// ------------------------------------------------------------------ sync (M2)
+
+/// A paired device as this device sees it. Local only: never synced.
+class Peers extends Table {
+  TextColumn get deviceId => text()();
+  TextColumn get name => text()();
+  BlobColumn get certDer => blob()();
+  TextColumn get certFingerprint => text().unique()();
+  IntColumn get lastSeen => integer().nullable()(); // epoch ms
+  TextColumn get lastHost => text().nullable()(); // "ip:port"
+  /// Highest `changes.seq` of theirs already merged here.
+  IntColumn get lastSyncedSeqFromThem =>
+      integer().withDefault(const Constant(0))();
+  /// Why pulling from this peer is paused (e.g. `bulk_delete`), or null.
+  TextColumn get pausedReason => text().nullable()();
+  IntColumn get pendingDeletes => integer().withDefault(const Constant(0))();
+  @override
+  Set<Column> get primaryKey => {deviceId};
+}
+
+/// Devices allowed to sync. Synced and add-only: rows are never updated or
+/// removed; revocation is a row in [RevokedDevices].
+class TrustedDevices extends Table {
+  TextColumn get deviceId => text()();
+  TextColumn get certFingerprint => text()();
+  TextColumn get name => text()();
+  TextColumn get addedBy => text()();
+  TextColumn get hlc => text()();
+  @override
+  Set<Column> get primaryKey => {deviceId};
+}
+
+/// Devices removed from the library. Synced and add-only; a revoked device is
+/// refused even when it is also in [TrustedDevices].
+class RevokedDevices extends Table {
+  TextColumn get deviceId => text()();
+  TextColumn get revokedBy => text()();
+  TextColumn get hlc => text()();
+  @override
+  Set<Column> get primaryKey => {deviceId};
+}
+
+enum SyncLogKind { sent, received, deleted, paired, error }
+
+/// Recent sync activity for the Sync page. Local only; trimmed to the last
+/// [kSyncLogKeep] rows.
+@DataClassName('SyncLogEntry')
+class SyncLog extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get at => integer()(); // epoch ms
+  TextColumn get kind => textEnum<SyncLogKind>()();
+  TextColumn get peerId => text().nullable()();
+  TextColumn get summary => text()();
+}
+
+const kSyncLogKeep = 500;
