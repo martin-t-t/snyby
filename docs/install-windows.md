@@ -14,6 +14,16 @@
 
 Folders you add with **Add folder (keep files in place)** are only referenced: SnyBy never moves or deletes those files. If you delete a track that lives in a referenced folder, SnyBy only hides it. Use **Rescan** after adding files to the folder.
 
+## Syncing with your other devices
+
+The first time SnyBy syncs, Windows Defender Firewall asks whether to allow **snyby.exe** on networks. Tick **Private networks** (your home Wi-Fi) and click **Allow access**. SnyBy only talks to devices you paired, and only on the local network, so **Public networks** can stay unticked.
+
+If you clicked **Cancel** by mistake: open **Windows Security › Firewall & network protection › Allow an app through firewall**, click **Change settings**, and tick **Private** next to *snyby.exe*.
+
+Your PC's network must be set to **Private** for other devices to find it: **Settings › Network & internet › Wi-Fi (or Ethernet) › your network › Network profile type › Private**.
+
+If your devices still can't see each other (some routers block device discovery), add the other device by address: **Sync › Add device by IP**.
+
 ## Updating
 
 Download the new zip and extract it over the old folder (or into a new folder). Your library and settings are kept, because they live outside the app folder.

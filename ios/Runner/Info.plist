@@ -66,6 +66,14 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>SnyBy finds your other devices on this Wi-Fi to sync your music.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_snyby._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>SnyBy scans the pairing code shown on your other device.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
