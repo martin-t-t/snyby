@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/library_repository.dart';
 import '../../providers.dart';
+import '../sync/sync_prompts.dart';
 import '../widgets/track_list.dart';
 import '../widgets/uv_widgets.dart';
 
@@ -42,12 +43,34 @@ Future<bool> _confirmDelete(BuildContext context, Playlist pl) async =>
     ) ??
     false;
 
+/// "Don't keep on this device" (decision D3): [optOut] true stops copying
+/// the playlist's music here, when this device does not keep everything.
+Future<void> _toggleKept(
+    BuildContext context, WidgetRef ref, Playlist pl, bool optOut) async {
+  final sync = ref.read(syncProvider)!;
+  final messenger = ScaffoldMessenger.of(context);
+  await sync.setPlaylistKept(pl.id, !optOut);
+  ref.invalidate(optedOutPlaylistsProvider);
+  if (!optOut) return;
+  if (await sync.optOut.keepFullCopy()) {
+    messenger.showSnackBar(SnackBar(
+        content: Text('This device keeps a full copy of all music. Turn '
+            'that off in Sync to stop keeping "${pl.name}" here.')));
+    return;
+  }
+  if (!context.mounted) return;
+  await offerRemoveUnwanted(context, sync);
+}
+
 class PlaylistsPage extends ConsumerWidget {
   const PlaylistsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pad = pagePadding(context);
+    final sync = ref.watch(syncProvider);
+    final optedOut =
+        ref.watch(optedOutPlaylistsProvider).value ?? const <String>{};
     return ref.watch(playlistsProvider).when(
           data: (pls) => CoverGrid(
             padding: EdgeInsets.fromLTRB(pad.left, 20, pad.right, pad.bottom),
@@ -70,14 +93,23 @@ class PlaylistsPage extends ConsumerWidget {
                   onSelected: (v) async {
                     if (v == 'rename') {
                       await _rename(context, ref, pl);
+                    } else if (v == 'keep' && sync != null) {
+                      await _toggleKept(
+                          context, ref, pl, !optedOut.contains(pl.id));
                     } else if (v == 'delete' &&
                         await _confirmDelete(context, pl)) {
                       await ref.read(repoProvider).deletePlaylist(pl.id);
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'rename', child: Text('Rename')),
-                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    if (sync != null)
+                      PopupMenuItem(
+                          value: 'keep',
+                          child: Text(optedOut.contains(pl.id)
+                              ? 'Keep on this device'
+                              : 'Don't keep on this device')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),
               );

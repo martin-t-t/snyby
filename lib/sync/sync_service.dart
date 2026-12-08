@@ -72,6 +72,7 @@ class SyncService {
     PeerLinkFactory? linkFactory,
     PeerIdentifier? identify,
     this.serverAddress,
+    this.deviceName = 'SnyBy',
     this.periodic = const Duration(seconds: 60),
     this.debounce = const Duration(seconds: 2),
     int Function()? nowMillis,
@@ -112,6 +113,9 @@ class SyncService {
   final DeviceCredentials credentials;
   final Discovery discovery;
   final InternetAddress? serverAddress;
+
+  /// This device's name, as other devices see it.
+  final String deviceName;
   final PeerRepository peers;
   final ManualPeers manual;
   late final FileSync files;
@@ -431,6 +435,48 @@ class SyncService {
     if (port != null) await discovery.advertise(port);
     _setStatus(device.deviceId, const PeerStatus(PeerState.idle));
     unawaited(syncPeer(device.deviceId));
+  }
+
+  /// The host side of pairing (the device showing the code).
+  PairingHost pairingHost() => PairingHost(
+        credentials: credentials,
+        deviceId: clock.deviceId,
+        deviceName: deviceName,
+        mainPort: () => server.port ?? 0,
+        address: serverAddress,
+      );
+
+  /// The joining side: reaches the device in [payload]. The pairing is not
+  /// recorded until the user checked the confirmation code and
+  /// [addPairedDevice] is called.
+  Future<PairedDevice> join(PairingPayload payload) => joinPairing(payload,
+      credentials: credentials,
+      deviceId: clock.deviceId,
+      deviceName: deviceName,
+      mainPort: server.port ?? 0);
+
+  /// The 6-digit code both devices show for [device].
+  String confirmationCodeWith(PairedDevice device) =>
+      confirmationCode(credentials.fingerprint, device.fingerprint);
+
+  /// This device's address on the local network, for the pairing code: the
+  /// first private IPv4 address, else any non-loopback one.
+  static Future<String?> lanAddress() async {
+    final all = [
+      for (final i in await NetworkInterface.list(
+          type: InternetAddressType.IPv4, includeLoopback: false))
+        ...i.addresses,
+    ];
+    bool private(InternetAddress a) {
+      final b = a.rawAddress;
+      return b[0] == 10 ||
+          (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
+          (b[0] == 192 && b[1] == 168);
+    }
+    for (final a in all) {
+      if (private(a)) return a.address;
+    }
+    return all.isEmpty ? null : all.first.address;
   }
 
   /// Whether this device stamped rows in the future (a wall clock that was

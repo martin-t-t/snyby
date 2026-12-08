@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/theme.dart';
 import '../providers.dart';
+import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -28,6 +29,27 @@ class SettingsPage extends ConsumerWidget {
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
     ]);
+    final clock = ref.watch(clockStateProvider).value;
+    final syncCard = s.sync == null
+        ? null
+        : UvCard(gap: 4, children: [
+            const SectionTitle('Sync'),
+            CardRow(
+              label: 'Repair sync clock',
+              sub: clock == null || !clock.needsRepair
+                  ? 'Nothing to repair'
+                  : clock.reason ??
+                      '${clock.futureRows} changes made here are dated in the '
+                          'future. Send them again with today's date.',
+              trailing: OutlinedButton(
+                style: smallPill,
+                onPressed: clock != null && clock.canRepair
+                    ? () => repairSyncClock(context, ref)
+                    : null,
+                child: const Text('Repair'),
+              ),
+            ),
+          ]);
     final logs = UvCard(gap: 4, children: [
       const SectionTitle('Logs'),
       CardRow(
@@ -70,7 +92,13 @@ class SettingsPage extends ConsumerWidget {
         const SizedBox(height: 18),
         if (wide)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 6, child: library),
+            Expanded(
+              flex: 6,
+              child: Column(children: [
+                library,
+                if (syncCard != null) ...[const SizedBox(height: 20), syncCard],
+              ]),
+            ),
             const SizedBox(width: 20),
             Expanded(
               flex: 5,
@@ -79,6 +107,7 @@ class SettingsPage extends ConsumerWidget {
           ])
         else ...[
           library,
+          if (syncCard != null) ...[const SizedBox(height: 16), syncCard],
           const SizedBox(height: 16),
           logs,
           const SizedBox(height: 16),
