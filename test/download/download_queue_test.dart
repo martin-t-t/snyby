@@ -105,7 +105,7 @@ void main() {
 
   test('other failures retry; the third one makes it not found', () async {
     final w = await want('Flaky');
-    dl.outcomes['Flaky'] = List.filled(3, _e(DownloadErrorKind.failed));
+    dl.outcomes['Flaky'] = List.filled(3, _e(DownloadErrorKind.failed), growable: true);
     await q.start();
     await until(() async => await stateOf(w) == WantedState.notFound);
     expect(dl.started, ['Flaky', 'Flaky', 'Flaky']);
@@ -116,7 +116,7 @@ void main() {
 
   test('a bot check pauses everything with growing back-off', () async {
     final w = await want('Song');
-    dl.outcomes['Song'] = List.filled(4, _e(DownloadErrorKind.botCheck));
+    dl.outcomes['Song'] = List.filled(4, _e(DownloadErrorKind.botCheck), growable: true);
     await q.start();
     await until(() => q.state.pausedUntil != null);
     expect(q.state.pausedUntil, now.add(const Duration(minutes: 10)));
