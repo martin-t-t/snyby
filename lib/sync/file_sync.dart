@@ -144,6 +144,21 @@ class FileSync {
       readsFrom: {db.tracks, db.localFiles},
     ).get();
     var removed = 0;
+    // Store copies whose content no track uses any more: the old file of a
+    // track that was upgraded (here or on another device).
+    final superseded = await db.customSelect(
+      "SELECT f.path FROM local_files f WHERE f.source = 'store' "
+      'AND EXISTS (SELECT 1 FROM tracks o WHERE o.original_hash = f.content_hash) '
+      'AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.content_hash = f.content_hash)',
+      readsFrom: {db.tracks, db.localFiles},
+    ).get();
+    for (final r in superseded) {
+      final path = r.read<String>('path');
+      final file = File(store.resolveRelative(path));
+      if (await file.exists()) await file.delete();
+      await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
+      removed++;
+    }
     for (final r in rows) {
       final path = r.read<String>('path');
       if (r.read<String>('source') == 'store') {

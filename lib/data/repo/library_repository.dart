@@ -156,7 +156,8 @@ class LibraryRepository {
       (db.select(db.tracks)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<Track?> findLiveTrackByHash(String hash) => (db.select(db.tracks)
-        ..where((t) => t.contentHash.equals(hash) & t.deleted.equals(false)))
+        ..where((t) => t.contentHash.equals(hash) & t.deleted.equals(false))
+        ..limit(1))
       .getSingleOrNull();
 
   /// Creates the track for [t]'s content. Returns the existing live track
@@ -217,6 +218,34 @@ class LibraryRepository {
           discNo: v(discNo),
           year: v(year),
           genre: v(genre),
+        ));
+        final row = (await trackById(id))!;
+        await _recordTrack(row);
+        return row;
+      });
+
+  /// Points [id] at a new file (quality upgrade) without changing the
+  /// track's identity or tags. The first file's hash is kept in
+  /// `originalHash`, from which the id derives.
+  Future<Track> replaceTrackFile(
+    String id, {
+    required String contentHash,
+    required String fileExt,
+    required int fileSize,
+    int? durationMs,
+  }) =>
+      db.transaction(() async {
+        final existing = await trackById(id);
+        if (existing == null) throw StateError('no track $id');
+        final h = clock.send().toString();
+        await (db.update(db.tracks)..where((t) => t.id.equals(id)))
+            .write(TracksCompanion(
+          hlc: Value(h),
+          originalHash: Value(existing.originalHash ?? existing.contentHash),
+          contentHash: Value(contentHash),
+          fileExt: Value(fileExt),
+          fileSize: Value(fileSize),
+          durationMs: durationMs == null ? const Value.absent() : Value(durationMs),
         ));
         final row = (await trackById(id))!;
         await _recordTrack(row);

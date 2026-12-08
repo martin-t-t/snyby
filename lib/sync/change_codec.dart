@@ -283,7 +283,13 @@ abstract final class ChangeCodec {
     if (p['id'] != id) return (RejectReason.idMismatch, id);
     final hash = p['contentHash'] as String;
     if (!isHexSha256(hash)) return (RejectReason.badContentHash, hash);
-    if (trackIdForHash(hash) != id) return (RejectReason.badTrackId, id);
+    final original = p['originalHash'] as String?;
+    if (original != null && !isHexSha256(original)) {
+      return (RejectReason.badContentHash, original);
+    }
+    if (trackIdForHash(original ?? hash) != id) {
+      return (RejectReason.badTrackId, id);
+    }
     final ext = p['fileExt'] as String;
     // Lowercase only: the store path is built from it on every device.
     if (ext != ext.toLowerCase() || !ContentStore.isAudioExtension(ext)) {
@@ -331,6 +337,7 @@ const Map<String, Map<String, _T>> _schemas = {
     'hlc': _hlc,
     'deleted': _bool,
     'contentHash': _str,
+    'originalHash': _strN,
     'mediaKind': _str,
     'fileExt': _str,
     'fileSize': _count,

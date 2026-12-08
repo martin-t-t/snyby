@@ -402,7 +402,7 @@ void main() {
         tmp = await Directory.systemTemp.createTemp('snyby_v3_'));
     tearDown(() => tmp.delete(recursive: true));
 
-    test('v2 → v3 keeps playlist items and adds wanted songs', () async {
+    test('v2 → current keeps playlist items and adds wanted songs', () async {
       final file = File('${tmp.path}/library.db');
       var db = AppDatabase.file(file);
       final repo = LibraryRepository(db, HlcClock('dev-a'), deviceId: 'dev-a');
@@ -415,7 +415,7 @@ void main() {
       db = AppDatabase.file(file);
       try {
         final v = await db.customSelect('PRAGMA user_version').getSingle();
-        expect(v.data.values.single, 3);
+        expect(v.data.values.single, db.schemaVersion);
         final items = await db.select(db.playlistItems).get();
         expect(items.single.id, item.id);
         expect(items.single.trackId, t.id);

@@ -333,6 +333,7 @@ final Map<String, _Entity> _entities = {
       'hlc': [
         'deleted',
         'contentHash',
+        'originalHash',
         'mediaKind',
         'fileExt',
         'fileSize',

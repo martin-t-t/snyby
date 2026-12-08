@@ -111,8 +111,9 @@
 - [x] Account created automatically on first use (R14: random name `snyby-xxxxxx` + random password, secure storage; retry with a new name if taken). The Settings › Downloads › Soulseek screen (status, "Use my own account", port help) comes with the Task 10 UI. Commit `feat(download): Soulseek client on Windows`.
 
 ### Task 9: Quality upgrade
-- [ ] Failing tests: per-device preference (FLAC / MP3 320 / off); candidate filter and ranking (D3: duration, names, blocked words, bitrate/format, peer free slot and speed); a verified file replaces the YouTube copy with no change to identity, playlists, favorite or play counts; nothing found → keep the YouTube file and retry later (at most once a day per song).
-- [ ] Commit `feat(download): upgrade to FLAC or MP3 320 through Soulseek`.
+- [x] Failing tests: per-device preference (FLAC / MP3 320 / off); candidate filter and ranking (D3: duration, names, blocked words, bitrate/format, peer free slot and speed); a verified file replaces the YouTube copy with no change to identity, playlists, favorite or play counts; nothing found → keep the YouTube file and retry later (at most once a day per song).
+- [x] Schema v4: `tracks.originalHash`. A track id is `v5(originalHash ?? contentHash)`, so an upgraded track keeps its id on every device (the codec checks it); other devices fetch the new file and drop the old store copy.
+- [x] Commit `feat(download): upgrade to FLAC or MP3 320 through Soulseek`.
 
 ### Task 10: Search and browse UI
 - [ ] Mockups `UV-D-Search` / `UV-M-Search` first (user review). Then the search bar (sidebar on PC, tab on iPhone):

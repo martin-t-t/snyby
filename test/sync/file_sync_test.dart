@@ -163,4 +163,33 @@ void main() {
     expect(rows.single.excluded, isTrue);
     expect(await sync.removeDeleted(), 0); // idempotent
   });
+
+  test("an upgraded track's old store copy goes; the new one stays",
+      () async {
+    final t = await track(0);
+    await addLocal(0, 'store');
+    final old = File(store.objectPath(hashOf(0), 'mp3'));
+    await old.create(recursive: true);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
+    await addLocal(1, 'store');
+    final fresh = File(store.objectPath(hashOf(1), 'mp3'));
+    await fresh.create(recursive: true);
+
+    expect(await sync.removeDeleted(), 1);
+    expect(await old.exists(), isFalse);
+    expect(await fresh.exists(), isTrue);
+    final rows = await db.select(db.localFiles).get();
+    expect(rows.single.contentHash, hashOf(1));
+    expect((await repo.trackById(t.id))!.originalHash, hashOf(0));
+  });
+
+  test('the new file of an upgraded track is wanted on other devices',
+      () async {
+    final t = await track(0);
+    await addLocal(0, 'store');
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
+    expect((await sync.wanted()).map((w) => w.hash), [hashOf(1)]);
+  });
 }

@@ -34,7 +34,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -66,6 +66,10 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(playlistItems, playlistItems.targetHlc);
             await m.addColumn(playlistItems, playlistItems.wantedId);
             await customStatement(_idxItemsWanted);
+          }
+          if (from < 4) {
+            // M3 quality upgrade: a track can change its file.
+            await m.addColumn(tracks, tracks.originalHash);
           }
         },
         beforeOpen: (details) async {
