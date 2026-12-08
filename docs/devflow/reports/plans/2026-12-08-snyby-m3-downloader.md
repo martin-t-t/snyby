@@ -83,8 +83,8 @@
 - [x] Commit `feat(data): wanted songs and pending playlist items`.
 
 ### Task 2: YouTube Music catalog client
-- [ ] Failing tests against recorded InnerTube JSON fixtures: search returns songs, albums and artists (title, artists, album, duration, thumbnails, `videoId` / `browseId`); album page returns its tracks in order; artist page returns top songs and albums; unavailable or video-only items are filtered out; parse errors are reported without crashing.
-- [ ] Implement `lib/catalog/ytmusic.dart` (pure Dart, works on iOS). Commit `feat(catalog): YouTube Music search and browse`.
+- [x] Failing tests against recorded InnerTube JSON fixtures: search returns songs, albums and artists (title, artists, album, duration, thumbnails, `videoId` / `browseId`); album page returns its tracks in order; artist page returns top songs and albums; unavailable or video-only items are filtered out; parse errors are reported without crashing.
+- [x] Implement `lib/catalog/ytmusic.dart` (pure Dart, works on iOS). Commit `feat(catalog): YouTube Music search and browse`.
 
 ### Task 3: Process runner and tool manager (PC)
 - [ ] Failing tests: argv passed verbatim (no shell); timeouts kill the process tree; download → verify → unpack → atomic move for yt-dlp (signed `SHA2-256SUMS`), Deno and ffmpeg (pinned SHA-256); a failed check keeps the previous version; "Update yt-dlp".
