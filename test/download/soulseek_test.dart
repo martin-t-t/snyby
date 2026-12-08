@@ -53,8 +53,7 @@ class FakeSlskd {
   /// A field of the `soulseek:` section.
   String? _configured(String field) {
     final yml = configFile.readAsStringSync();
-    final section = yml.substring(yml.indexOf('
-soulseek:'));
+    final section = yml.substring(yml.indexOf('\nsoulseek:'));
     return RegExp('$field: "([^"]*)"').firstMatch(section)?.group(1);
   }
 
