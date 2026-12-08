@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/data/repo/peer_repository.dart';
 import 'package:snyby/sync/clock_repair.dart';
+import 'package:snyby/sync/discovery.dart';
 import 'package:snyby/sync/merger.dart';
 import 'package:snyby/sync/opt_out.dart';
 import 'package:snyby/sync/sync_service.dart';
@@ -19,12 +20,17 @@ import 'test_services.dart';
 class FakeSync extends Fake implements SyncService {
   FakeSync(AppServices s)
       : peers = PeerRepository(s.db),
-        optOut = OptOut(s.db, s.repo);
+        optOut = OptOut(s.db, s.repo),
+        manual = ManualPeers(s.repo);
 
   @override
   final PeerRepository peers;
   @override
   final OptOut optOut;
+  @override
+  final ManualPeers manual;
+  @override
+  Future<String?> ownAddress() async => null;
   @override
   Map<String, PeerStatus> statuses = {};
   final _controller = StreamController<Map<String, PeerStatus>>.broadcast();
@@ -117,6 +123,25 @@ void main() {
     expect(find.text('Offline · not seen yet'), findsOneWidget);
     expect(find.text('Old phone'), findsNothing);
     expect(find.text('Pair a new device'), findsOneWidget);
+
+    await _tearDown(tester, s, sync);
+  });
+
+  testWidgets('shows file progress while receiving music', (tester) async {
+    final (s, sync) = await _setUp(tester, (sync) async {
+      await _addPeer(sync, 'dev-b', 'Laptop');
+      sync.statuses = {
+        'dev-b': const PeerStatus(PeerState.syncing, done: 1250, total: 5000),
+      };
+    });
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SyncPage())));
+    await _settle(tester);
+
+    expect(find.text('Receiving music'), findsWidgets);
+    // Once for the device, once for the page total.
+    expect(find.text('1,250 of 5,000 files · 25% · 3,750 left'),
+        findsNWidgets(2));
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
 
     await _tearDown(tester, s, sync);
   });

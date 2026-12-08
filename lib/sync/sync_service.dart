@@ -24,6 +24,10 @@ import 'peer_server.dart';
 
 final _log = Logger('sync');
 
+/// The sync server's port when free, so an address typed on another device
+/// (Sync › Add device by IP) keeps working across restarts.
+const kSyncPort = 47321;
+
 enum PeerState { idle, syncing, upToDate, offline, paused, error }
 
 /// What the Sync page shows for one paired device.
@@ -73,6 +77,7 @@ class SyncService {
     PeerIdentifier? identify,
     this.serverAddress,
     this.deviceName = 'SnyBy',
+    int serverPort = kSyncPort,
     this.periodic = const Duration(seconds: 60),
     this.debounce = const Duration(seconds: 2),
     int Function()? nowMillis,
@@ -103,6 +108,7 @@ class SyncService {
       credentials: credentials,
       resolvePath: resolvePath,
       address: serverAddress,
+      preferredPort: serverPort,
       onNudge: (id) => unawaited(syncPeer(id)),
     );
   }
@@ -477,6 +483,24 @@ class SyncService {
       if (private(a)) return a.address;
     }
     return all.isEmpty ? null : all.first.address;
+  }
+
+  /// "Add device by IP": remembers [input] (`ip:port`) and tries it now.
+  /// Returns false when it is not an address with a port.
+  Future<bool> addManualPeer(String input) async {
+    if (await manual.add(input) == null) return false;
+    unawaited(syncAll());
+    return true;
+  }
+
+  /// This device's `ip:port` for another device to type, or null when the
+  /// sync server is not listening (nothing paired yet) or there is no
+  /// network.
+  Future<String?> ownAddress() async {
+    final port = server.port;
+    if (port == null) return null;
+    final ip = await lanAddress();
+    return ip == null ? null : '$ip:$port';
   }
 
   /// Whether this device stamped rows in the future (a wall clock that was

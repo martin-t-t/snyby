@@ -130,7 +130,15 @@ class _SyncFooter extends ConsumerWidget {
     final (color, text) = n == 0
         ? (Uv.muted, 'Not paired yet')
         : states.contains(PeerState.syncing)
-            ? (Uv.accentText, 'Syncing…')
+            ? (
+                Uv.accentText,
+                switch (overallProgress(statuses.values)) {
+                  (final done, final total) =>
+                    'Syncing · ${done * 100 ~/ total}% · '
+                        '${thousands(total - done)} left',
+                  null => 'Syncing…',
+                }
+              )
             : states.any((s) => s == PeerState.paused || s == PeerState.error)
                 ? (Uv.warning, 'Sync needs attention')
                 : (
