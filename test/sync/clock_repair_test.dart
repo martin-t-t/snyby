@@ -152,4 +152,30 @@ void main() {
     expect(s.reason, contains('other devices'));
     await expectLater(a.repair.repair(), throwsStateError);
   });
+
+  test('rows peers already took stay, and later edits still win over them',
+      () async {
+    // Two hours ahead: peers accept it.
+    a.now = _base + 2 * 3600 * 1000;
+    final t = await a.repo.createTrack(_track('a'));
+    final page = await b.pageFrom(a);
+    expect(page.rejected, isEmpty);
+    await b.merger.apply(page.changes, fromPeer: a.id);
+    // Three days ahead: peers refuse it.
+    a.now = _base + 3 * _day;
+    await a.repo.createTrack(_track('c'));
+
+    a.now = _base;
+    final state = await a.repair.check();
+    expect(state.futureRows, 1);
+    expect(await a.repair.repair(), 1);
+    expect((await a.repo.trackById(t.id))!.hlc, t.hlc);
+
+    // A rename made after the repair reaches the peer and wins there.
+    await a.repo.updateTrackTags(t.id, title: 'Renamed');
+    final again = await b.pageFrom(a);
+    expect(again.rejected, isEmpty);
+    await b.merger.apply(again.changes, fromPeer: a.id);
+    expect((await b.repo.trackById(t.id))!.title, 'Renamed');
+  });
 }

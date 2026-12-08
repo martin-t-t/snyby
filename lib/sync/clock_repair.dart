@@ -13,10 +13,6 @@ final _log = Logger('sync.clock');
 /// No real clock reads earlier than this: SnyBy did not exist yet.
 final kClockFloor = DateTime.utc(2026, 12, 1);
 
-/// Rows ahead of the wall clock by less than this are normal: the HLC
-/// follows peers whose clocks run slightly ahead.
-const kClockTolerance = Duration(minutes: 5);
-
 class ClockState {
   const ClockState({
     required this.futureRows,
@@ -24,8 +20,9 @@ class ClockState {
     this.reason,
   });
 
-  /// This device's rows stamped after the current wall clock (beyond
-  /// [kClockTolerance]).
+  /// This device's rows stamped more than [kMaxFutureMillis] after the
+  /// current wall clock: the rows other devices refuse. Rows less far ahead
+  /// were accepted, and are left as they are.
   final int futureRows;
 
   /// Whether [ClockRepair.repair] is allowed now.
@@ -46,6 +43,10 @@ class ClockState {
 /// the user has fixed the date, [repair] moves the clock back and re-stamps
 /// those rows with fresh HLCs through the change log, so peers accept them.
 /// Such rows may lose to edits other devices made in the meantime.
+///
+/// The clock never goes back below a row other devices may already hold (any
+/// row that is not re-stamped): an edit made after the repair must still win
+/// over them.
 ///
 /// Refused while the wall clock still looks wrong: before [kClockFloor], or
 /// more than 24 h behind changes received from other devices.
@@ -96,10 +97,26 @@ class ClockRepair {
     final wall = _now();
     var count = 0;
     await db.transaction(() async {
-      clock.resetTo(wall);
       final rows = await (db.select(db.changes)
             ..orderBy([(c) => OrderingTerm(expression: c.seq)]))
           .get();
+      // The newest stamp that stays: other devices may already have it.
+      Hlc? floor;
+      for (final c in rows) {
+        final p = jsonDecode(c.payload) as Map<String, dynamic>;
+        for (final f in hlcFieldsOf(c.entity)) {
+          final raw = p[f] as String?;
+          if (raw == null) continue;
+          final h = Hlc.parse(raw);
+          if (_isMineInFuture(h, wall)) continue;
+          if (floor == null || h.compareTo(floor) > 0) floor = h;
+        }
+      }
+      if (floor != null && floor.millis >= wall) {
+        clock.resetTo(floor.millis, counter: floor.counter);
+      } else {
+        clock.resetTo(wall);
+      }
       for (final c in rows) {
         final p = jsonDecode(c.payload) as Map<String, dynamic>;
         final fields = hlcFieldsOf(c.entity);
@@ -136,5 +153,5 @@ class ClockRepair {
 
   bool _isMineInFuture(Hlc h, int wall) =>
       h.deviceId == deviceId &&
-      h.millis > wall + kClockTolerance.inMilliseconds;
+      h.millis > wall + kMaxFutureMillis;
 }

@@ -79,8 +79,8 @@ Future<void> offerRemoveUnwanted(BuildContext context, SyncService sync) async {
       title: const Text('Remove music from this device?'),
       content: Text('${removable.length} tracks are only in playlists you '
           "don't keep here (${formatBytes(size)}). Remove their copies "
-          'from this device? They stay in your library and on your other '
-          'devices.'),
+          'from this device? They stay in your library. Only songs another '
+          'device already has are removed.'),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(d, false),
@@ -91,7 +91,14 @@ Future<void> offerRemoveUnwanted(BuildContext context, SyncService sync) async {
       ],
     ),
   );
-  if (ok == true) await sync.removeUnwantedFiles();
+  if (ok != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final r = await sync.removeUnwantedFiles();
+  if (r.kept > 0) {
+    messenger?.showSnackBar(SnackBar(
+        content: Text('${r.removed} removed. ${r.kept} kept: no other device '
+            'that is online has them yet.')));
+  }
 }
 
 /// "Repair sync clock" (decision D2).

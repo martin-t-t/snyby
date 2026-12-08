@@ -532,8 +532,32 @@ class SyncService {
   }
 
   /// Deletes the local copies of music this device no longer keeps, once the
-  /// user confirmed [OptOut.removableTracks].
-  Future<int> removeUnwantedFiles() => optOut.removeUnwanted(_store);
+  /// user confirmed [OptOut.removableTracks]. Only files a reachable device
+  /// says it has go; the others are kept (counted in `kept`).
+  Future<({int removed, int kept})> removeUnwantedFiles() async {
+    final links = <PeerLink>[];
+    for (final p in await _syncablePeers()) {
+      if (p.pausedReason != null) continue;
+      final (host, port) = ManualPeers.split(p.lastHost!);
+      links.add(_linkFactory(host, port, p.certFingerprint));
+    }
+    try {
+      return await optOut.removeUnwanted(_store, heldElsewhere: (hash) async {
+        for (final link in links) {
+          try {
+            if (await link.hasFile(hash)) return true;
+          } on Object catch (e) {
+            _log.fine('file check failed: $e'); // offline: ask the next one
+          }
+        }
+        return false;
+      });
+    } finally {
+      for (final link in links) {
+        link.close();
+      }
+    }
+  }
 
   /// Removes [deviceId] from the group: revoked everywhere once this syncs,
   /// refused here at once. It can only come back by pairing in person.

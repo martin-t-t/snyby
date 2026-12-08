@@ -43,6 +43,9 @@ class CountingLink implements PeerLink {
       inner.downloadFile(hash, dest);
 
   @override
+  Future<bool> hasFile(String hash) => inner.hasFile(hash);
+
+  @override
   Future<void> nudge() => inner.nudge();
 
   @override
