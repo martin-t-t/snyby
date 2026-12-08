@@ -11,9 +11,19 @@ class PeerException implements Exception {
   String toString() => 'PeerException: $message';
 }
 
+/// What [SyncService] needs from a connection to one peer (faked in tests).
+abstract class PeerLink {
+  Future<ChangePage> fetchChanges(int after, {int? nowMillis});
+  Future<void> downloadFile(String hash, File dest);
+
+  /// Tells the peer this device has new changes.
+  Future<void> nudge();
+  void close();
+}
+
 /// HTTPS client to one paired device's [PeerServer]. Presents this device's
 /// certificate and accepts only the server certificate pinned at pairing.
-class PeerClient {
+class PeerClient implements PeerLink {
   PeerClient({
     required DeviceCredentials credentials,
     required this.host,
@@ -43,7 +53,18 @@ class PeerClient {
       Uri(scheme: 'https', host: host, port: port, path: path,
           queryParameters: query);
 
+  @override
+  Future<void> nudge() async {
+    final req = await _http.postUrl(_uri('/nudge'));
+    final res = await req.close().timeout(idleTimeout);
+    await res.drain<void>();
+    if (res.statusCode != HttpStatus.noContent) {
+      throw PeerException('POST /nudge: HTTP ${res.statusCode}');
+    }
+  }
+
   /// One page of the peer's change log after [after], decoded and validated.
+  @override
   Future<ChangePage> fetchChanges(int after, {int? nowMillis}) async {
     final req = await _http.getUrl(_uri('/changes', {'after': '$after'}));
     final res = await req.close().timeout(idleTimeout);
@@ -57,6 +78,7 @@ class PeerClient {
 
   /// Downloads the content [hash] into [dest]. If [dest] already holds the
   /// first bytes (an interrupted download), asks only for the rest.
+  @override
   Future<void> downloadFile(String hash, File dest) async {
     final have = await dest.exists() ? await dest.length() : 0;
     final req = await _http.getUrl(_uri('/files/$hash'));
@@ -85,5 +107,36 @@ class PeerClient {
     }
   }
 
+  @override
   void close() => _http.close(force: true);
+}
+
+/// Connects to [host]:[port] and returns which of [fingerprints] its server
+/// certificate has, or null if none (used for addresses typed by the user).
+Future<String?> identifyPeer({
+  required DeviceCredentials credentials,
+  required String host,
+  required int port,
+  required Set<String> fingerprints,
+}) async {
+  String? matched;
+  final http = HttpClient(context: credentials.securityContext())
+    ..connectionTimeout = const Duration(seconds: 5)
+    ..badCertificateCallback = (cert, h, p) {
+      final fp = DeviceCredentials.fingerprintOf(cert.der);
+      if (!fingerprints.contains(fp)) return false;
+      matched = fp;
+      return true;
+    };
+  try {
+    final req = await http.postUrl(
+        Uri(scheme: 'https', host: host, port: port, path: '/nudge'));
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    await res.drain<void>();
+    return res.statusCode == HttpStatus.noContent ? matched : null;
+  } on Object {
+    return null;
+  } finally {
+    http.close(force: true);
+  }
 }

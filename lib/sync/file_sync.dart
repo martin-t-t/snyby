@@ -70,14 +70,21 @@ class FileSync {
   /// time. A file is moved into the store only after its hash checks out; a
   /// mismatch discards it and is not retried until the next sync.
   Future<FileSyncResult> download(
-      Future<void> Function(String hash, File dest) fetch) async {
+      Future<void> Function(String hash, File dest) fetch,
+      {void Function(int done, int total)? onProgress}) async {
     final result = FileSyncResult();
     final files = await wanted();
     if (files.isEmpty) return result;
     await Directory(partialDir).create(recursive: true);
     final pool = Pool(maxParallel);
+    var done = 0;
+    onProgress?.call(0, files.length);
     await Future.wait([
-      for (final f in files) pool.withResource(() => _one(f, fetch, result)),
+      for (final f in files)
+        pool.withResource(() async {
+          await _one(f, fetch, result);
+          onProgress?.call(++done, files.length);
+        }),
     ]);
     await pool.close();
     return result;

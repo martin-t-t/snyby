@@ -16,6 +16,8 @@ import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
 import '../player/player_service.dart';
 import '../sync/credentials.dart';
+import '../sync/discovery.dart';
+import '../sync/sync_service.dart';
 
 /// Everything the UI needs, built once at startup (overridable in tests).
 class AppServices {
@@ -31,6 +33,7 @@ class AppServices {
     required this.log,
     required this.tags,
     required this.credentials,
+    this.sync,
   });
 
   final PlatformPaths paths;
@@ -44,6 +47,9 @@ class AppServices {
 
   /// This device's TLS identity for sync (M2).
   final DeviceCredentials credentials;
+
+  /// Peer-to-peer sync; null in tests that don't need it.
+  final SyncService? sync;
   final AppLog log;
   final TagReader tags;
 
@@ -69,6 +75,16 @@ class AppServices {
     final library = LibraryService(db: db, repo: repo, store: store);
     final player = PlayerService(
         repo: repo, engine: engine, resolvePath: library.resolvePath);
+    final sync = SyncService(
+      db: db,
+      repo: repo,
+      clock: clock,
+      credentials: credentials,
+      store: store,
+      resolvePath: library.resolvePath,
+      discovery: BonsoirPeerDiscovery(
+          deviceId: identity.deviceId, deviceName: identity.deviceName),
+    );
     return AppServices(
       paths: paths,
       db: db,
@@ -81,6 +97,7 @@ class AppServices {
       log: log,
       tags: tags,
       credentials: credentials,
+      sync: sync,
     );
   }
 

@@ -1,0 +1,437 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
+
+import '../core/hlc.dart';
+import '../data/db/database.dart';
+import '../data/db/tables.dart';
+import '../data/repo/library_repository.dart';
+import '../data/repo/peer_repository.dart';
+import '../library/content_store.dart';
+import 'change_codec.dart';
+import 'credentials.dart';
+import 'discovery.dart';
+import 'file_sync.dart';
+import 'ios_background.dart';
+import 'merger.dart';
+import 'pairing.dart';
+import 'peer_client.dart';
+import 'peer_server.dart';
+
+final _log = Logger('sync');
+
+enum PeerState { idle, syncing, upToDate, offline, paused, error }
+
+/// What the Sync page shows for one paired device.
+class PeerStatus {
+  const PeerStatus(this.state,
+      {this.done = 0, this.total = 0, this.reason, this.at});
+
+  final PeerState state;
+
+  /// Files fetched so far / to fetch, while [PeerState.syncing].
+  final int done;
+  final int total;
+
+  /// [PeerState.paused]: `bulk_delete`, `bulk_delete_rejected`, `revoked`;
+  /// [PeerState.error]: `clock` or a message.
+  final String? reason;
+
+  /// When this status was reached (epoch ms).
+  final int? at;
+
+  @override
+  String toString() => 'PeerStatus(${state.name}'
+      '${total > 0 ? ' $done/$total' : ''}${reason != null ? ' $reason' : ''})';
+}
+
+/// Opens a connection to a paired device.
+typedef PeerLinkFactory = PeerLink Function(
+    String host, int port, String fingerprint);
+
+/// Finds which paired device answers at a typed address.
+typedef PeerIdentifier = Future<String?> Function(
+    String host, int port, Set<String> fingerprints);
+
+/// Runs sync (spec §4.4): serves this device's changes, pulls from paired
+/// devices when they show up, when they nudge, when local data changes and
+/// periodically, and keeps a status per device.
+class SyncService {
+  SyncService({
+    required this.db,
+    required this.repo,
+    required this.clock,
+    required this.credentials,
+    required ContentStore store,
+    required this.discovery,
+    required Future<String?> Function(String hash) resolvePath,
+    PeerLinkFactory? linkFactory,
+    PeerIdentifier? identify,
+    this.serverAddress,
+    this.periodic = const Duration(seconds: 60),
+    this.debounce = const Duration(seconds: 2),
+    int Function()? nowMillis,
+  })  : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
+        peers = PeerRepository(db, nowMillis: nowMillis),
+        manual = ManualPeers(repo),
+        files = FileSync(db: db, store: store) {
+    _linkFactory = linkFactory ??
+        ((host, port, fp) => PeerClient(
+            credentials: credentials,
+            host: host,
+            port: port,
+            peerFingerprint: fp));
+    _identify = identify ??
+        ((host, port, fps) => identifyPeer(
+            credentials: credentials,
+            host: host,
+            port: port,
+            fingerprints: fps));
+    merger = Merger(db, clock,
+        nowMillis: nowMillis, onRevoked: (_) => unawaited(_reloadServer()));
+    server = PeerServer(
+      db: db,
+      credentials: credentials,
+      resolvePath: resolvePath,
+      address: serverAddress,
+      onNudge: (id) => unawaited(syncPeer(id)),
+    );
+  }
+
+  final AppDatabase db;
+  final LibraryRepository repo;
+  final HlcClock clock;
+  final DeviceCredentials credentials;
+  final Discovery discovery;
+  final InternetAddress? serverAddress;
+  final PeerRepository peers;
+  final ManualPeers manual;
+  final FileSync files;
+  late final Merger merger;
+  late final PeerServer server;
+
+  /// Interval of the background pull while devices are reachable; null
+  /// disables it.
+  final Duration? periodic;
+
+  /// Delay between a local change and telling peers about it.
+  final Duration debounce;
+
+  final int Function() _now;
+  late final PeerLinkFactory _linkFactory;
+  late final PeerIdentifier _identify;
+
+  final _statuses = <String, PeerStatus>{};
+  final _statusController =
+      StreamController<Map<String, PeerStatus>>.broadcast();
+  final _running = <String, Future<void>>{};
+  final _again = <String>{};
+  final _subs = <StreamSubscription<Object?>>[];
+  Timer? _periodicTimer;
+  Timer? _debounceTimer;
+  int _lastAnnouncedSeq = 0;
+  bool _started = false;
+  bool _foreground = true;
+
+  /// Current status per paired device id.
+  Map<String, PeerStatus> get statuses => Map.unmodifiable(_statuses);
+
+  Stream<Map<String, PeerStatus>> get statusStream => _statusController.stream;
+
+  /// Completes when no sync is running.
+  Future<void> get settled async {
+    while (_running.isNotEmpty) {
+      await Future.wait(List.of(_running.values));
+    }
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    _lastAnnouncedSeq = await _maxSeq();
+    for (final p in await db.select(db.peers).get()) {
+      _setStatus(p.deviceId,
+          p.pausedReason != null
+              ? PeerStatus(PeerState.paused, reason: p.pausedReason)
+              : const PeerStatus(PeerState.idle));
+    }
+    await _reloadServer();
+    _subs
+      ..add(discovery.sightings.listen((s) => unawaited(_onSighting(s))))
+      ..add(discovery.lost.listen((id) {
+        if (_statuses.containsKey(id) && !_running.containsKey(id)) {
+          _setStatus(id, const PeerStatus(PeerState.offline));
+        }
+      }))
+      ..add(db
+          .tableUpdates(TableUpdateQuery.onTable(db.changes))
+          .listen((_) => _scheduleAnnounce()));
+    await discovery.start();
+    _startPeriodic();
+    unawaited(syncAll());
+  }
+
+  Future<void> stop() async {
+    _started = false;
+    _periodicTimer?.cancel();
+    _debounceTimer?.cancel();
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    await discovery.stop();
+    await settled;
+    await server.stop();
+  }
+
+  /// iOS: sync only runs while the app is in the foreground (plus the grace
+  /// period [IosBackground] obtains for a sync already running).
+  void setForeground(bool foreground) {
+    if (_foreground == foreground) return;
+    _foreground = foreground;
+    if (foreground) {
+      _startPeriodic();
+      unawaited(discovery.start());
+      unawaited(syncAll());
+    } else {
+      _periodicTimer?.cancel();
+      unawaited(discovery.stop());
+    }
+  }
+
+  void _startPeriodic() {
+    _periodicTimer?.cancel();
+    final every = periodic;
+    if (every == null || !_foreground) return;
+    _periodicTimer = Timer.periodic(every, (_) => unawaited(syncAll()));
+  }
+
+  Future<void> _reloadServer() async {
+    await server.reloadTrust();
+    final port = server.port;
+    if (port != null) await discovery.advertise(port);
+  }
+
+  // ------------------------------------------------------------ triggers
+
+  Future<void> _onSighting(PeerSighting s) async {
+    final p = await peers.peer(s.deviceId);
+    if (p == null) return;
+    await peers.markSeen(s.deviceId, _hostPort(s.host, s.port));
+    await syncPeer(s.deviceId);
+  }
+
+  void _scheduleAnnounce() {
+    if (!_started) return;
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(debounce, () => unawaited(_announce()));
+  }
+
+  /// When this device's change log grew (local edit or merge), nudges every
+  /// reachable peer so they pull from us, and pulls from them.
+  Future<void> _announce() async {
+    final seq = await _maxSeq();
+    if (seq <= _lastAnnouncedSeq) return;
+    _lastAnnouncedSeq = seq;
+    for (final p in await _syncablePeers()) {
+      final (host, port) = ManualPeers.split(p.lastHost!);
+      final link = _linkFactory(host, port, p.certFingerprint);
+      try {
+        await link.nudge();
+      } on Object catch (e) {
+        _log.fine('nudge ${p.name} failed: $e');
+      } finally {
+        link.close();
+      }
+    }
+  }
+
+  Future<int> _maxSeq() async {
+    final r = await db
+        .customSelect('SELECT COALESCE(MAX(seq), 0) AS s FROM changes',
+            readsFrom: {db.changes})
+        .getSingle();
+    return r.read<int>('s');
+  }
+
+  /// Pulls from every paired device with a known address, after checking the
+  /// typed addresses.
+  Future<void> syncAll() async {
+    await _probeManual();
+    await Future.wait([
+      for (final p in await _syncablePeers()) syncPeer(p.deviceId),
+    ]);
+  }
+
+  Future<List<Peer>> _syncablePeers() async => [
+        for (final p in await db.select(db.peers).get())
+          if (p.lastHost != null && p.pausedReason != PauseReason.revoked) p,
+      ];
+
+  Future<void> _probeManual() async {
+    final addresses = await manual.list();
+    if (addresses.isEmpty) return;
+    final all = await db.select(db.peers).get();
+    final byFp = {for (final p in all) p.certFingerprint: p};
+    for (final a in addresses) {
+      final (host, port) = ManualPeers.split(a);
+      final fp = await _identify(host, port, byFp.keys.toSet());
+      final p = fp == null ? null : byFp[fp];
+      if (p != null) await peers.markSeen(p.deviceId, a);
+    }
+  }
+
+  // ------------------------------------------------------------ one peer
+
+  /// Pulls changes, then files, from [deviceId]. At most one sync per peer
+  /// runs at a time; a request during a sync runs once more after it.
+  Future<void> syncPeer(String deviceId) {
+    final running = _running[deviceId];
+    if (running != null) {
+      _again.add(deviceId);
+      return running;
+    }
+    final f = IosBackground.run(() => _syncLoop(deviceId));
+    _running[deviceId] = f;
+    return f.whenComplete(() => _running.remove(deviceId));
+  }
+
+  Future<void> _syncLoop(String deviceId) async {
+    do {
+      _again.remove(deviceId);
+      await _syncOnce(deviceId);
+    } while (_again.contains(deviceId) && _started);
+  }
+
+  Future<void> _syncOnce(String deviceId) async {
+    final peer = await peers.peer(deviceId);
+    if (peer == null) return;
+    if (peer.pausedReason != null &&
+        peer.pausedReason != PauseReason.bulkDeleteApproved) {
+      _setStatus(deviceId,
+          PeerStatus(PeerState.paused, reason: peer.pausedReason));
+      return;
+    }
+    final hostPort = peer.lastHost;
+    if (hostPort == null) {
+      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+      return;
+    }
+    final (host, port) = ManualPeers.split(hostPort);
+    final link = _linkFactory(host, port, peer.certFingerprint);
+    _setStatus(deviceId, const PeerStatus(PeerState.syncing));
+    var received = 0, futureRows = 0;
+    try {
+      var after = peer.lastSyncedSeqFromThem;
+      while (true) {
+        final page = await link.fetchChanges(after, nowMillis: _now());
+        futureRows += page.rejected
+            .where((r) => r.reason == RejectReason.future)
+            .length;
+        final r = await merger.apply(page.changes, fromPeer: deviceId);
+        if (r.paused) {
+          final p = await peers.peer(deviceId);
+          _setStatus(deviceId,
+              PeerStatus(PeerState.paused, reason: p?.pausedReason));
+          return;
+        }
+        received += r.applied;
+        after = page.nextAfter;
+        await peers.setLastSyncedSeq(deviceId, after);
+        if (!page.more) break;
+      }
+      final fr = await files.download(link.downloadFile,
+          onProgress: (done, total) => _setStatus(deviceId,
+              PeerStatus(PeerState.syncing, done: done, total: total)));
+      final removed = await files.removeDeleted();
+      await peers.markSeen(deviceId, hostPort);
+      if (received > 0 || fr.downloaded > 0) {
+        await peers.log(
+            SyncLogKind.received,
+            'From ${peer.name}: $received change(s)'
+            '${fr.downloaded > 0 ? ', ${fr.downloaded} file(s)' : ''}'
+            '${removed > 0 ? ', $removed file(s) removed' : ''}',
+            peerId: deviceId);
+      }
+      if (fr.corrupt > 0) {
+        await peers.log(SyncLogKind.error,
+            '${fr.corrupt} file(s) from ${peer.name} were damaged in transfer',
+            peerId: deviceId);
+      }
+      if (futureRows > 0) {
+        await peers.log(SyncLogKind.error,
+            '${peer.name}: $futureRows change(s) dated in the future skipped; '
+            "check that device's clock",
+            peerId: deviceId);
+        _setStatus(deviceId, const PeerStatus(PeerState.error, reason: 'clock'));
+      } else if (fr.failed > 0) {
+        _setStatus(deviceId, PeerStatus(PeerState.error,
+            reason: '${fr.failed} file(s) not downloaded'));
+      } else {
+        _setStatus(deviceId, const PeerStatus(PeerState.upToDate));
+      }
+    } on SocketException catch (e) {
+      _log.fine('${peer.name} unreachable: $e');
+      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+    } on TimeoutException {
+      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+    } on HandshakeException catch (e) {
+      _log.warning('${peer.name}: TLS refused: $e');
+      _setStatus(deviceId,
+          const PeerStatus(PeerState.error, reason: 'certificate refused'));
+    } on Object catch (e, st) {
+      _log.warning('sync with ${peer.name} failed', e, st);
+      await peers.log(SyncLogKind.error, 'Sync with ${peer.name} failed: $e',
+          peerId: deviceId);
+      _setStatus(deviceId, PeerStatus(PeerState.error, reason: '$e'));
+    } finally {
+      link.close();
+    }
+  }
+
+  void _setStatus(String deviceId, PeerStatus s) {
+    _statuses[deviceId] =
+        PeerStatus(s.state, done: s.done, total: s.total, reason: s.reason, at: _now());
+    _statusController.add(statuses);
+  }
+
+  static String _hostPort(String host, int port) =>
+      host.contains(':') ? '[$host]:$port' : '$host:$port';
+
+  // ------------------------------------------------------------ user actions
+
+  Future<void> approveDeletes(String deviceId) async {
+    await merger.approveDeletes(deviceId);
+    await syncPeer(deviceId);
+  }
+
+  Future<void> rejectDeletes(String deviceId) async {
+    await merger.rejectDeletes(deviceId);
+    _setStatus(deviceId, const PeerStatus(PeerState.paused,
+        reason: PauseReason.bulkDeleteRejected));
+  }
+
+  /// Records a finished pairing and syncs with the new device.
+  Future<void> addPairedDevice(PairedDevice device) async {
+    await savePairing(device, peers: peers, repo: repo, server: server);
+    final port = server.port;
+    if (port != null) await discovery.advertise(port);
+    _setStatus(device.deviceId, const PeerStatus(PeerState.idle));
+    unawaited(syncPeer(device.deviceId));
+  }
+
+  /// Removes [deviceId] from the group: revoked everywhere once this syncs,
+  /// refused here at once. It can only come back by pairing in person.
+  Future<void> unpair(String deviceId) async {
+    await repo.revokeDevice(deviceId);
+    await peers.pause(deviceId, PauseReason.revoked);
+    await peers.log(SyncLogKind.paired, 'Unpaired a device', peerId: deviceId);
+    await _reloadServer();
+    _setStatus(deviceId,
+        const PeerStatus(PeerState.paused, reason: PauseReason.revoked));
+  }
+}

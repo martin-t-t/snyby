@@ -16,7 +16,8 @@ final _log = Logger('sync.server');
 ///
 /// - `GET /changes?after=<seq>`: this device's change log after `seq`, in
 ///   pages of [kChangePageSize];
-/// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`.
+/// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`;
+/// - `POST /nudge`: "I have new changes", so the caller gets pulled soon.
 ///
 /// Mutual TLS: the TLS context trusts exactly the paired devices'
 /// certificates, and every request is checked again by fingerprint against
@@ -30,6 +31,7 @@ class PeerServer {
     required this.resolvePath,
     this.address,
     this.preferredPort = 0,
+    this.onNudge,
     List<InternetAddress> Function()? localAddresses,
   }) : _localAddresses = localAddresses ?? (() => const []);
 
@@ -44,6 +46,9 @@ class PeerServer {
 
   /// Port to try first, so peers' last known address stays valid.
   final int preferredPort;
+
+  /// Called with the device id of a paired peer that sent `POST /nudge`.
+  final void Function(String deviceId)? onNudge;
 
   /// This device's own addresses, for the same-prefix IPv6 rule.
   final List<InternetAddress> Function() _localAddresses;
@@ -132,6 +137,9 @@ class PeerServer {
         _log.warning('refused ${req.uri.path} from '
             '${req.connectionInfo?.remoteAddress.address}');
         res.statusCode = HttpStatus.forbidden;
+      } else if (req.method == 'POST' && req.uri.path == '/nudge') {
+        res.statusCode = HttpStatus.noContent;
+        onNudge?.call(peer.deviceId);
       } else if (req.method != 'GET') {
         res.statusCode = HttpStatus.methodNotAllowed;
       } else {
