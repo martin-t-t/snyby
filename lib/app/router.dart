@@ -8,6 +8,8 @@ import '../ui/library/playlists_page.dart';
 import '../ui/now_playing_page.dart';
 import '../ui/settings_page.dart';
 import '../ui/shell.dart';
+import '../ui/sync/pair_page.dart';
+import '../ui/sync/sync_page.dart';
 
 GoRouter buildRouter() => GoRouter(
       initialLocation: '/library',
@@ -39,6 +41,18 @@ GoRouter buildRouter() => GoRouter(
               ],
             ),
             GoRoute(path: '/import', builder: (_, _) => const ImportPage()),
+            GoRoute(
+              path: '/sync',
+              builder: (_, _) => const SyncPage(),
+              routes: [
+                GoRoute(
+                  path: 'pair',
+                  builder: (_, s) => PairPage(
+                      mode: PairMode.values
+                          .asNameMap()[s.uri.queryParameters['mode']]),
+                ),
+              ],
+            ),
             GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
           ],
         ),

@@ -16,6 +16,7 @@ import 'package:snyby/library/tag_reader.dart';
 import 'package:snyby/player/player_service.dart';
 import 'package:snyby/providers.dart';
 import 'package:snyby/sync/credentials.dart';
+import 'package:snyby/sync/sync_service.dart';
 
 import '../player/player_service_test.dart' show FakeEngine;
 
@@ -66,3 +67,19 @@ Future<void> disposeTestServices(WidgetTester tester, AppServices s) async {
     await s.db.close();
   });
 }
+
+/// [s] with [sync] as its sync service.
+AppServices withSync(AppServices s, SyncService sync) => AppServices(
+      paths: s.paths,
+      db: s.db,
+      identity: s.identity,
+      repo: s.repo,
+      store: s.store,
+      importer: s.importer,
+      library: s.library,
+      player: s.player,
+      log: s.log,
+      tags: s.tags,
+      credentials: s.credentials,
+      sync: sync,
+    );

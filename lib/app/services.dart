@@ -82,6 +82,7 @@ class AppServices {
       credentials: credentials,
       store: store,
       resolvePath: library.resolvePath,
+      deviceName: identity.deviceName,
       discovery: BonsoirPeerDiscovery(
           deviceId: identity.deviceId, deviceName: identity.deviceName),
     );
