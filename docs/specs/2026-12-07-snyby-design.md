@@ -77,7 +77,7 @@ All **synced entities** have: `id TEXT PK (UUID)`, `hlc TEXT`, `deleted INTEGER 
 | `playlist_items` | yes | id, playlist_id, track_id, position (fractional index string, for conflict-free reordering) |
 | `track_stats` | yes | id (= track_id) — **group `favorite`** (`favorite_hlc`): favorite — **group `playback`** (`playback_hlc`): last_played_at, position_ms |
 | `track_play_counts` | yes | (track_id, device_id) PK, play_count, hlc — per-device counter rows, effective value = SUM |
-| `download_requests` | yes (M3) | id, kind (ytdlp/torrent/url/lidarr), query_or_url, status, requested_by_device, claimed_by_device, error, result_track_ids |
+| `wanted_songs` | yes (M3) | id (from source_key), source_key (`ytm:<videoId>`), title, artist, album, duration_ms, cover_url, added_at, added_by — **group `state`** (`state_hlc`): state (wanted/downloading/resolved/not_found, forward only), claimed_by, claimed_at, resolved_track_id. Pending `playlist_items` point at it through `wanted_id`; `tracks.original_hash` (v4) keeps an upgraded track's id |
 | `changes` | log | seq (autoinc, local), entity, entity_id, hlc (max of row's group HLCs), payload JSON (full row incl. per-group HLCs), origin_device — **one row per entity**: a write upserts it with a fresh `seq` (compaction; the payload is full state so older rows are redundant) |
 | `peers` | local | device_id, name, cert_fingerprint, last_seen, last_synced_seq_from_them |
 | `local_files` | local | path PK, content_hash (indexed), source ('store'/'external'), size, mtime, missing (bool), excluded (bool). `store` paths are **relative to libraryRoot** (iOS container paths change on reinstall/update); `external` paths are absolute (Windows only) |
@@ -125,20 +125,41 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 - **Media session**: `MediaSessionBridge` interface → `AudioServiceBridge` (iOS: lock screen, Control Center, remote commands; `UIBackgroundModes: audio`) and `SmtcBridge` (Windows SMTC + media keys).
 - Playback position saved every 10 s and on pause → `track_stats.position_ms` (synced).
 
-### 4.6 Downloader (M3, PC only)
+### 4.6 Downloader (M3)
 
-- **ToolManager** fetches `yt-dlp.exe`, `aria2c.exe`, `ffmpeg.exe` into `%LOCALAPPDATA%\SnyBy\tools`. Verification: **yt-dlp** — GPG signature of `SHA2-256SUMS` checked against the yt-dlp public key embedded in the app; **aria2c** and **ffmpeg** (BtbN builds) — version pinned with SHA-256 hard-coded in the app source, updated via app releases. yt-dlp updates only through ToolManager (never `yt-dlp -U`). Exact sources are re-verified at the start of M3.
-- **YouTube search**: `yt-dlp --ignore-config --no-plugin-dirs --flat-playlist -J -- "ytsearch20:<query>"`. Download: `--ignore-config --no-plugin-dirs -x --audio-format best --embed-metadata --embed-thumbnail -o <per-job tmp>/%(id)s.%(ext)s -- <url>`. Argv list only, never a shell; the `--` separator plus a URL scheme allow-list (`https`, `http`, `magnet`) prevent option injection from remotely queued requests. After download, the resolved output path must lie inside the job's tmp dir.
-- **Torrent / URL**: `aria2c --enable-rpc --rpc-listen-all=false` (no `--rpc-allow-origin-all`) on a random localhost port; RPC secret passed via a temp `--conf-path` file, not argv; magnets/torrents added paused (metadata first), then `select-file` set to the **indexes** of audio files only; `--follow-torrent=false` for plain http URLs; magnets go only to aria2, never yt-dlp; file names confined to the job dir; seeding off (`--seed-time=0`); aria2 stopped when the queue is empty.
-- **Pipeline**: finished file → importer (hash, store, tags) → MetadataLookup (MusicBrainz, rate-limited 1 req/s, proper User-Agent `SnyBy/<ver> (+repo url)`) → track created → syncs out.
-- **Remote queue**: iOS creates `download_requests`; a PC claims one by writing `claimed_by_device` (LWW, lowest HLC wins on conflict — losers release).
-- **Lidarr connection (optional)**: for users who already run [Lidarr](https://lidarr.audio/docs/api/) on their PC or LAN. SnyBy never installs or configures Lidarr, its indexers or its download client; it only talks to an existing instance.
-  - *Setup*: Settings › Downloads › Lidarr: base URL (default `http://localhost:8686`) and API key. "Test connection" calls `GET /api/v1/system/status`. The key is stored with `flutter_secure_storage`, sent only in the `X-Api-Key` header, never in a URL, and redacted from logs. Plain `http` is accepted only for loopback and private LAN addresses.
-  - *Search & add*: the Downloads screen gains a "Lidarr" source. Artist/album search uses Lidarr's lookup endpoints; adding an artist or album posts it with the quality profile, metadata profile and root folder chosen once in setup (read from `/api/v1/qualityprofile`, `/metadataprofile`, `/rootfolder`), then triggers a search command.
-  - *Progress*: `GET /api/v1/queue` is polled every 10 s while the Downloads screen is open (60 s otherwise, off when idle) and shown next to yt-dlp/aria2 jobs, labelled "via Lidarr".
-  - *Import*: Lidarr's root folder is added to SnyBy as a referenced folder (reference mode, §4.3). Finished albums are picked up by a rescan triggered when a Lidarr queue item disappears, so they enter the normal import → MusicBrainz → sync pipeline. SnyBy never moves or deletes files inside that folder.
-  - *iOS*: requests queued from the iPhone can target Lidarr (`kind = lidarr`, query = artist or album); the claiming PC forwards them if it has a Lidarr connection, else leaves them unclaimed.
-  - Exact endpoints and payloads are re-checked against Lidarr's API docs at the start of M3. Lidarr's own metadata relies on Lidarr's online service; if Lidarr is unreachable the source is shown as unavailable and nothing else is affected.
+*Rewritten at the end of M3 to match what was built. The plan is `docs/devflow/reports/plans/2026-12-08-snyby-m3-downloader.md`; its decisions D1–D8 are referenced below.*
+
+- **Catalog**: search, album and artist pages come from YouTube Music's InnerTube API (`lib/catalog/ytmusic.dart`, pure Dart, every device). Only playable songs are shown. A song is identified by `ytm:<videoId>`.
+- **Wanted songs** (schema v3): "+" adds a `wanted_songs` row (id derived from the source key, so the same song added twice is one row) and, for a playlist, a pending `playlist_items` row pointing at it. Wanted songs sync like everything else. State only moves forward: wanted → downloading → resolved / not found. Resolving re-points every playlist item to the new track, in place.
+- **Queue** (D2, D5): a device claims a song by writing `claimed_by` (LWW; a stale claim, or one held by a removed device, can be taken over). Downloads run two at a time on the PC and one on the iPhone, a few seconds apart. YouTube's bot check pauses everything with growing back-off (10 min, 30 min, 2 h), then asks the user. Three failures make a song "Not found".
+- **PC (Windows)**:
+  - *Tools*: `ToolManager` fetches yt-dlp, Deno, FFmpeg and slskd into the app's `tools` folder. yt-dlp is checked against its release's `SHA2-256SUMS` over HTTPS; the others against SHA-256 values pinned in the source. A failed check keeps the previous version. yt-dlp is never run with `-U`.
+  - *YouTube*: `yt-dlp --ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`. Commands are argv lists, never a shell, and the output must lie inside the job dir. FFmpeg then writes the catalog's tags and cover.
+  - *Soulseek*: slskd, with SnyBy's config: no shared folders, listen port 2234 (no UPnP: Settings explains port forwarding), and the web API bound to localhost with a random key kept out of logs.
+  - Downloads continue from the system tray when the window is closed.
+- **iPhone (M3b)**:
+  - *YouTube*: stream URLs come from youtube_explode_dart with YouTube's iOS and Android VR player clients, which return direct URLs. No JavaScript challenge is solved and there is no JS engine on the phone. AAC is preferred (native playback and tags), then Opus. The file is downloaded in resumable 10 MB ranges. The catalog's title, artist and album are written into the library after import, because there is no FFmpeg on the phone.
+  - *Soulseek*: a Dart client (`lib/download/slsk/`).
+    - It logs in and searches. Peers are reached directly, or through the server when either side is firewalled (ConnectToPeer / PierceFirewall).
+    - Downloads use QueueUpload → TransferRequest → F connection with resume.
+    - It shares nothing and answers every browse request with 0 files.
+    - It runs only while SnyBy is in the foreground and, by default, only on Wi-Fi.
+  - *What it downloads* (D6): only songs added on the iPhone that it keeps under M2's opt-out rules. Imports of more than 25 songs default to the PC, with a *Download on this iPhone* switch. A song the iPhone cannot get is left to the PC: it shows *Waiting for a device* and is never marked *Not found* by the phone. *Download songs added on other devices* is off on the iPhone and on on the PC.
+- **Quality upgrade** (D3, schema v4):
+  - *Settings*: each device has its own setting (FLAC / MP3 320 / off).
+  - *Which songs*: songs from a search that are not upgraded yet, each tried at most once a day.
+  - *Matching*: a Soulseek result must be within ±3 s, have the same title and first artist, contain no blocked words (live, remix, karaoke…), and be FLAC 16/24-bit or MP3 320 CBR / V0. Results are ranked by format, then free slot, then speed, then queue length.
+  - *Swap*: the verified file replaces the YouTube copy. `tracks.originalHash` keeps the first file's hash, so the track id `v5(originalHash ?? contentHash)` does not change: playlists, favorite and play counts stay on every device.
+  - *Who runs it*: slskd on the PC, the Dart client on the iPhone, both through one `SoulseekSource` interface.
+- **Import from a link** (Task 11):
+  - Spotify: the public embed page, which gives at most 100 songs. Spotify refuses the web player's anonymous token to other apps, and SnyBy does not work around that. Longer playlists come from pasted song links or a CSV file.
+  - Deezer: the public API.
+  - YouTube Music: the catalog client.
+  - Bandcamp and SoundCloud: `yt-dlp --flat-playlist`, PC only.
+  - CSV: Exportify's columns or simple ones.
+  - Every song is matched in the catalog (title without version noise, first artist, length within 7 s, blocked words), then reviewed before the playlist is created. "Update from …" adds songs the source has gained since.
+- **Never**: downloading from Spotify, Deezer, Apple Music or Tidal, or circumventing DRM. The legal line (D8) is shown on the search pages, the Downloads page and in Settings.
+- **Dropped from the first draft**: aria2/torrents and the Lidarr connection. Neither was needed for M3's goals, and both can come back as their own milestone.
 
 ### 4.7 Security
 

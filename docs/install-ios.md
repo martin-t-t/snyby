@@ -41,5 +41,18 @@ If you tapped **Don't Allow** by mistake: *Settings › Privacy & Security › L
 
 ## Search and downloads
 
-**Search** finds songs, albums and artists on YouTube Music, and **+** adds them to your library or a playlist. For now (M3a) the iPhone does not download by itself: songs you add show *Waiting for a device* and your PC downloads them the next time SnyBy runs there; they then arrive through sync. **Import › Paste a link** works the same way for Spotify, Deezer and YouTube Music playlists (Bandcamp and SoundCloud links need the PC app).
+Use **Search** to find songs, albums and artists on YouTube Music. Tap **+** to add a song to your library or a playlist. The iPhone downloads it by itself (M3b).
 
+- **Keep SnyBy open while it downloads.** iOS pauses apps in the background. An interrupted download resumes where it stopped the next time you open SnyBy.
+- The iPhone downloads one song at a time, and only songs it keeps. If **Sync › Keep all music offline** is off, a song added only to a playlist marked *Don't keep on this device* is left to your PC.
+- A song the iPhone cannot get shows *Waiting for a device*. Your PC downloads it the next time SnyBy runs there, and it arrives through sync.
+- **Import › Paste a link** reads Spotify, Deezer and YouTube Music playlists. For more than 25 songs, the review screen sets **Download on this iPhone** to off, so your PC downloads them. Switch it on to download them on the phone. Bandcamp and SoundCloud links need the PC app.
+- *Settings › Downloads › Download songs added on other devices* is off on the iPhone. Turn it on if the iPhone should also download songs added on your PC.
+
+### Better quality (Soulseek)
+
+With *Settings › Downloads › Quality* set to **FLAC** or **MP3 320**, the iPhone looks for a better copy of each downloaded song on Soulseek. When it finds the same song, it swaps the file in. The song stays in its playlists, and keeps its favorite and play counts.
+
+- **Soulseek runs on Wi-Fi only**, while SnyBy is open. To allow mobile data, turn on *Settings › Downloads › Soulseek on mobile data*. FLAC files are large.
+- SnyBy creates a Soulseek account by itself (`snyby-…`) and **shares nothing**.
+- Many Soulseek users can only be reached when one side accepts incoming connections. A phone usually cannot, so the iPhone finds fewer files than the PC. When an upgrade fails, the song keeps its YouTube copy, and SnyBy tries again the next day.
