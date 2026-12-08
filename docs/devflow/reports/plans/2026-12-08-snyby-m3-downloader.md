@@ -95,8 +95,8 @@
 - [x] Commit `feat(download): YouTube Music downloads on Windows`.
 
 ### Task 5: Tagging from the catalog
-- [ ] Failing tests: after download, title / artist / album / track number / year / cover from the catalog are written into the file (ffmpeg on the PC) before import, so the library shows exactly the search result.
-- [ ] Commit `feat(download): catalog tags`.
+- [x] Failing tests: after download, title / artist / album / track number / year / cover from the catalog are written into the file (ffmpeg on the PC) before import, so the library shows exactly the search result.
+- [x] Commit `feat(download): catalog tags`.
 
 ### Task 6: Download queue
 - [ ] Failing tests: claims (D2), 2 at a time, pacing and back-off (D5), retry, "Not found" after 3 failures, cancel, resume after restart, orphan job dirs cleaned; resolution through `Importer` + Task 1's resolve.
