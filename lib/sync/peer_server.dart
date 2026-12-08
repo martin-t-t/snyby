@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
+
+import '../core/hashing.dart';
+import '../data/db/database.dart';
+import 'change_codec.dart';
+import 'credentials.dart';
+import 'merger.dart';
+
+final _log = Logger('sync.server');
+
+/// HTTPS server that paired devices pull from (spec §4.4):
+///
+/// - `GET /changes?after=<seq>`: this device's change log after `seq`, in
+///   pages of [kChangePageSize];
+/// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`.
+///
+/// Mutual TLS: the TLS context trusts exactly the paired devices'
+/// certificates, and every request is checked again by fingerprint against
+/// the `peers` and `revoked_devices` tables. Requests from outside the local
+/// network ([isAllowedPeerAddress]) are refused. The server only listens while
+/// at least one device is paired.
+class PeerServer {
+  PeerServer({
+    required this.db,
+    required this.credentials,
+    required this.resolvePath,
+    this.address,
+    this.preferredPort = 0,
+    List<InternetAddress> Function()? localAddresses,
+  }) : _localAddresses = localAddresses ?? (() => const []);
+
+  final AppDatabase db;
+  final DeviceCredentials credentials;
+
+  /// Absolute path of a usable local copy of the content, or null.
+  final Future<String?> Function(String contentHash) resolvePath;
+
+  /// Bind address; defaults to every interface (IPv6 and IPv4).
+  final InternetAddress? address;
+
+  /// Port to try first, so peers' last known address stays valid.
+  final int preferredPort;
+
+  /// This device's own addresses, for the same-prefix IPv6 rule.
+  final List<InternetAddress> Function() _localAddresses;
+
+  HttpServer? _server;
+
+  bool get isListening => _server != null;
+
+  /// The bound port, or null when not listening.
+  int? get port => _server?.port;
+
+  /// Starts listening if any device is paired; otherwise stays stopped.
+  Future<void> start() => reloadTrust();
+
+  Future<void> stop() async {
+    final s = _server;
+    _server = null;
+    await s?.close(force: true);
+  }
+
+  /// Rebuilds the TLS context from the current pairings and restarts the
+  /// listener on the same port. Call whenever a peer is paired or revoked.
+  Future<void> reloadTrust() async {
+    final previousPort = _server?.port;
+    await stop();
+    final certs = [
+      for (final p in await _activePeers()) p.certDer,
+    ];
+    if (certs.isEmpty) {
+      _log.info('no paired devices: not listening');
+      return;
+    }
+    final ctx = credentials.securityContext(trustedCertsDer: certs);
+    final bindTo = address ?? InternetAddress.anyIPv6;
+    final wanted = previousPort ?? preferredPort;
+    HttpServer server;
+    try {
+      server = await HttpServer.bindSecure(bindTo, wanted, ctx,
+          requestClientCertificate: true);
+    } on SocketException {
+      if (wanted == 0) rethrow;
+      server = await HttpServer.bindSecure(bindTo, 0, ctx,
+          requestClientCertificate: true);
+    }
+    _server = server;
+    _log.info('listening on port ${server.port} for ${certs.length} device(s)');
+    server.listen(
+      (req) => unawaited(_handle(req)),
+      onError: (Object e) => _log.fine('connection error: $e'),
+    );
+  }
+
+  /// Paired devices that are not revoked.
+  Future<List<Peer>> _activePeers() async {
+    final revoked = {
+      for (final r in await db.select(db.revokedDevices).get()) r.deviceId,
+    };
+    return [
+      for (final p in await db.select(db.peers).get())
+        if (!revoked.contains(p.deviceId) &&
+            p.pausedReason != PauseReason.revoked)
+          p,
+    ];
+  }
+
+  Future<Peer?> _authorize(HttpRequest req) async {
+    final remote = req.connectionInfo?.remoteAddress;
+    if (remote == null ||
+        !isAllowedPeerAddress(remote, localAddresses: _localAddresses())) {
+      return null;
+    }
+    final cert = req.certificate;
+    if (cert == null) return null;
+    final fp = DeviceCredentials.fingerprintOf(cert.der);
+    for (final p in await _activePeers()) {
+      if (p.certFingerprint == fp) return p;
+    }
+    return null;
+  }
+
+  Future<void> _handle(HttpRequest req) async {
+    final res = req.response;
+    try {
+      final peer = await _authorize(req);
+      if (peer == null) {
+        _log.warning('refused ${req.uri.path} from '
+            '${req.connectionInfo?.remoteAddress.address}');
+        res.statusCode = HttpStatus.forbidden;
+      } else if (req.method != 'GET') {
+        res.statusCode = HttpStatus.methodNotAllowed;
+      } else {
+        final segments = req.uri.pathSegments;
+        if (segments.length == 1 && segments[0] == 'changes') {
+          await _changes(req);
+        } else if (segments.length == 2 && segments[0] == 'files') {
+          await _file(req, segments[1]);
+          return; // _file closes the response itself
+        } else {
+          res.statusCode = HttpStatus.notFound;
+        }
+      }
+    } on Object catch (e, st) {
+      _log.warning('request failed', e, st);
+      try {
+        res.statusCode = HttpStatus.internalServerError;
+      } on StateError {
+        // headers already sent
+      }
+    }
+    await res.close();
+  }
+
+  Future<void> _changes(HttpRequest req) async {
+    final after = int.tryParse(req.uri.queryParameters['after'] ?? '0');
+    if (after == null || after < 0) {
+      req.response.statusCode = HttpStatus.badRequest;
+      return;
+    }
+    final rows = await (db.select(db.changes)
+          ..where((c) => c.seq.isBiggerThanValue(after))
+          ..orderBy([(c) => OrderingTerm(expression: c.seq)])
+          ..limit(kChangePageSize + 1))
+        .get();
+    final more = rows.length > kChangePageSize;
+    final page = more ? rows.sublist(0, kChangePageSize) : rows;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(ChangeCodec.encodePage(
+      [for (final c in page) ChangeRow.fromChange(c)],
+      nextAfter: page.isEmpty ? after : page.last.seq,
+      more: more,
+    ));
+  }
+
+  Future<void> _file(HttpRequest req, String hash) async {
+    final res = req.response;
+    final path = isHexSha256(hash) && await _isLive(hash)
+        ? await resolvePath(hash)
+        : null;
+    if (path == null) {
+      res.statusCode = HttpStatus.notFound;
+      await res.close();
+      return;
+    }
+    final file = File(path);
+    final size = await file.length();
+    var start = 0;
+    final range = req.headers.value(HttpHeaders.rangeHeader);
+    if (range != null) {
+      final m = RegExp(r'^bytes=(\d+)-$').firstMatch(range.trim());
+      final from = m == null ? null : int.tryParse(m[1]!);
+      if (from == null || from >= size) {
+        res.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        res.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$size');
+        await res.close();
+        return;
+      }
+      start = from;
+      res.statusCode = HttpStatus.partialContent;
+      res.headers
+          .set(HttpHeaders.contentRangeHeader, 'bytes $from-${size - 1}/$size');
+    }
+    res.headers.contentType = ContentType.binary;
+    res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+    res.contentLength = size - start;
+    await res.addStream(file.openRead(start));
+    await res.close();
+  }
+
+  Future<bool> _isLive(String hash) async =>
+      await (db.select(db.tracks)
+            ..where((t) => t.contentHash.equals(hash) & t.deleted.equals(false))
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
+}
+
+/// Whether a request from [remote] may reach the sync server: loopback,
+/// private IPv4 (10/8, 172.16/12, 192.168/16, 169.254/16), IPv6 link-local
+/// (fe80::/10), or IPv6 in the same /64 as one of [localAddresses].
+bool isAllowedPeerAddress(InternetAddress remote,
+    {List<InternetAddress> localAddresses = const []}) {
+  var a = remote;
+  final raw = a.rawAddress;
+  // IPv4-mapped IPv6 (::ffff:a.b.c.d), as seen on a dual-stack socket.
+  if (a.type == InternetAddressType.IPv6 &&
+      raw.sublist(0, 10).every((b) => b == 0) &&
+      raw[10] == 0xff &&
+      raw[11] == 0xff) {
+    a = InternetAddress.fromRawAddress(raw.sublist(12));
+  }
+  if (a.isLoopback) return true;
+  final b = a.rawAddress;
+  if (a.type == InternetAddressType.IPv4) {
+    return b[0] == 10 ||
+        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+        (b[0] == 192 && b[1] == 168) ||
+        (b[0] == 169 && b[1] == 254);
+  }
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
+  for (final local in localAddresses) {
+    if (local.type != InternetAddressType.IPv6) continue;
+    final l = local.rawAddress;
+    var same = true;
+    for (var i = 0; i < 8; i++) {
+      if (l[i] != b[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return true;
+  }
+  return false;
+}
