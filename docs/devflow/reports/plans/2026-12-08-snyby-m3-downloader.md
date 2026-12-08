@@ -138,7 +138,7 @@
 - [x] Commit `feat(import): import playlists and albums from links`.
 
 ### Task 12: Docs, acceptance, release M3a
-- [ ] Install docs (tools, Soulseek account, port 2234 / UPnP, how to copy all songs from a Spotify playlist, antivirus notes), `docs/m3-acceptance.md`, README. Version `0.3.0+3`; tag only when the user says so (iOS build on hold).
+- [x] Install docs (tools, Soulseek account, port 2234 (no UPnP in slskd), how to copy all songs from a Spotify playlist, antivirus notes), `docs/m3-acceptance.md`, README. Version `0.3.0+3`; tag only when the user says so (iOS build on hold).
 
 ## M3b: the iPhone downloads by itself
 

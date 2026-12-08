@@ -38,3 +38,8 @@ If you tapped **Don't Allow** by mistake: *Settings › Privacy & Security › L
 - iOS only lets SnyBy sync while it is open, plus a short time after you leave it. Keep SnyBy open (screen on) for large first syncs. An interrupted sync picks up where it stopped the next time you open SnyBy.
 - Your iPhone must be on the same Wi-Fi network as the PC, not on mobile data or a guest network.
 - To save space, turn off **Sync › Keep all music offline**, then mark playlists you don't need on the phone with **Don't keep on this device** (playlist menu). SnyBy asks before deleting any copy from the phone.
+
+## Search and downloads
+
+**Search** finds songs, albums and artists on YouTube Music, and **+** adds them to your library or a playlist. For now (M3a) the iPhone does not download by itself: songs you add show *Waiting for a device* and your PC downloads them the next time SnyBy runs there; they then arrive through sync. **Import › Paste a link** works the same way for Spotify, Deezer and YouTube Music playlists (Bandcamp and SoundCloud links need the PC app).
+
