@@ -91,8 +91,8 @@
 - [x] Commit `feat(download): tool manager`.
 
 ### Task 4: YouTube download on the PC
-- [ ] Failing tests with a fake yt-dlp: argv `--ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`; progress parsed; output must be inside the job dir; bot-check and unavailable errors are recognised.
-- [ ] Commit `feat(download): YouTube Music downloads on Windows`.
+- [x] Failing tests with a fake yt-dlp: argv `--ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`; progress parsed; output must be inside the job dir; bot-check and unavailable errors are recognised.
+- [x] Commit `feat(download): YouTube Music downloads on Windows`.
 
 ### Task 5: Tagging from the catalog
 - [ ] Failing tests: after download, title / artist / album / track number / year / cover from the catalog are written into the file (ffmpeg on the PC) before import, so the library shows exactly the search result.
