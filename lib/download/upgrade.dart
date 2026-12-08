@@ -148,6 +148,113 @@ List<UpgradeCandidate> rankCandidates(List<SoulseekResponse> responses,
 
 enum UpgradeResult { upgraded, notFound, failed, skipped }
 
+/// Search and download on Soulseek, whatever runs it.
+abstract interface class SoulseekSource {
+  Future<List<SoulseekResponse>> search(String text,
+      {required Duration timeout});
+
+  /// Downloads [file] from [username] into [into]; null when the transfer
+  /// failed or took longer than [timeout].
+  Future<File?> download(String username, SoulseekFile file,
+      {required Directory into, required Duration timeout});
+}
+
+/// [SoulseekSource] through slskd's REST API (PC).
+class SlskdSource implements SoulseekSource {
+  SlskdSource(this.client,
+      {required this.downloadsDir,
+      this.pollEvery = const Duration(seconds: 2)});
+  final SlskdClient client;
+
+  /// Where slskd saves finished downloads.
+  final String Function() downloadsDir;
+  final Duration pollEvery;
+
+  /// Real time, for waits.
+  DateTime _clock() => DateTime.now();
+
+  @override
+  Future<List<SoulseekResponse>> search(String text,
+      {required Duration timeout}) async {
+    final c = client;
+    final id = await c.startSearch(newId(), text, searchTimeout: timeout);
+    try {
+      final until = _clock().add(timeout + const Duration(seconds: 5));
+      while (!await c.searchComplete(id) && _clock().isBefore(until)) {
+        await Future<void>.delayed(pollEvery);
+      }
+      return await c.searchResponses(id);
+    } finally {
+      try {
+        await c.deleteSearch(id);
+      } on SoulseekException {
+        // Left for slskd to expire.
+      }
+    }
+  }
+
+  @override
+  Future<File?> download(String user, SoulseekFile file,
+      {required Directory into, required Duration timeout}) async {
+    final c = client;
+    await c.enqueue(user, file);
+    final until = _clock().add(timeout);
+    while (_clock().isBefore(until)) {
+      await Future<void>.delayed(pollEvery);
+      final t = (await c.transfers(user))
+          .where((t) => t.filename == file.filename)
+          .firstOrNull;
+      if (t == null) continue;
+      if (t.failed) {
+        await _cancel(user, t.id);
+        return null;
+      }
+      if (t.succeeded) {
+        await _cancel(user, t.id); // removes it from slskd's list
+        final found = await _find(file);
+        if (found == null) return null;
+        // Into the caller's folder, so it owns the copy.
+        final dest = File(p.join(into.path, file.name));
+        try {
+          return await found.rename(dest.path);
+        } on FileSystemException {
+          final copy = await found.copy(dest.path);
+          await found.delete();
+          return copy;
+        }
+      }
+    }
+    final t = (await c.transfers(user))
+        .where((t) => t.filename == file.filename)
+        .firstOrNull;
+    if (t != null) await _cancel(user, t.id);
+    return null;
+  }
+
+  Future<void> _cancel(String user, String id) async {
+    try {
+      await client.cancel(user, id);
+    } on SoulseekException {
+      // Already gone.
+    }
+  }
+
+  /// slskd saves into `<downloads>/<remote folder>/<name>`; look for the
+  /// name with the right size anywhere under the downloads folder.
+  Future<File?> _find(SoulseekFile f) async {
+    final root = Directory(downloadsDir());
+    if (!await root.exists()) return null;
+    await for (final e in root.list(recursive: true, followLinks: false)) {
+      if (e is File &&
+          p.basename(e.path) == f.name &&
+          await e.length() == f.size) {
+        return e;
+      }
+    }
+    return null;
+  }
+}
+
 /// Looks for a better copy of downloaded songs on Soulseek and swaps the
 /// file in place: same track id, so playlists, favorites and counts stay.
 ///
@@ -158,12 +265,10 @@ class UpgradeService {
     required this.repo,
     required this.importer,
     required this.client,
-    required this.downloadsDir,
     required this.jobsRoot,
     required this.quality,
     this.tagger,
     DateTime Function()? now,
-    this.pollEvery = const Duration(seconds: 2),
     this.searchTimeout = const Duration(seconds: 20),
     this.transferTimeout = const Duration(minutes: 10),
     this.maxTries = 3,
@@ -172,16 +277,13 @@ class UpgradeService {
   final LibraryRepository repo;
   final Importer importer;
 
-  /// The running slskd's client, or null when Soulseek is not running.
-  final Future<SlskdClient?> Function() client;
-
-  /// Where slskd saves finished downloads.
-  final String Function() downloadsDir;
+  /// Soulseek (slskd on the PC, the Dart client on the iPhone), or null
+  /// when it is not available now.
+  final Future<SoulseekSource?> Function() client;
   final Directory jobsRoot;
   final Future<UpgradeQuality> Function() quality;
   final CatalogTagger? tagger;
   final DateTime Function() _now;
-  final Duration pollEvery;
   final Duration searchTimeout;
   final Duration transferTimeout;
 
@@ -234,7 +336,7 @@ class UpgradeService {
   }
 
   /// One song: search, pick, download, tag, swap.
-  Future<UpgradeResult> upgrade(Track track, WantedSong song, SlskdClient c,
+  Future<UpgradeResult> upgrade(Track track, WantedSong song, SoulseekSource c,
       UpgradeQuality q) async {
     await _markTried(track.id);
     final target = UpgradeTarget(
@@ -265,6 +367,7 @@ class UpgradeService {
       } on Object catch (e) {
         _log.warning('${track.id}: could not use the download', e);
         if (await got.exists()) await got.delete();
+        await _deleteSlskJob(got);
         return UpgradeResult.failed;
       }
     }
@@ -272,76 +375,17 @@ class UpgradeService {
   }
 
   Future<List<SoulseekResponse>> _search(
-      SlskdClient c, UpgradeTarget t) async {
+      SoulseekSource c, UpgradeTarget t) {
     final artist = t.artist.split(RegExp(r',|&| feat')).first.trim();
-    final id = await c.startSearch(newId(), '$artist ${t.title}'.trim(),
-        searchTimeout: searchTimeout);
-    try {
-      final until = _clock().add(searchTimeout + const Duration(seconds: 5));
-      while (!await c.searchComplete(id) && _clock().isBefore(until)) {
-        await Future<void>.delayed(pollEvery);
-      }
-      return await c.searchResponses(id);
-    } finally {
-      try {
-        await c.deleteSearch(id);
-      } on SoulseekException {
-        // Left for slskd to expire.
-      }
-    }
+    return c.search('$artist ${t.title}'.trim(), timeout: searchTimeout);
   }
-
-  /// Real time, for waits: the injected clock is for bookkeeping only.
-  DateTime _clock() => DateTime.now();
 
   /// The finished file, or null when the transfer failed or took too long.
-  Future<File?> _download(SlskdClient c, UpgradeCandidate cand) async {
-    final user = cand.response.username;
-    await c.enqueue(user, cand.file);
-    final until = _clock().add(transferTimeout);
-    while (_clock().isBefore(until)) {
-      await Future<void>.delayed(pollEvery);
-      final t = (await c.transfers(user))
-          .where((t) => t.filename == cand.file.filename)
-          .firstOrNull;
-      if (t == null) continue;
-      if (t.failed) {
-        await _cancel(c, user, t.id);
-        return null;
-      }
-      if (t.succeeded) {
-        await _cancel(c, user, t.id); // removes it from slskd's list
-        return _find(cand.file);
-      }
-    }
-    final t = (await c.transfers(user))
-        .where((t) => t.filename == cand.file.filename)
-        .firstOrNull;
-    if (t != null) await _cancel(c, user, t.id);
-    return null;
-  }
-
-  Future<void> _cancel(SlskdClient c, String user, String id) async {
-    try {
-      await c.cancel(user, id);
-    } on SoulseekException {
-      // Already gone.
-    }
-  }
-
-  /// slskd saves into `<downloads>/<remote folder>/<name>`; look for the
-  /// name with the right size anywhere under the downloads folder.
-  Future<File?> _find(SoulseekFile f) async {
-    final root = Directory(downloadsDir());
-    if (!await root.exists()) return null;
-    await for (final e in root.list(recursive: true, followLinks: false)) {
-      if (e is File &&
-          p.basename(e.path) == f.name &&
-          await e.length() == f.size) {
-        return e;
-      }
-    }
-    return null;
+  Future<File?> _download(SoulseekSource c, UpgradeCandidate cand) async {
+    final job = Directory(p.join(jobsRoot.path, 'slsk-${newId()}'));
+    await job.create(recursive: true);
+    return c.download(cand.response.username, cand.file,
+        into: job, timeout: transferTimeout);
   }
 
   Future<void> _swap(Track track, WantedSong song, File got) async {
@@ -372,6 +416,16 @@ class UpgradeService {
     } finally {
       if (await got.exists()) await got.delete();
       if (await job.exists()) await job.delete(recursive: true);
+      await _deleteSlskJob(got);
+    }
+  }
+
+  Future<void> _deleteSlskJob(File got) async {
+    final dir = got.parent;
+    if (p.isWithin(jobsRoot.path, dir.path) &&
+        p.basename(dir.path).startsWith('slsk-') &&
+        await dir.exists()) {
+      await dir.delete(recursive: true);
     }
   }
 

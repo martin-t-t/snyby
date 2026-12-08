@@ -18,6 +18,7 @@ import 'dart_youtube.dart';
 import 'download_queue.dart';
 import 'fetcher.dart';
 import 'process_runner.dart';
+import 'slsk/client.dart';
 import 'soulseek.dart';
 import 'tagger.dart';
 import 'tool_manager.dart';
@@ -60,9 +61,13 @@ class Downloads {
     this.upgrade,
     this.replacer,
     this.listReader,
+    this.dartSoulseek,
+    this.soulseekAccount,
     Fetcher? fetcher,
     this.mobile = false,
-  }) : fetcher = fetcher ?? IoFetcher();
+    Future<bool> Function()? onWifi,
+  })  : fetcher = fetcher ?? IoFetcher(),
+        _onWifi = onWifi ?? isOnWifi;
 
   final LibraryRepository repo;
   final Catalog catalog;
@@ -79,6 +84,14 @@ class Downloads {
 
   /// Public pages and APIs read by imports.
   final Fetcher fetcher;
+
+  /// The iPhone's own Soulseek client (M3b), for upgrades.
+  final SoulseekClient? dartSoulseek;
+  final SoulseekAccount? soulseekAccount;
+  final Future<bool> Function() _onWifi;
+  bool _foreground = true;
+
+  static const soulseekCellularKey = 'soulseek_cellular';
 
   /// A phone: MP3 by default, and other devices download for it.
   final bool mobile;
@@ -142,13 +155,15 @@ class Downloads {
       client: () async {
         try {
           await soulseek.start();
-          return soulseek.client;
+          final c = soulseek.client;
+          return c == null
+              ? null
+              : SlskdSource(c, downloadsDir: () => soulseek.downloadsDir);
         } on Object catch (e) {
           _log.info('Soulseek unavailable: $e');
           return null;
         }
       },
-      downloadsDir: () => soulseek.downloadsDir,
       jobsRoot: jobs,
       quality: () => d.quality(),
       tagger: tagger,
@@ -189,6 +204,15 @@ class Downloads {
     final downloader = DartYoutubeDownloader(ExplodeStreamSource(), http);
     final jobs = Directory(p.join(appSupport, 'download_jobs'));
     late final Downloads d;
+    final account = SoulseekAccount(const SecureSecretStore());
+    final slsk = SoulseekClient(credentials: account.ensure);
+    final upgrade = UpgradeService(
+      repo: repo,
+      importer: importer,
+      client: () => d._iphoneSoulseek(),
+      jobsRoot: jobs,
+      quality: () => d.quality(),
+    );
     final queue = DownloadQueue(
       repo: repo,
       downloader: downloader,
@@ -218,10 +242,55 @@ class Downloads {
       repo: repo,
       catalog: YtMusicCatalog(),
       queue: queue,
+      upgrade: upgrade,
       replacer: replace,
+      dartSoulseek: slsk,
+      soulseekAccount: account,
       mobile: true,
     );
   }
+
+  /// Soulseek on the iPhone: in the foreground, on Wi-Fi unless allowed
+  /// on mobile data. A generated name that is taken gets a new one.
+  Future<SoulseekSource?> _iphoneSoulseek() async {
+    final c = dartSoulseek;
+    if (c == null || !_foreground) return null;
+    if (!await soulseekOnCellular() && !await _onWifi()) {
+      _log.fine('Soulseek waits for Wi-Fi');
+      return null;
+    }
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        await c.connect();
+        return c;
+      } on SoulseekLoginException catch (e) {
+        final account = soulseekAccount;
+        final creds = await account?.current();
+        if (account == null || creds == null || creds.own) {
+          _log.info('Soulseek login refused: ${e.reason}');
+          return null;
+        }
+        await account.regenerate(); // the name was taken
+      } on Object catch (e) {
+        _log.info('Soulseek unavailable: $e');
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// The iPhone app comes to the front or leaves it: Soulseek disconnects
+  /// cleanly in the background, and upgrades wait.
+  Future<void> setForeground(bool foreground) async {
+    _foreground = foreground;
+    if (!foreground) await dartSoulseek?.close();
+  }
+
+  Future<bool> soulseekOnCellular() async =>
+      await repo.pref(soulseekCellularKey) == '1';
+
+  Future<void> setSoulseekOnCellular(bool on) =>
+      repo.setPref(soulseekCellularKey, on ? '1' : '0');
 
   Future<void> start() async {
     await queue?.start();
@@ -247,6 +316,7 @@ class Downloads {
     _upgradeTimer?.cancel();
     await queue?.dispose();
     await soulseek?.stop();
+    await dartSoulseek?.close();
   }
 
   // -------------------------------------------------------------- settings
@@ -333,6 +403,13 @@ class Downloads {
             ? SongStatus.downloading
             : SongStatus.waiting,
       };
+}
+
+/// iOS: Wi-Fi is `en0` (mobile data is `pdp_ip…`). Elsewhere: true.
+Future<bool> isOnWifi() async {
+  if (!Platform.isIOS) return true;
+  final ifs = await NetworkInterface.list();
+  return ifs.any((i) => i.name == 'en0' && i.addresses.isNotEmpty);
 }
 
 String? _https(String? url) =>
