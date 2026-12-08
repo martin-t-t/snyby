@@ -10,6 +10,69 @@ import '../db/database.dart';
 import '../db/tables.dart';
 
 /// Values for a newly imported track (id/hlc/deleted/addedAt are assigned here).
+/// A value the tag editor refuses.
+class TagEditException implements Exception {
+  const TagEditException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Tags to change with [LibraryRepository.editTags]. An absent field is left
+/// as it is; a present one is set (a null number clears it).
+class TagEdit {
+  const TagEdit({
+    this.title = const Value.absent(),
+    this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.albumArtist = const Value.absent(),
+    this.genre = const Value.absent(),
+    this.trackNo = const Value.absent(),
+    this.discNo = const Value.absent(),
+    this.year = const Value.absent(),
+  });
+
+  final Value<String> title;
+  final Value<String> artist;
+  final Value<String> album;
+  final Value<String> albumArtist;
+  final Value<String> genre;
+  final Value<int?> trackNo;
+  final Value<int?> discNo;
+  final Value<int?> year;
+
+  bool get isEmpty => ![
+        title, artist, album, albumArtist, genre, trackNo, discNo, year,
+      ].any((v) => v.present);
+
+  /// Trimmed and checked.
+  TagEdit normalized() {
+    Value<String> s(Value<String> v) =>
+        v.present ? Value(v.value.trim()) : v;
+    Value<int?> n(Value<int?> v, String name, int min, int max) {
+      if (v.present && v.value != null && (v.value! < min || v.value! > max)) {
+        throw TagEditException('$name must be between $min and $max.');
+      }
+      return v;
+    }
+
+    final t = s(title);
+    if (t.present && t.value.isEmpty) {
+      throw const TagEditException('A song needs a title.');
+    }
+    return TagEdit(
+      title: t,
+      artist: s(artist),
+      album: s(album),
+      albumArtist: s(albumArtist),
+      genre: s(genre),
+      trackNo: n(trackNo, 'Track number', 1, 999),
+      discNo: n(discNo, 'Disc number', 1, 99),
+      year: n(year, 'Year', 1000, 2999),
+    );
+  }
+}
+
 class NewTrack {
   const NewTrack({
     required this.contentHash,
@@ -228,6 +291,47 @@ class LibraryRepository {
         await _recordTrack(row);
         return row;
       });
+
+  /// The tag editor (M4): applies [edit] to every track of [ids] in one
+  /// transaction, one change per track that actually changes. Returns how
+  /// many changed. Throws [TagEditException] when a value is not valid.
+  Future<int> editTags(List<String> ids, TagEdit edit) {
+    final e = edit.normalized();
+    if (e.isEmpty) return Future.value(0);
+    return db.transaction(() async {
+      var changed = 0;
+      for (final id in ids) {
+        final t = await trackById(id);
+        if (t == null || t.deleted) continue;
+        bool same<T>(Value<T> v, T current) => !v.present || v.value == current;
+        if (same(e.title, t.title) &&
+            same(e.artist, t.artist) &&
+            same(e.album, t.album) &&
+            same(e.albumArtist, t.albumArtist) &&
+            same(e.genre, t.genre) &&
+            same(e.trackNo, t.trackNo) &&
+            same(e.discNo, t.discNo) &&
+            same(e.year, t.year)) {
+          continue;
+        }
+        await (db.update(db.tracks)..where((x) => x.id.equals(id)))
+            .write(TracksCompanion(
+          tagsHlc: Value(clock.send().toString()),
+          title: e.title,
+          artist: e.artist,
+          album: e.album,
+          albumArtist: e.albumArtist,
+          genre: e.genre,
+          trackNo: e.trackNo,
+          discNo: e.discNo,
+          year: e.year,
+        ));
+        await _recordTrack((await trackById(id))!);
+        changed++;
+      }
+      return changed;
+    });
+  }
 
   /// Points [id] at a new file (quality upgrade) without changing the
   /// track's identity or tags. The first file's hash is kept in
