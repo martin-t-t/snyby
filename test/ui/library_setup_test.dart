@@ -12,8 +12,11 @@ void main() {
   setUp(() async => tmp = await Directory.systemTemp.createTemp('snyby_setup_'));
   tearDown(() => tmp.delete(recursive: true));
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
+  // Real file work: each step finishes on the real event loop, then needs a
+  // pump. Waits until [until] holds (or a fixed number of rounds).
+  Future<void> settle(WidgetTester tester, {bool Function()? until}) async {
+    for (var i = 0; i < 200; i++) {
+      if (until != null ? until() : i >= 10) break;
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
@@ -36,7 +39,7 @@ void main() {
     await settle(tester);
     expect(find.text(p.join(tmp.path, 'Music', 'SnyBy')), findsOneWidget);
     await tester.tap(find.text('Use this folder'));
-    await settle(tester);
+    await settle(tester, until: () => done);
     expect(done, isTrue);
     final saved = await tester.runAsync(loc.read);
     expect(saved!.root, p.join(tmp.path, 'Music', 'SnyBy'));
@@ -58,7 +61,7 @@ void main() {
         onDone: () => done = true,
       ),
     ));
-    await settle(tester);
+    await settle(tester, until: () => done);
     expect(done, isTrue);
     expect(File(p.join(to, 'objects', 'ab', 'ab.opus')).existsSync(), isTrue);
     final saved = await tester.runAsync(loc.read);

@@ -165,12 +165,15 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                 if (_error != null)
                   Text(_error!,
                       style: const TextStyle(fontSize: 13, color: Colors.redAccent)),
-                Row(children: [
+                Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
                   if (from == null)
                     OutlinedButton(
                         onPressed: _choose,
                         child: const Text('Choose another folder…')),
-                  const Spacer(),
                   FilledButton(
                     onPressed: from == null
                         ? _confirm
