@@ -303,6 +303,8 @@ Future<void> writeSyncedRow(
 }
 
 /// How to read, write and split one synced table. Payloads are drift JSON.
+/// Rows are saved with `toCompanion(false)` so a null in the payload clears
+/// the column (a data class alone would leave the old value in an upsert).
 class _Entity {
   const _Entity({
     required this.groups,
@@ -354,7 +356,8 @@ final Map<String, _Entity> _entities = {
             .getSingleOrNull())
         ?.toJson(),
     save: (db, r) =>
-        db.into(db.tracks).insertOnConflictUpdate(Track.fromJson(r)),
+        db.into(db.tracks).insertOnConflictUpdate(
+            Track.fromJson(r).toCompanion(false)),
     countsTombstones: true,
   ),
   SyncEntity.playlists: _Entity(
@@ -366,7 +369,8 @@ final Map<String, _Entity> _entities = {
             .getSingleOrNull())
         ?.toJson(),
     save: (db, r) =>
-        db.into(db.playlists).insertOnConflictUpdate(Playlist.fromJson(r)),
+        db.into(db.playlists).insertOnConflictUpdate(
+            Playlist.fromJson(r).toCompanion(false)),
     countsTombstones: true,
   ),
   SyncEntity.playlistItems: _Entity(
@@ -382,7 +386,8 @@ final Map<String, _Entity> _entities = {
         ?.toJson(),
     save: (db, r) => db
         .into(db.playlistItems)
-        .insertOnConflictUpdate(PlaylistItem.fromJson(r)),
+        .insertOnConflictUpdate(
+            PlaylistItem.fromJson(r).toCompanion(false)),
   ),
   SyncEntity.wantedSongs: _Entity(
     groups: const {
@@ -404,7 +409,8 @@ final Map<String, _Entity> _entities = {
             .getSingleOrNull())
         ?.toJson(),
     save: (db, r) =>
-        db.into(db.wantedSongs).insertOnConflictUpdate(WantedSong.fromJson(r)),
+        db.into(db.wantedSongs).insertOnConflictUpdate(
+            WantedSong.fromJson(r).toCompanion(false)),
     // A song only moves forward: resolved beats any other state whatever the
     // HLCs; between two resolutions the newer wins.
     prefer: (group, local, incoming) {
@@ -425,7 +431,8 @@ final Map<String, _Entity> _entities = {
             .getSingleOrNull())
         ?.toJson(),
     save: (db, r) =>
-        db.into(db.trackStats).insertOnConflictUpdate(TrackStat.fromJson(r)),
+        db.into(db.trackStats).insertOnConflictUpdate(
+            TrackStat.fromJson(r).toCompanion(false)),
   ),
   // One row per (track, device), written only by that device; the effective
   // count is the sum over devices.
@@ -441,6 +448,7 @@ final Map<String, _Entity> _entities = {
         ?.toJson(),
     save: (db, r) => db
         .into(db.trackPlayCounts)
-        .insertOnConflictUpdate(TrackPlayCount.fromJson(r)),
+        .insertOnConflictUpdate(
+            TrackPlayCount.fromJson(r).toCompanion(false)),
   ),
 };
