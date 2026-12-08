@@ -191,10 +191,7 @@ class PlaylistDetailPage extends ConsumerWidget {
         .firstOrNull;
     final name = pl?.name ?? 'Playlist';
     final list = entries.value ?? const [];
-    final playable = [
-      for (final e in list)
-        if (e.track case final t?) t,
-    ];
+    final playable = [for (final e in list) ?e.track];
     final ids = [for (final t in playable) t.id];
     final pending = list.length - playable.length;
     final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
