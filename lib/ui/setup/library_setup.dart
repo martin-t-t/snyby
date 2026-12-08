@@ -71,8 +71,9 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
 
   Future<void> _choose() async {
     final picked = await (widget.pickFolder ??
-        () => FilePicker.pickDirectory(
-            dialogTitle: 'Where should SnyBy keep your music?'))();
+        () async => (await FilePicker.pickDirectory(
+                dialogTitle: 'Where should SnyBy keep your music?'))
+            ?.toFilePath())();
     if (picked == null || !mounted) return;
     setState(() {
       _folder = libraryFolderIn(picked);

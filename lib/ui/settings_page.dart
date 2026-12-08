@@ -164,8 +164,9 @@ class _LogsPage extends StatelessWidget {
 /// Settings › Library folder › Change… (Windows): the files move when SnyBy
 /// starts again, before the library opens.
 Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
-  final picked = await FilePicker.pickDirectory(
-      dialogTitle: 'Where should SnyBy keep your music?');
+  final picked = (await FilePicker.pickDirectory(
+          dialogTitle: 'Where should SnyBy keep your music?'))
+      ?.toFilePath();
   if (picked == null || !context.mounted) return;
   final from = s.paths.libraryRoot;
   final to = libraryFolderIn(picked);
@@ -189,10 +190,7 @@ Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
       context: context,
       builder: (c) => AlertDialog(
             title: const Text('Move your music?'),
-            content: Text('SnyBy restarts, then moves your music to
-$to
-
-'
+            content: Text('SnyBy restarts, then moves your music to\n$to\n\n'
                 'Folders you added with "Add a folder" stay where they are.'),
             actions: [
               TextButton(
