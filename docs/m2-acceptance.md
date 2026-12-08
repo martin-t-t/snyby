@@ -10,6 +10,7 @@ All devices must be on the same Wi-Fi network, with the PC's network set to **Pr
 | 2 | PC + PC | Pair with the typed code (*Sync › Enter a code* on the second PC) | |
 | 3 | PC → iPhone | Import 20 tracks on the PC; with SnyBy open on the iPhone they arrive, then play offline in airplane mode | |
 | 4 | iPhone → PC | Create a playlist and reorder it on the iPhone; the PC shows the same order | |
+| 4b | iPhone → PC | Import 10 tracks on the iPhone (*Import › Import files…*, at least one FLAC); with SnyBy open on the iPhone they arrive on the PC, play, and their files are in `%USERPROFILE%\Music\SnyBy\objects` | |
 | 5 | Any | Mark the same track as favorite on one device and remove the favorite on another while it is offline; after reconnecting, the later edit wins everywhere | |
 | 6 | Any | Delete a track on one device; it is gone on the others, and its file is removed from their store (never from a referenced PC folder) | |
 | 7 | PC → others | Delete 60 tracks at once; the other devices ask before applying the deletions. *Keep them* leaves sync with that device paused; *Delete* applies them | |
