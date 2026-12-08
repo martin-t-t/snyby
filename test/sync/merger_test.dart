@@ -1,0 +1,271 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/core/hlc.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/sync/change_codec.dart';
+import 'package:snyby/sync/merger.dart';
+
+/// One simulated device: its own DB, clock, repository and merger.
+class Device {
+  Device(this.id, this.now) {
+    db = AppDatabase.memory();
+    clock = HlcClock(id, nowMillis: () => now);
+    repo = LibraryRepository(db, clock, deviceId: id, nowMillis: () => now);
+    merger = Merger(db, clock);
+  }
+
+  final String id;
+  int now;
+  late final AppDatabase db;
+  late final HlcClock clock;
+  late final LibraryRepository repo;
+  late final Merger merger;
+  final _watermarks = <String, int>{};
+
+  Future<List<ChangeRow>> changesAfter(int seq) async {
+    final rows = await db.select(db.changes).get();
+    return [
+      for (final c in rows..sort((a, b) => a.seq.compareTo(b.seq)))
+        if (c.seq > seq) ChangeRow.fromChange(c),
+    ];
+  }
+
+  /// Pulls what [from] has that this device has not seen yet, through the
+  /// wire codec, as the peer client will.
+  Future<MergeResult> pull(Device from,
+      {bool Function(ChangeRow r)? only}) async {
+    final rows = await from.changesAfter(_watermarks[from.id] ?? 0);
+    final picked = only == null ? rows : rows.where(only).toList();
+    final page = ChangeCodec.decodePage(
+        ChangeCodec.encodePage(picked, nextAfter: 0, more: false),
+        nowMillis: now);
+    expect(page.rejected, isEmpty, reason: '${page.rejected}');
+    if (only == null && rows.isNotEmpty) _watermarks[from.id] = rows.last.seq;
+    return merger.apply(page.changes, fromPeer: from.id);
+  }
+
+  Future<Track> track(String id) async => (await repo.trackById(id))!;
+
+  Future<Change> changeFor(String entity, String id) =>
+      (db.select(db.changes)
+            ..where((c) => c.entity.equals(entity) & c.entityId.equals(id)))
+          .getSingle();
+}
+
+NewTrack _sample([String hash = '']) => NewTrack(
+    contentHash: hash.isEmpty ? 'a' * 64 : hash,
+    title: 'Song',
+    artist: 'Art',
+    album: 'Alb',
+    fileExt: 'mp3',
+    fileSize: 10,
+    durationMs: 1000);
+
+void main() {
+  late Device a;
+  late Device b;
+  late Device c;
+
+  setUp(() {
+    a = Device('dev-a', 1000);
+    b = Device('dev-b', 1000);
+    c = Device('dev-c', 1000);
+  });
+  tearDown(() async {
+    await a.db.close();
+    await b.db.close();
+    await c.db.close();
+  });
+
+  test('a track created on A arrives identical on B, relayable from B',
+      () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.repo.createPlaylist('B first'); // B's own seq 1 is taken
+    final r = await b.pull(a);
+    expect(r.applied, 1);
+    expect((await b.track(t.id)).toJson(), t.toJson());
+    final change = await b.changeFor('tracks', t.id);
+    final fromA = await a.changeFor('tracks', t.id);
+    expect(change.seq, isNot(fromA.seq));
+    expect(change.hlc, fromA.hlc);
+    expect(change.originDevice, 'dev-a');
+  });
+
+  test('concurrent tag edits: the newer wins on both sides, any order',
+      () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.updateTrackTags(t.id, title: 'From A');
+    b.now = 3000;
+    await b.repo.updateTrackTags(t.id, title: 'From B', genre: 'Jazz');
+    await b.pull(a); // older edit arrives second on B: ignored
+    await a.pull(b);
+    for (final d in [a, b]) {
+      final row = await d.track(t.id);
+      expect(row.title, 'From B', reason: d.id);
+      expect(row.genre, 'Jazz', reason: d.id);
+    }
+  });
+
+  test('groups are independent; a null incoming group HLC loses', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    // A's MusicBrainz lookup (M3) stamps only the mb group.
+    final aRow = (await a.changesAfter(0)).single;
+    final mb = ChangeRow(
+      seq: 99,
+      entity: 'tracks',
+      entityId: t.id,
+      hlc: Hlc(1500, 0, 'dev-a').toString(),
+      originDevice: 'dev-a',
+      payload: {
+        ...aRow.payload,
+        'mbHlc': Hlc(1500, 0, 'dev-a').toString(),
+        'mbRecordingId': 'mb-1',
+      },
+    );
+    b.now = 3000;
+    await b.repo.updateTrackTags(t.id, title: 'Edited on B');
+    await b.merger.apply([mb], fromPeer: 'dev-a');
+    var row = await b.track(t.id);
+    expect(row.title, 'Edited on B'); // older tags in the mb change ignored
+    expect(row.mbRecordingId, 'mb-1');
+
+    // A row without any mb stamp does not erase B's mb group.
+    await b.merger.apply([aRow], fromPeer: 'dev-a');
+    row = await b.track(t.id);
+    expect(row.mbRecordingId, 'mb-1');
+  });
+
+  test('merging the same change twice writes nothing the second time',
+      () async {
+    final t = await a.repo.createTrack(_sample());
+    final rows = await a.changesAfter(0);
+    expect((await b.merger.apply(rows, fromPeer: 'dev-a')).applied, 1);
+    final before = await b.changeFor('tracks', t.id);
+    final again = await b.merger.apply(rows, fromPeer: 'dev-a');
+    expect(again.applied, 0);
+    expect(again.unchanged, 1);
+    expect((await b.changeFor('tracks', t.id)).seq, before.seq);
+    // And it does not bounce back: A pulling B's relay changes nothing.
+    final seqOnA = (await a.changeFor('tracks', t.id)).seq;
+    expect((await a.pull(b)).applied, 0);
+    expect((await a.changeFor('tracks', t.id)).seq, seqOnA);
+  });
+
+  test('transitive A → B → C keeps A as origin', () async {
+    final t = await a.repo.createTrack(_sample());
+    a.now = 2000;
+    await a.repo.updateTrackTags(t.id, title: 'Final');
+    await b.pull(a);
+    await c.pull(b);
+    expect((await c.track(t.id)).title, 'Final');
+    expect((await c.changeFor('tracks', t.id)).originDevice, 'dev-a');
+  });
+
+  test('a newer tombstone deletes, an older one does not', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.deleteTrack(t.id);
+    final r = await b.pull(a);
+    expect(r.tombstones, 1);
+    expect((await b.track(t.id)).deleted, isTrue);
+
+    // An old tombstone (stamped before the creation) loses.
+    final t2 = await a.repo.createTrack(_sample('b' * 64));
+    await b.pull(a);
+    final live = (await a.changesAfter(0)).firstWhere((x) => x.entityId == t2.id);
+    final stale = Hlc(500, 0, 'dev-c').toString();
+    final oldTombstone = ChangeRow(
+        seq: 1,
+        entity: 'tracks',
+        entityId: t2.id,
+        hlc: live.hlc,
+        originDevice: 'dev-c',
+        payload: {...live.payload, 'deleted': true, 'hlc': stale});
+    final r2 = await b.merger.apply([oldTombstone], fromPeer: 'dev-c');
+    expect(r2.tombstones, 0);
+    expect((await b.track(t2.id)).deleted, isFalse);
+  });
+
+  test('a revival by a user re-import propagates (D1)', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.deleteTrack(t.id);
+    await b.pull(a);
+    a.now = 3000;
+    await a.repo.createTrack(_sample()); // user imports the file again
+    final r = await b.pull(a);
+    expect(r.applied, 1);
+    expect(r.tombstones, 0);
+    expect((await b.track(t.id)).deleted, isFalse);
+  });
+
+  test('play counts are per device and sum everywhere', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    await a.repo.incrementPlayCount(t.id);
+    await a.repo.incrementPlayCount(t.id);
+    await b.repo.incrementPlayCount(t.id);
+    await b.pull(a);
+    await a.pull(b);
+    expect(await a.repo.playCount(t.id), 3);
+    expect(await b.repo.playCount(t.id), 3);
+  });
+
+  test('favorite and playback groups merge separately', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.setFavorite(t.id, true);
+    b.now = 3000;
+    await b.repo.savePosition(t.id, 42000);
+    await b.pull(a);
+    await a.pull(b);
+    for (final d in [a, b]) {
+      final s = (await d.repo.statsFor(t.id))!;
+      expect(s.favorite, isTrue, reason: d.id);
+      expect(s.positionMs, 42000, reason: d.id);
+    }
+  });
+
+  test('the clock moves past every accepted HLC', () async {
+    a.now = 5000000;
+    await a.repo.createTrack(_sample());
+    final incoming = (await a.changesAfter(0)).single.hlc;
+    await b.pull(a);
+    final next = b.clock.send();
+    expect(next.compareTo(Hlc.parse(incoming)), greaterThan(0));
+  });
+
+  test('a row from far in the future is skipped, not applied', () async {
+    a.now = 1000 + kMaxFutureMillis + 60000;
+    final t = await a.repo.createTrack(_sample());
+    final r = await b.merger.apply(await a.changesAfter(0), fromPeer: 'dev-a');
+    expect(r.skipped, 1);
+    expect(await b.repo.trackById(t.id), isNull);
+  });
+
+  test('playlist items arriving before their track stay hidden until it does',
+      () async {
+    final t = await a.repo.createTrack(_sample());
+    final pl = await a.repo.createPlaylist('Mix');
+    await a.repo.addToPlaylist(pl.id, t.id);
+    await b.pull(a, only: (r) => r.entity != 'tracks');
+    expect(await b.repo.watchPlaylistTracks(pl.id).first, isEmpty);
+    await b.pull(a);
+    final entries = await b.repo.watchPlaylistTracks(pl.id).first;
+    expect(entries.single.track.id, t.id);
+  });
+
+  test('trust sets are left to their own rules (Task 7)', () async {
+    await a.repo
+        .trustDevice(deviceId: 'dev-x', certFingerprint: 'f' * 64, name: 'X');
+    final r = await b.pull(a);
+    expect(r.skipped, 1);
+    expect(await b.db.select(b.db.trustedDevices).get(), isEmpty);
+  });
+}
