@@ -58,6 +58,7 @@ dependencies:
   pool: ^1.5.3
   pointycastle: ^4.0.0
   flutter_secure_storage: ^11.2.0
+  bonsoir: ^7.1.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
