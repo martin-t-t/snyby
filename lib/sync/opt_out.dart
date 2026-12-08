@@ -70,6 +70,24 @@ class OptOut {
     return inOptedOut.difference(inKept);
   }
 
+  /// Whether this device keeps the song a wanted song will become (M3b,
+  /// decision D6): the same rule as [unwantedTrackIds], on the playlists
+  /// that wait for it.
+  Future<bool> keepsWanted(String wantedId) async {
+    if (await keepFullCopy()) return true;
+    final optedOut = await optedOutPlaylists();
+    if (optedOut.isEmpty) return true;
+    final rows = await db.customSelect(
+      'SELECT i.playlist_id FROM playlist_items i '
+      'JOIN playlists p ON p.id = i.playlist_id '
+      'WHERE i.deleted = 0 AND p.deleted = 0 AND i.wanted_id = ?',
+      variables: [Variable.withString(wantedId)],
+      readsFrom: {db.playlistItems, db.playlists},
+    ).get();
+    if (rows.isEmpty) return true; // library only: kept
+    return rows.any((r) => !optedOut.contains(r.read<String>('playlist_id')));
+  }
+
   /// Unwanted tracks that still have a copy in this device's store: what
   /// [removeUnwanted] would delete. Shown to the user for confirmation.
   Future<List<Track>> removableTracks() async {

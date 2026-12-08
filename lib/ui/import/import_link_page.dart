@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
+import '../../core/ids.dart';
 import '../../import/import_service.dart';
 import '../../import/sources.dart';
 import '../../providers.dart';
@@ -34,6 +35,13 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
   ImportReview? _review;
   String _suggested = '';
   var _show = _Show.all;
+
+  /// iPhone: "Download on this iPhone" (D6); null = the default for the
+  /// import's size.
+  bool? _onThisPhone;
+
+  /// Bigger imports download on the PC by default.
+  static const bigImport = 25;
 
   @override
   void initState() {
@@ -65,6 +73,7 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
       _step = 'Reading…';
       _error = null;
       _review = null;
+      _onThisPhone = null;
     });
     try {
       final list = await read();
@@ -107,6 +116,15 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
   Future<void> _confirm(ImportReview r) async {
     setState(() => _step = 'Creating the playlist…');
     try {
+      final d = ref.read(downloadsProvider)!;
+      if (d.mobile && d.canDownload && !_downloadHere(r)) {
+        // Before adding, so this iPhone never starts them.
+        await d.leaveToOtherDevices([
+          for (final i in r.items)
+            if (i.match case final m? when !i.skipped)
+              wantedIdForSource(m.sourceKey),
+        ]);
+      }
       final pl = await _imports.confirm(r, name: _name.text.trim());
       if (!mounted) return;
       context.go('/library/playlist/${pl.id}');
@@ -114,6 +132,9 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
       _fail('Import failed: $e');
     }
   }
+
+  bool _downloadHere(ImportReview r) =>
+      _onThisPhone ?? r.toDownload <= bigImport;
 
   Future<void> _search(ReviewItem item) async {
     final picked = await showDialog<CatalogSong>(
@@ -241,13 +262,28 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
           MutedText(
               '"${l.name}" already exists, so this one is named "$_suggested".',
               size: 12),
-        MutedText(
-            d.canDownload
-                ? 'Downloads on this PC. You can keep using SnyBy, or close '
-                    'the window: it keeps downloading from the system tray.'
-                : 'Your PC downloads these songs next time it is on; they '
-                    'arrive here through sync.',
-            size: 12),
+        if (d.canDownload && d.mobile) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Download on this iPhone'),
+            value: _downloadHere(r),
+            onChanged: (v) => setState(() => _onThisPhone = v),
+          ),
+          MutedText(
+              _downloadHere(r)
+                  ? 'Keep SnyBy open while it downloads. Songs it cannot get '
+                      'are left to your PC.'
+                  : 'Your PC downloads these songs next time it is on; they '
+                      'arrive here through sync.',
+              size: 12),
+        ] else
+          MutedText(
+              d.canDownload
+                  ? 'Downloads on this PC. You can keep using SnyBy, or close '
+                      'the window: it keeps downloading from the system tray.'
+                  : 'Your PC downloads these songs next time it is on; they '
+                      'arrive here through sync.',
+              size: 12),
         if (l.url != null)
           MutedText(
               '"Update from ${l.site.label}" in the playlist adds new songs later.',

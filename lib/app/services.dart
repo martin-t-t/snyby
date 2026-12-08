@@ -95,8 +95,14 @@ class AppServices {
     final downloads = Platform.isWindows
         ? Downloads.windows(
             repo: repo, importer: importer, appSupport: paths.appSupport)
-        // iPhone until M3b: search and add; a PC downloads.
-        : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
+        : Platform.isIOS
+            ? Downloads.iphone(
+                repo: repo,
+                importer: importer,
+                appSupport: paths.appSupport,
+                optOut: sync.optOut)
+            // Elsewhere: search and add; a PC downloads.
+            : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
     return AppServices(
       paths: paths,
       db: db,

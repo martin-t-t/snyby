@@ -160,9 +160,12 @@ Future<void> showAddTo(
     UpgradeQuality.mp3 => 'MP3 320',
     UpgradeQuality.off => 'YouTube quality',
   };
-  final where = d.canDownload
-      ? 'Downloads on this PC in $q.'
-      : 'Your PC downloads it next time it is on, in its own quality.';
+  final where = !d.canDownload
+      ? 'Your PC downloads it next time it is on, in its own quality.'
+      : d.mobile
+          ? 'Downloads on this iPhone while SnyBy is open. Songs it cannot '
+              'get, or does not keep, are left to your PC.'
+          : 'Downloads on this PC in $q.';
   final title = songs.length == 1
       ? songs.single.title
       : '${songs.length} songs';

@@ -21,7 +21,8 @@ class DownloadSettingsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quality = ref.watch(upgradeQualityProvider).value;
-    final forOthers = ref.watch(downloadForOthersProvider).value ?? true;
+    final forOthers =
+        ref.watch(downloadForOthersProvider).value ?? !downloads.mobile;
     final device = downloads.mobile ? 'this iPhone' : 'this PC';
     final soulseek = downloads.soulseek;
     final smallPill = OutlinedButton.styleFrom(
@@ -70,7 +71,10 @@ class DownloadSettingsCard extends ConsumerWidget {
       if (downloads.canDownload)
         CardRow(
           label: 'Download songs added on other devices',
-          sub: "When your iPhone can't download a song, this PC does.",
+          sub: downloads.mobile
+              ? 'Off: this iPhone downloads only the songs added on it, '
+                  'and only those it keeps. Your PC does the rest.'
+              : "When your iPhone can't download a song, this PC does.",
           trailing: Switch(
             value: forOthers,
             onChanged: (v) async {
