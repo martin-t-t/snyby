@@ -183,6 +183,7 @@ Each milestone gets its own detailed implementation plan when it starts.
 |---|---|
 | media_kit iOS background/gapless/af filters misbehave | **M1 Task 2 spike** on a real iPhone before building on it; fallback: `just_audio` on iOS behind the `AudioEngine` interface. |
 | No local iOS debugging | Keep iOS-specific code tiny; in-app log viewer + "export logs" from M1. |
+| Mutual TLS and Bonjour on iPhone not validated before M2 was built: the M2 Task 1 spike (draft PR #5) was never run on a device, to save iOS build minutes | Sync code sits behind small interfaces (`Discovery`, `PeerLink`) and is tested on CI with real TLS over loopback. The first iOS build and acceptance checks 1, 3 and 10 (`docs/m2-acceptance.md`) are the go/no-go. Fallbacks: manual IP peers if Bonjour is blocked; if dart:io client certificates fail on iOS, move to a token-authenticated channel pinned by server fingerprint. |
 | SideStore setup friction | Step-by-step doc in `docs/install-ios.md`. |
 | yt-dlp breakage when YouTube changes | One-click yt-dlp update in ToolManager. |
 | 50k-track scan time | Isolate hashing, incremental scan, progress UI. |

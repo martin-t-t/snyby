@@ -47,9 +47,7 @@ String formatBytes(int bytes) {
     case PeerState.syncing:
       return (
         Uv.accentText,
-        st.total > 0
-            ? 'Syncing · ${st.done} of ${st.total} files'
-            : 'Syncing…'
+        st.total > 0 ? 'Receiving music' : 'Syncing…'
       );
     case PeerState.upToDate:
       return (
@@ -98,4 +96,58 @@ class StatusDot extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       );
+}
+
+/// "5,000".
+String thousands(int n) {
+  final s = n.abs().toString();
+  final b = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// "1,250 of 5,000 files · 25% · 3,750 left".
+String progressText(int done, int total) {
+  final pct = total == 0 ? 100 : (done * 100 ~/ total);
+  return '${thousands(done)} of ${thousands(total)} files · $pct% · '
+      '${thousands(total - done)} left';
+}
+
+/// File download progress: bar, then [progressText].
+class SyncProgress extends StatelessWidget {
+  const SyncProgress({super.key, required this.done, required this.total});
+
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LinearProgressIndicator(
+            value: total == 0 ? null : done / total,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          const SizedBox(height: 6),
+          Text(progressText(done, total),
+              style: const TextStyle(fontSize: 12, color: Uv.muted)),
+        ],
+      );
+}
+
+/// Files being received from all devices together, or null when idle.
+(int, int)? overallProgress(Iterable<PeerStatus> statuses) {
+  var done = 0, total = 0;
+  for (final s in statuses) {
+    if (s.state == PeerState.syncing && s.total > 0) {
+      done += s.done;
+      total += s.total;
+    }
+  }
+  return total == 0 ? null : (done, total);
 }

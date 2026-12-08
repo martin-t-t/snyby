@@ -21,6 +21,60 @@ final _deviceNameProvider = FutureProvider.autoDispose<String>((ref) async {
   return await s.repo.pref(_deviceNameKey) ?? s.identity.deviceName;
 });
 
+final _ownAddressProvider = FutureProvider.autoDispose<String?>(
+    (ref) async => ref.watch(syncProvider)?.ownAddress());
+
+final _manualPeersProvider = FutureProvider.autoDispose<List<String>>(
+    (ref) async => await ref.watch(syncProvider)?.manual.list() ?? const []);
+
+Future<void> _addByIp(BuildContext context, WidgetRef ref) async {
+  final sync = ref.read(syncProvider)!;
+  final c = TextEditingController();
+  String? error;
+  final added = await showDialog<bool>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, setState) {
+        Future<void> submit() async {
+          final ok = await sync.addManualPeer(c.text);
+          if (!d.mounted) return;
+          if (ok) {
+            Navigator.pop(d, true);
+          } else {
+            setState(() => error = 'Type an address like 192.168.1.20:$kSyncPort');
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Add device by IP'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const MutedText("Use this when your devices can't find each "
+                'other on their own. The other device must already be '
+                'paired: its address is under Sync › This device.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: c,
+              autofocus: true,
+              autocorrect: false,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                  hintText: '192.168.1.20:$kSyncPort', errorText: error),
+              onSubmitted: (_) => submit(),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d),
+                child: const Text('Cancel')),
+            FilledButton(onPressed: submit, child: const Text('Add')),
+          ],
+        );
+      },
+    ),
+  );
+  if (added == true) ref.invalidate(_manualPeersProvider);
+}
+
 bool get _isPhone => Platform.isIOS || Platform.isAndroid;
 
 /// Sync page (mockups UV-D-Sync / UV-M-Sync): paired devices, pairing,
@@ -41,6 +95,8 @@ class SyncPage extends ConsumerWidget {
     const activity = _ActivityCard();
     final thisDevice = _ThisDeviceCard(sync: sync);
     final clock = ref.watch(clockStateProvider).value;
+    final progress = overallProgress(
+        (ref.watch(peerStatusesProvider).value ?? const {}).values);
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
@@ -53,6 +109,13 @@ class SyncPage extends ConsumerWidget {
           ),
         ]),
         const SizedBox(height: 18),
+        if (progress != null) ...[
+          UvCard(gap: 10, children: [
+            const SectionTitle('Receiving music'),
+            SyncProgress(done: progress.$1, total: progress.$2),
+          ]),
+          const SizedBox(height: 16),
+        ],
         if (clock != null && clock.needsRepair) ...[
           _ClockBanner(canRepair: clock.canRepair, reason: clock.reason),
           const SizedBox(height: 16),
@@ -177,6 +240,14 @@ class _DeviceRow extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(child: MutedText(text, size: 12, maxLines: 2)),
             ]),
+            if (status case PeerStatus(
+                  state: PeerState.syncing,
+                  :final done,
+                  :final total
+                ) when total > 0) ...[
+              const SizedBox(height: 8),
+              SyncProgress(done: done, total: total),
+            ],
           ]),
         ),
         PopupMenuButton<String>(
@@ -207,11 +278,11 @@ class _DeviceRow extends StatelessWidget {
   }
 }
 
-class _PairCard extends StatelessWidget {
+class _PairCard extends ConsumerWidget {
   const _PairCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     void open(String mode) => context.go('/sync/pair?mode=$mode');
     return UvCard(gap: 10, children: [
       const SectionTitle('Pair a new device'),
@@ -235,6 +306,9 @@ class _PairCard extends StatelessWidget {
           ),
         OutlinedButton(
             onPressed: () => open('enter'), child: const Text('Enter a code')),
+        TextButton(
+            onPressed: () => _addByIp(context, ref),
+            child: const Text('Add device by IP')),
       ]),
     ]);
   }
@@ -313,6 +387,7 @@ class _ThisDeviceCard extends ConsumerWidget {
     final name = ref.watch(_deviceNameProvider).value ?? '';
     final keep = ref.watch(keepFullCopyProvider).value ?? true;
     final size = ref.watch(librarySizeProvider).value;
+    final manual = ref.watch(_manualPeersProvider).value ?? const <String>[];
     return UvCard(gap: 4, children: [
       SectionTitle(_isPhone ? 'On this iPhone' : 'This device'),
       const SizedBox(height: 6),
@@ -331,6 +406,24 @@ class _ThisDeviceCard extends ConsumerWidget {
         trailing: Switch(
             value: keep, onChanged: (v) => _setKeep(context, ref, v)),
       ),
+      CardRow(
+        label: 'Address for other devices',
+        sub: ref.watch(_ownAddressProvider).value ??
+            'Shown once a device is paired',
+      ),
+      for (final a in manual)
+        CardRow(
+          label: 'Added by IP',
+          sub: a,
+          trailing: IconButton(
+            tooltip: 'Remove address',
+            icon: const Icon(Icons.close_rounded, size: 18, color: Uv.muted),
+            onPressed: () async {
+              await sync.manual.remove(a);
+              ref.invalidate(_manualPeersProvider);
+            },
+          ),
+        ),
       CardRow(
         label: 'Storage',
         sub: size == null ? '…' : 'Library ${formatBytes(size)}',

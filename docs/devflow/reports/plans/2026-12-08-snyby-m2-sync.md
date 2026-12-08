@@ -82,36 +82,36 @@ test/sync/                  # one test file per lib/sync file + two-device integ
 
 ## Task 2: Schema v2 — peers and trust sets
 
-- [ ] **Step 1: Tables** (`lib/data/db/tables.dart`):
+- [x] **Step 1: Tables** (`lib/data/db/tables.dart`):
   - `Peers` (local): `deviceId` PK, `name`, `certDer` (blob), `certFingerprint` (text, unique), `lastSeen` (int?), `lastHost` (text?, `ip:port`), `lastSyncedSeqFromThem` (int, default 0), `pausedReason` (text?, e.g. `bulk_delete`), `pendingDeletes` (int, default 0).
   - `TrustedDevices` (synced, **add-only**): `deviceId` PK, `certFingerprint`, `name`, `addedBy`, `hlc`.
   - `RevokedDevices` (synced, **add-only**): `deviceId` PK, `revokedBy`, `hlc`.
   - `SyncLog` (local): `id` autoinc, `at` (int), `kind` (`sent`/`received`/`deleted`/`paired`/`error`), `peerId`, `summary` (text). Keep the last 500 rows.
-- [ ] **Step 2: Migration:** `schemaVersion` 1 → 2 with `MigrationStrategy.onUpgrade` creating the four tables. Test: open a v1 database file (create it with the M1 schema in the test via raw SQL), upgrade, existing tracks and changes intact, new tables empty.
-- [ ] **Step 3:** Repository methods for trust sets that write the `changes` row like other synced entities (`entity = 'trusted_device' | 'revoked_device'`), and `peers` CRUD (local, no change rows).
-- [ ] **Step 4:** Run — PASS. Commit `feat(data): schema v2 with peers and trust sets`.
+- [x] **Step 2: Migration:** `schemaVersion` 1 → 2 with `MigrationStrategy.onUpgrade` creating the four tables. Test: open a v1 database file (create it with the M1 schema in the test via raw SQL), upgrade, existing tracks and changes intact, new tables empty.
+- [x] **Step 3:** Repository methods for trust sets that write the `changes` row like other synced entities (`entity = 'trusted_device' | 'revoked_device'`), and `peers` CRUD (local, no change rows).
+- [x] **Step 4:** Run — PASS. Commit `feat(data): schema v2 with peers and trust sets`.
 
 ## Task 3: Device credentials
 
-- [ ] **Step 1: Failing tests** (`test/sync/credentials_test.dart`), with an injected in-memory `KeyStore`:
+- [x] **Step 1: Failing tests** (`test/sync/credentials_test.dart`), with an injected in-memory `KeyStore`:
   - first `loadOrCreate` generates key + cert, stores the private key PEM through `KeyStore`, the cert PEM in `<appSupport>/device_cert.pem`; second call returns the same fingerprint;
   - fingerprint = lowercase hex SHA-256 of the cert DER, 64 chars; base32 form round-trips;
   - the cert's CN is the device id; validity 20 years;
   - a missing private key with an existing cert regenerates both (and logs a warning: peers must re-pair).
-- [ ] **Step 2: Implement** `DeviceCredentials` (`lib/sync/credentials.dart`) with `KeyStore` backed by `flutter_secure_storage` in production. `securityContext({required List<Uint8List> trustedCertsDer})` builds a `SecurityContext(withTrustedRoots: false)`.
-- [ ] **Step 3:** Load credentials in `AppServices.create` after `DeviceIdentity`. Commit `feat(sync): device key pair and certificate`.
+- [x] **Step 2: Implement** `DeviceCredentials` (`lib/sync/credentials.dart`) with `KeyStore` backed by `flutter_secure_storage` in production. `securityContext({required List<Uint8List> trustedCertsDer})` builds a `SecurityContext(withTrustedRoots: false)`.
+- [x] **Step 3:** Load credentials in `AppServices.create` after `DeviceIdentity`. Commit `feat(sync): device key pair and certificate`.
 
 ## Task 4: Change codec and validation
 
-- [ ] **Step 1: Failing tests** (`test/sync/change_codec_test.dart`): encode/decode a page `{ "changes": [...], "nextAfter": <seq>, "more": bool }`; and validation rejects **individually**: unknown entity; wrong payload types; `content_hash` not 64 lowercase hex; `tracks.id != UUIDv5(NS, content_hash)`; `file_ext` outside the content-store whitelist; HLC unparsable; HLC > now + 24 h (rejected with reason `future`). A bad row never fails the whole page.
-- [ ] **Step 2: Implement** `lib/sync/change_codec.dart`. Entity allow-list: `track`, `playlist`, `playlist_item`, `track_stats`, `track_play_count`, `trusted_device`, `revoked_device` (constants; never interpolated into SQL). Page size 500.
-- [ ] **Step 3:** Commit `feat(sync): change wire format with validation`.
+- [x] **Step 1: Failing tests** (`test/sync/change_codec_test.dart`): encode/decode a page `{ "changes": [...], "nextAfter": <seq>, "more": bool }`; and validation rejects **individually**: unknown entity; wrong payload types; `content_hash` not 64 lowercase hex; `tracks.id != UUIDv5(NS, content_hash)`; `file_ext` outside the content-store whitelist; HLC unparsable; HLC > now + 24 h (rejected with reason `future`). A bad row never fails the whole page.
+- [x] **Step 2: Implement** `lib/sync/change_codec.dart`. Entity allow-list: `track`, `playlist`, `playlist_item`, `track_stats`, `track_play_count`, `trusted_device`, `revoked_device` (constants; never interpolated into SQL). Page size 500.
+- [x] **Step 3:** Commit `feat(sync): change wire format with validation`.
 
 ## Task 5: Merger (per-group last-writer-wins)
 
 Depends on **D1**.
 
-- [ ] **Step 1: Failing tests** (`test/sync/merger_test.dart`, two in-memory DBs A and B with their own repos and clocks):
+- [x] **Step 1: Failing tests** (`test/sync/merger_test.dart`, two in-memory DBs A and B with their own repos and clocks):
   - track created on A, merged into B: identical row; B's `changes` row has a new local `seq`, the same HLCs, `origin_device = A`;
   - concurrent tag edits: the newer `tags_hlc` wins on both sides whatever the merge order; `mb` group independent of `tags`;
   - null incoming group HLC loses to any value;
@@ -121,100 +121,100 @@ Depends on **D1**.
   - `track_play_counts`: rows per device, effective count = sum on every device;
   - `clock.receive(hlc)` is called for every accepted row (B's next local write sorts after it);
   - `playlist_items` arriving before their track or playlist are stored (no FK) and hidden until both are live.
-- [ ] **Step 2: Implement** `Merger.apply(List<ChangeRow>, {required String fromPeer})` → `MergeResult { applied, skipped, tombstones }`, one transaction per page.
-- [ ] **Step 3:** Commit `feat(sync): per-group LWW merge`.
+- [x] **Step 2: Implement** `Merger.apply(List<ChangeRow>, {required String fromPeer})` → `MergeResult { applied, skipped, tombstones }`, one transaction per page.
+- [x] **Step 3:** Commit `feat(sync): per-group LWW merge`.
 
 ## Task 6: Bulk-deletion guard
 
-- [ ] **Step 1: Failing tests:** tombstones (tracks + playlists) received from a peer are counted over a rolling 24 h window; the page that would take the count above 50 is not applied, the peer's watermark stays put, `peers.pausedReason = 'bulk_delete'` and `pendingDeletes` is set; `approveDeletes(peer)` applies and resumes; `rejectDeletes(peer)` keeps sync with that peer paused (spec §4.4).
-- [ ] **Step 2: Implement** in `Merger` + `SyncService`; the UI prompt comes in Task 15. Commit `feat(sync): bulk-deletion guard`.
+- [x] **Step 1: Failing tests:** tombstones (tracks + playlists) received from a peer are counted over a rolling 24 h window; the page that would take the count above 50 is not applied, the peer's watermark stays put, `peers.pausedReason = 'bulk_delete'` and `pendingDeletes` is set; `approveDeletes(peer)` applies and resumes; `rejectDeletes(peer)` keeps sync with that peer paused (spec §4.4).
+- [x] **Step 2: Implement** in `Merger` + `SyncService`; the UI prompt comes in Task 15. Commit `feat(sync): bulk-deletion guard`.
 
 ## Task 7: Trust and revocation sets
 
-- [ ] **Step 1: Failing tests:** trusted/revoked sets are add-only (a merge never removes an entry); revoked beats trusted; a revocation whose `revokedBy` is itself revoked is ignored; entries are accepted only from a peer that is currently trusted; receiving a revocation of a paired peer removes it from the server trust store (callback fired) and marks the `peers` row.
-- [ ] **Step 2: Implement** in `Merger` (special-cased entities). Commit `feat(sync): add-only trust and revocation sets`.
+- [x] **Step 1: Failing tests:** trusted/revoked sets are add-only (a merge never removes an entry); revoked beats trusted; a revocation whose `revokedBy` is itself revoked is ignored; entries are accepted only from a peer that is currently trusted; receiving a revocation of a paired peer removes it from the server trust store (callback fired) and marks the `peers` row.
+- [x] **Step 2: Implement** in `Merger` (special-cased entities). Commit `feat(sync): add-only trust and revocation sets`.
 
 ## Task 8: Peer server
 
-- [ ] **Step 1: Failing tests** (`test/sync/peer_server_test.dart`, loopback TLS with test certs):
+- [x] **Step 1: Failing tests** (`test/sync/peer_server_test.dart`, loopback TLS with test certs):
   - client with a trusted cert: `GET /changes?after=0` returns pages in `seq` order until `more = false`;
   - client with an untrusted or revoked cert: handshake or request rejected (403), nothing served;
   - `GET /files/<hash>`: serves a live track's file, supports `Range: bytes=n-` (206); rejects non-hex hashes and hashes of tombstoned or unknown tracks (404); never reads paths from the request;
   - the server is not listening when there are no pairings (except during a pairing window, Task 10);
   - source address filter: private IPv4, IPv6 link-local and same-prefix IPv6 only (unit-test the predicate).
-- [ ] **Step 2: Implement** `PeerServer` with `start()`, `stop()`, `reloadTrust()` (rebuilds the `SecurityContext` and restarts the listener when pairings change, spec §4.4). Fingerprints are re-checked on every request.
-- [ ] **Step 3:** Commit `feat(sync): mutual-TLS peer server`.
+- [x] **Step 2: Implement** `PeerServer` with `start()`, `stop()`, `reloadTrust()` (rebuilds the `SecurityContext` and restarts the listener when pairings change, spec §4.4). Fingerprints are re-checked on every request.
+- [x] **Step 3:** Commit `feat(sync): mutual-TLS peer server`.
 
 ## Task 9: Peer client, file sync and the two-device integration test
 
-- [ ] **Step 1: `PeerClient`**: pinned-cert `HttpClient`, `fetchChanges(after)`, `downloadFile(hash, dest, {resumeFrom})`, timeouts (connect 5 s, idle 30 s).
-- [ ] **Step 2: `FileSync` failing tests:** `wanted = live tracks − hashes with a usable local_files row − opted-out` (opt-out from Task 13; empty for now); at most 3 parallel downloads; a partial `.part` file resumes with `Range`; a hash mismatch deletes the file and logs an error (no retry loop within the same sync); a verified file is moved into the store with `ContentStore.addMove` and gets a `store` `local_files` row; a tombstoned track's store file is deleted when no live track uses it, and an `external` row becomes `excluded = true` (file never deleted).
-- [ ] **Step 3: Implement** `FileSync`.
-- [ ] **Step 4: Integration test** (`test/sync/two_devices_test.dart`): two full `AppServices`-like stacks (in-memory DBs, temp library roots, test certs), paired programmatically, over loopback TLS:
+- [x] **Step 1: `PeerClient`**: pinned-cert `HttpClient`, `fetchChanges(after)`, `downloadFile(hash, dest, {resumeFrom})`, timeouts (connect 5 s, idle 30 s).
+- [x] **Step 2: `FileSync` failing tests:** `wanted = live tracks − hashes with a usable local_files row − opted-out` (opt-out from Task 13; empty for now); at most 3 parallel downloads; a partial `.part` file resumes with `Range`; a hash mismatch deletes the file and logs an error (no retry loop within the same sync); a verified file is moved into the store with `ContentStore.addMove` and gets a `store` `local_files` row; a tombstoned track's store file is deleted when no live track uses it, and an `external` row becomes `excluded = true` (file never deleted).
+- [x] **Step 3: Implement** `FileSync`.
+- [x] **Step 4: Integration test** (`test/sync/two_devices_test.dart`): two full `AppServices`-like stacks (in-memory DBs, temp library roots, test certs), paired programmatically, over loopback TLS:
   - import a fixture on A → sync B: track row + file present on B, playable path resolves;
   - rename a playlist on B → sync A: renamed;
   - delete on A → sync B: tombstoned on B, store file removed;
   - edit the same track's tags on both, sync both ways: the newer edit wins on both.
-- [ ] **Step 5:** Commit `feat(sync): peer client and file sync`.
+- [x] **Step 5:** Commit `feat(sync): peer client and file sync`.
 
 ## Task 10: Pairing
 
 Depends on **D4**.
 
-- [ ] **Step 1: Failing tests** (`test/sync/pairing_test.dart`):
+- [x] **Step 1: Failing tests** (`test/sync/pairing_test.dart`):
   - payload `snyby://pair?d=<id>&f=<fp>&h=<ip:port>&t=<token>` round-trips; typed code = fingerprint base32 + host + token, grouped for reading;
   - token: random 128-bit, single-use, expires after 2 minutes, voided after the first failed attempt;
   - 6-digit confirmation code derived from both fingerprints (same on both sides, order-independent);
   - pairing listener: TLS **without** client-cert requirement, accepts only `POST /pair` with a valid token, receives the joiner's cert + name, returns its own; then closes. Wrong token → 403 and the token is voided.
   - after pairing both sides have a `peers` row and a `trusted_devices` entry for the other; the main server's trust store is reloaded.
-- [ ] **Step 2: Implement** `lib/sync/pairing.dart`. Logs never contain the token or the full URL (already redacted by M1 logging; add a test for the new log lines).
-- [ ] **Step 3:** Commit `feat(sync): QR and typed-code pairing`.
+- [x] **Step 2: Implement** `lib/sync/pairing.dart`. Logs never contain the token or the full URL (already redacted by M1 logging; add a test for the new log lines).
+- [x] **Step 3:** Commit `feat(sync): QR and typed-code pairing`.
 
 ## Task 11: Discovery
 
-- [ ] **Step 1:** `Discovery` interface: `advertise(port)`, `stop()`, `Stream<PeerSighting>` (`deviceId`, `host`, `port`). `BonsoirDiscovery` implements it (`_snyby._tcp`, TXT `id`); `ManualPeers` lets the user add `ip:port`. Tests use a fake.
-- [ ] **Step 2:** iOS `Info.plist`: `NSLocalNetworkUsageDescription` ("SnyBy finds your other devices on this Wi-Fi to sync your music."), `NSBonjourServices = [_snyby._tcp]`, `NSCameraUsageDescription` ("SnyBy scans the pairing code shown on your other device."). Windows: no manifest change; document the firewall prompt in `docs/install-windows.md`.
-- [ ] **Step 3:** Commit `feat(sync): mDNS discovery and manual peers`.
+- [x] **Step 1:** `Discovery` interface: `advertise(port)`, `stop()`, `Stream<PeerSighting>` (`deviceId`, `host`, `port`). `BonsoirDiscovery` implements it (`_snyby._tcp`, TXT `id`); `ManualPeers` lets the user add `ip:port`. Tests use a fake.
+- [x] **Step 2:** iOS `Info.plist`: `NSLocalNetworkUsageDescription` ("SnyBy finds your other devices on this Wi-Fi to sync your music."), `NSBonjourServices = [_snyby._tcp]`, `NSCameraUsageDescription` ("SnyBy scans the pairing code shown on your other device."). Windows: no manifest change; document the firewall prompt in `docs/install-windows.md`.
+- [x] **Step 3:** Commit `feat(sync): mDNS discovery and manual peers`.
 
 ## Task 12: SyncService orchestration
 
-- [ ] **Step 1: Failing tests** with fakes for discovery, client and clock:
+- [x] **Step 1: Failing tests** with fakes for discovery, client and clock:
   - a sighting of a paired peer triggers a sync (pull changes, merge, file sync), at most one sync per peer at a time;
   - a local change triggers a sync with every reachable peer after a 2 s debounce;
   - PC: periodic sync every 60 s while peers are reachable; iOS: only while the app is in the foreground, wrapped in `IosBackground.run` (Task 12 Step 3);
   - status stream per peer: `idle`, `syncing (n/m files)`, `upToDate`, `offline`, `paused(reason)`, `error(message)`; activity rows written to `SyncLog`;
   - a peer that serves changes >24 h in the future: those rows skipped, status `error(clock)` for that peer.
-- [ ] **Step 2: Implement** `SyncService`; wire it in `AppServices` and `main.dart` (start after the library is ready; stop on dispose). The server listens only when at least one pairing exists.
-- [ ] **Step 3: `IosBackground`**: a method channel `snyby/background` with `begin`/`end` calling `UIApplication.beginBackgroundTask`/`endBackgroundTask` in `AppDelegate.swift` (about 20 lines); no-op on Windows. App lifecycle: pause sync on `AppLifecycleState.paused` (iOS) after the grace task ends.
-- [ ] **Step 4:** Commit `feat(sync): sync service`.
+- [x] **Step 2: Implement** `SyncService`; wire it in `AppServices` and `main.dart` (start after the library is ready; stop on dispose). The server listens only when at least one pairing exists.
+- [x] **Step 3: `IosBackground`**: a method channel `snyby/background` with `begin`/`end` calling `UIApplication.beginBackgroundTask`/`endBackgroundTask` in `AppDelegate.swift` (about 20 lines); no-op on Windows. App lifecycle: pause sync on `AppLifecycleState.paused` (iOS) after the grace task ends.
+- [x] **Step 4:** Commit `feat(sync): sync service`.
 
 ## Task 13: Opt-out
 
 Depends on **D3**.
 
-- [ ] **Step 1: Failing tests:** with "Keep a full copy of all music" on (default), every live track is wanted; with it off, tracks whose every playlist is opted out are not wanted and their store files are removed after confirmation; tracks in no playlist stay wanted. Preferences live in `device_prefs` (local, not synced).
-- [ ] **Step 2: Implement** in `FileSync` + repository prefs; UI in Task 15 (playlist menu "Don't keep on this device"; Sync › This device toggle).
-- [ ] **Step 3:** Commit `feat(sync): per-device playlist opt-out`.
+- [x] **Step 1: Failing tests:** with "Keep a full copy of all music" on (default), every live track is wanted; with it off, tracks whose every playlist is opted out are not wanted and their store files are removed after confirmation; tracks in no playlist stay wanted. Preferences live in `device_prefs` (local, not synced).
+- [x] **Step 2: Implement** in `FileSync` + repository prefs; UI in Task 15 (playlist menu "Don't keep on this device"; Sync › This device toggle).
+- [x] **Step 3:** Commit `feat(sync): per-device playlist opt-out`.
 
 ## Task 14: Clock recovery
 
 Depends on **D2**.
 
-- [ ] **Step 1: Failing tests:** wall clock >24 h behind the max persisted HLC → banner (already in M1) plus Settings action "Repair sync clock" enabled; repair re-stamps this device's rows whose group HLC is in the future (relative to the corrected wall clock) through the repository, so peers accept them; repair is refused while the wall clock still looks wrong.
-- [ ] **Step 2: Implement.** Commit `feat(sync): clock recovery`.
+- [x] **Step 1: Failing tests:** wall clock >24 h behind the max persisted HLC → banner (already in M1) plus Settings action "Repair sync clock" enabled; repair re-stamps this device's rows whose group HLC is in the future (relative to the corrected wall clock) through the repository, so peers accept them; repair is refused while the wall clock still looks wrong.
+- [x] **Step 2: Implement.** Commit `feat(sync): clock recovery`.
 
 ## Task 15: Sync UI
 
-- [ ] **Step 1: Sync page** (`lib/ui/sync/sync_page.dart`, mockups `UV-D-Sync` / `UV-M-Sync`): "Sync now"; paired devices with status dot and text, last sync, track count, "Unpair" in the device menu (confirm dialog: the device must re-pair in person); "Pair a new device" card; "Recent activity" from `SyncLog`; "This device": name (editable), "Keep a full copy of all music" toggle, storage bar (library size / free space).
-- [ ] **Step 2: Pair page:** Windows shows the QR + typed code + 6-digit confirmation and a countdown; iPhone has "Scan QR code" (`mobile_scanner`) and "Enter code"; both show the confirmation code and ask the user to check it matches before finishing.
-- [ ] **Step 3:** Navigation: add **Sync** to the sidebar and the phone tab bar (between Import and Settings); sidebar footer "Synced · n devices" with a status dot (mockup). Bulk-delete prompt dialog (Task 6) shown on any page. Playlist menu "Don't keep on this device" (Task 13).
-- [ ] **Step 4: Widget tests:** Sync page renders paired peers from a fake `SyncService`; Unpair asks for confirmation then calls `unpair`; bulk-delete dialog approve/reject call the service.
-- [ ] **Step 5:** Commit `feat(ui): sync screens`.
+- [x] **Step 1: Sync page** (`lib/ui/sync/sync_page.dart`, mockups `UV-D-Sync` / `UV-M-Sync`): "Sync now"; paired devices with status dot and text, last sync, track count, "Unpair" in the device menu (confirm dialog: the device must re-pair in person); "Pair a new device" card; "Recent activity" from `SyncLog`; "This device": name (editable), "Keep a full copy of all music" toggle, storage bar (library size / free space).
+- [x] **Step 2: Pair page:** Windows shows the QR + typed code + 6-digit confirmation and a countdown; iPhone has "Scan QR code" (`mobile_scanner`) and "Enter code"; both show the confirmation code and ask the user to check it matches before finishing.
+- [x] **Step 3:** Navigation: add **Sync** to the sidebar and the phone tab bar (between Import and Settings); sidebar footer "Synced · n devices" with a status dot (mockup). Bulk-delete prompt dialog (Task 6) shown on any page. Playlist menu "Don't keep on this device" (Task 13).
+- [x] **Step 4: Widget tests:** Sync page renders paired peers from a fake `SyncService`; Unpair asks for confirmation then calls `unpair`; bulk-delete dialog approve/reject call the service.
+- [x] **Step 5:** Commit `feat(ui): sync screens`.
 
 ## Task 16: Docs, acceptance, release
 
-- [ ] **Step 1:** `docs/install-ios.md`: Local Network and Camera prompts. `docs/install-windows.md`: firewall prompt on first sync (allow on private networks).
-- [ ] **Step 2: `docs/m2-acceptance.md`**, run by the user:
+- [x] **Step 1:** `docs/install-ios.md`: Local Network and Camera prompts. `docs/install-windows.md`: firewall prompt on first sync (allow on private networks).
+- [x] **Step 2: `docs/m2-acceptance.md`**, run by the user:
 
 | # | Devices | Check |
 |---|---|---|
