@@ -1,0 +1,65 @@
+{
+ "id": 6575789,
+ "title": "Random Access Memories",
+ "artist": {
+  "id": 27,
+  "name": "Daft Punk"
+ },
+ "nb_tracks": 3,
+ "type": "album",
+ "tracks": {
+  "data": [
+   {
+    "id": 67238728,
+    "readable": true,
+    "title": "Give Life Back to Music",
+    "title_short": "Give Life Back to Music",
+    "title_version": "",
+    "duration": 274,
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk"
+    },
+    "album": {
+     "id": 6575789,
+     "title": "Random Access Memories"
+    },
+    "type": "track"
+   },
+   {
+    "id": 67238729,
+    "readable": true,
+    "title": "The Game of Love",
+    "title_short": "The Game of Love",
+    "title_version": "",
+    "duration": 321,
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk"
+    },
+    "album": {
+     "id": 6575789,
+     "title": "Random Access Memories"
+    },
+    "type": "track"
+   },
+   {
+    "id": 67238730,
+    "readable": true,
+    "title": "Giorgio by Moroder",
+    "title_short": "Giorgio by Moroder",
+    "title_version": "",
+    "duration": 544,
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk"
+    },
+    "album": {
+     "id": 6575789,
+     "title": "Random Access Memories"
+    },
+    "type": "track"
+   }
+  ]
+ }
+}

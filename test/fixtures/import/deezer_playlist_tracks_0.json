@@ -1,0 +1,42 @@
+{
+ "data": [
+  {
+   "id": 116348632,
+   "readable": true,
+   "title": "Hey Jude (Remastered 2015)",
+   "title_short": "Hey Jude",
+   "title_version": "(Remastered 2015)",
+   "isrc": "GBUM71505902",
+   "duration": 429,
+   "artist": {
+    "id": 1,
+    "name": "The Beatles"
+   },
+   "album": {
+    "id": 12047956,
+    "title": "1 (Remastered 2015)"
+   },
+   "type": "track"
+  },
+  {
+   "id": 92551068,
+   "readable": true,
+   "title": "What a Wonderful World (Remastered)",
+   "title_short": "What a Wonderful World",
+   "title_version": "(Remastered)",
+   "isrc": "ES6601404373",
+   "duration": 140,
+   "artist": {
+    "id": 2337,
+    "name": "Louis Armstrong"
+   },
+   "album": {
+    "id": 9392704,
+    "title": "Georgia on My Mind (Remastered)"
+   },
+   "type": "track"
+  }
+ ],
+ "total": 4,
+ "next": "https://api.deezer.com/playlist/908622995/tracks?limit=100&index=2"
+}

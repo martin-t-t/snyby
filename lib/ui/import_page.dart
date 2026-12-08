@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
@@ -161,6 +162,21 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       body: ListView(padding: pad, children: [
         const PageTitle('Import'),
         const SizedBox(height: 16),
+        if (ref.watch(downloadsProvider) != null) ...[
+          _SourceCard(
+            icon: Icons.link_rounded,
+            title: 'Import from a link',
+            text: 'A playlist, album or song from Spotify, Deezer, YouTube '
+                'Music, Bandcamp or SoundCloud, or a CSV file. SnyBy finds '
+                'each song and downloads it.',
+            button: FilledButton.icon(
+              onPressed: () => context.push('/import/link'),
+              icon: const Icon(Icons.link_rounded, size: 18),
+              label: const Text('Paste a link'),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         sources,
         if (p != null) ...[
           const SizedBox(height: 16),

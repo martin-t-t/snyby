@@ -10,6 +10,8 @@ import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
 import '../data/repo/library_repository.dart';
+import '../import/import_service.dart';
+import '../import/sources.dart';
 import '../library/importer.dart';
 import 'download_queue.dart';
 import 'fetcher.dart';
@@ -54,8 +56,10 @@ class Downloads {
     this.soulseek,
     this.upgrade,
     this.replacer,
+    this.listReader,
+    Fetcher? fetcher,
     this.mobile = false,
-  });
+  }) : fetcher = fetcher ?? IoFetcher();
 
   final LibraryRepository repo;
   final Catalog catalog;
@@ -67,8 +71,24 @@ class Downloads {
   /// Fetches a chosen catalog song for "Pick another" (D7).
   final Future<void> Function(Track track, CatalogSong song)? replacer;
 
+  /// Bandcamp and SoundCloud lists (PC).
+  final YtDlpListReader? listReader;
+
+  /// Public pages and APIs read by imports.
+  final Fetcher fetcher;
+
   /// A phone: MP3 by default, and other devices download for it.
   final bool mobile;
+
+  /// Import from Spotify, Deezer, YouTube Music… (Task 11).
+  late final ImportService imports = ImportService(
+    repo: repo,
+    catalog: catalog,
+    spotify: SpotifyReader(fetcher),
+    deezer: DeezerReader(fetcher),
+    ytDlp: listReader,
+    add: add,
+  );
 
   static const forOthersKey = 'download_for_others';
 
@@ -149,6 +169,8 @@ class Downloads {
       soulseek: soulseek,
       upgrade: upgrade,
       replacer: replace,
+      listReader: YtDlpListReader(runner, () => tools.ensure(ToolId.ytDlp)),
+      fetcher: fetcher,
     );
   }
 
