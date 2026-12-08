@@ -46,10 +46,9 @@ class Device {
 
   Future<Track> track(String id) async => (await repo.trackById(id))!;
 
-  Future<Change> changeFor(String entity, String id) =>
-      (db.select(db.changes)
-            ..where((c) => c.entity.equals(entity) & c.entityId.equals(id)))
-          .getSingle();
+  Future<Change> changeFor(String entity, String id) async =>
+      (await db.select(db.changes).get())
+          .singleWhere((c) => c.entity == entity && c.entityId == id);
 }
 
 NewTrack _sample([String hash = '']) => NewTrack(
