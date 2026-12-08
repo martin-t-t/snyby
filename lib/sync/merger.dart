@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -92,9 +93,27 @@ class Merger {
   static const bulkDeleteLimit = 50;
   static const bulkDeleteWindow = Duration(hours: 24);
 
-  /// Applies one page in a single transaction.
+  /// One merge at a time: every peer syncs at once, and [_fromTrusted] /
+  /// [_newlyRevoked] belong to the page being applied.
+  Future<void> _busy = Future.value();
+
+  /// Applies one page in a single transaction. An approval of many
+  /// deletions lasts until the [lastPage] of that pull.
   Future<MergeResult> apply(List<ChangeRow> rows,
-      {required String fromPeer}) async {
+      {required String fromPeer, bool lastPage = true}) async {
+    final before = _busy;
+    final mine = Completer<void>();
+    _busy = mine.future;
+    await before;
+    try {
+      return await _apply(rows, fromPeer: fromPeer, lastPage: lastPage);
+    } finally {
+      mine.complete();
+    }
+  }
+
+  Future<MergeResult> _apply(List<ChangeRow> rows,
+      {required String fromPeer, required bool lastPage}) async {
     final reason = (await peers.peer(fromPeer))?.pausedReason;
     if (reason == PauseReason.bulkDelete ||
         reason == PauseReason.bulkDeleteRejected ||
@@ -135,7 +154,7 @@ class Merger {
         ..paused = true
         ..blockedDeletes = e.count;
     }
-    if (approved) await peers.resume(fromPeer);
+    if (approved && lastPage) await peers.resume(fromPeer);
     for (final id in List.of(_newlyRevoked)) {
       if (await peers.peer(id) != null) {
         await peers.pause(id, PauseReason.revoked);
@@ -413,12 +432,21 @@ final Map<String, _Entity> _entities = {
         db.into(db.wantedSongs).insertOnConflictUpdate(
             WantedSong.fromJson(r).toCompanion(false)),
     // A song only moves forward: resolved beats any other state whatever the
-    // HLCs; between two resolutions the newer wins.
+    // HLCs; between two resolutions the newer wins. Exception: the song was
+    // added again after its track was deleted (a later addedAt), which
+    // starts it over.
     prefer: (group, local, incoming) {
       if (group != 'stateHlc') return null;
       final l = local['state'] == WantedState.resolved;
       final i = incoming['state'] == WantedState.resolved;
-      return l == i ? null : i;
+      if (l == i) return null;
+      final la = (local['addedAt'] as num?) ?? 0;
+      final ia = (incoming['addedAt'] as num?) ?? 0;
+      if (la != ia) {
+        // The re-added (later) side wins unless it is itself resolved by now.
+        return i ? ia >= la : ia > la;
+      }
+      return i;
     },
   ),
   SyncEntity.trackStats: _Entity(

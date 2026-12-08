@@ -100,6 +100,20 @@ class FileSync {
   Future<void> _one(WantedFile f, Future<void> Function(String, File) fetch,
       FileSyncResult result) async {
     if (!isHexSha256(f.hash) || !ContentStore.isAudioExtension(f.ext)) return;
+    // Several peers sync at once: one download per file, or two of them
+    // would append to the same partial file.
+    if (!_inFlight.add(f.hash)) return;
+    try {
+      await _fetchOne(f, fetch, result);
+    } finally {
+      _inFlight.remove(f.hash);
+    }
+  }
+
+  final _inFlight = <String>{};
+
+  Future<void> _fetchOne(WantedFile f,
+      Future<void> Function(String, File) fetch, FileSyncResult result) async {
     final part = File(p.join(partialDir, '${f.hash}.part'));
     try {
       await fetch(f.hash, part);
@@ -148,7 +162,11 @@ class FileSync {
     // track that was upgraded (here or on another device).
     final superseded = await db.customSelect(
       "SELECT f.path FROM local_files f WHERE f.source = 'store' "
-      'AND EXISTS (SELECT 1 FROM tracks o WHERE o.original_hash = f.content_hash) '
+      // Only once the new file is here: if its download failed, the old one
+      // keeps the song playable until a later sync brings it.
+      'AND EXISTS (SELECT 1 FROM tracks o WHERE o.original_hash = f.content_hash '
+      'AND EXISTS (SELECT 1 FROM local_files n WHERE n.content_hash = '
+      'o.content_hash AND n.excluded = 0 AND n.missing = 0)) '
       'AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.content_hash = f.content_hash)',
       readsFrom: {db.tracks, db.localFiles},
     ).get();

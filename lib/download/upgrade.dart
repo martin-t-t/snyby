@@ -384,8 +384,17 @@ class UpgradeService {
   Future<File?> _download(SoulseekSource c, UpgradeCandidate cand) async {
     final job = Directory(p.join(jobsRoot.path, 'slsk-${newId()}'));
     await job.create(recursive: true);
-    return c.download(cand.response.username, cand.file,
-        into: job, timeout: transferTimeout);
+    File? got;
+    try {
+      got = await c.download(cand.response.username, cand.file,
+          into: job, timeout: transferTimeout);
+    } finally {
+      // A failed try leaves nothing behind (its partial file included).
+      if (got == null && await job.exists()) {
+        await job.delete(recursive: true);
+      }
+    }
+    return got;
   }
 
   Future<void> _swap(Track track, WantedSong song, File got) async {

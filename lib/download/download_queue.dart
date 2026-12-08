@@ -64,7 +64,9 @@ Future<void> applyCatalogTags(
     LibraryRepository repo, String trackId, WantedSong song,
     {bool force = false}) async {
   final t = await repo.trackById(trackId);
-  if (t == null) return;
+  // Never on a deleted track: a fresh stamp would bring it back on every
+  // device when they sync.
+  if (t == null || t.deleted) return;
   final untagged = t.artist.isEmpty || t.title == 'tagged' || t.title.isEmpty;
   if (force || untagged) {
     if (t.title != song.title ||
