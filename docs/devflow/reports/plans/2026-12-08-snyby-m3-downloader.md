@@ -103,8 +103,8 @@
 - [x] Commit `feat(download): queue`.
 
 ### Task 7: Requests from the iPhone (PC queue)
-- [ ] Failing tests (M2 two-device harness): a wanted song added on device A (no downloader) syncs to PC B, B claims and resolves it, A gets the track and the playlist item turns into a normal track; two PCs claim → one download.
-- [ ] Commit `feat(download): downloads for other devices`.
+- [x] Failing tests (M2 two-device harness): a wanted song added on device A (no downloader) syncs to PC B, B claims and resolves it, A gets the track and the playlist item turns into a normal track; two PCs claim → one download.
+- [x] Commit `feat(download): downloads for other devices`.
 
 ### Task 8: Soulseek on the PC (slskd)
 - [ ] Failing tests with a fake slskd REST API: ToolManager installs slskd (pinned SHA-256); SnyBy writes its config (user's credentials, **no shared folders**, listen port, UPnP on, web API bound to localhost with a random key kept out of logs); login status shown; search, enqueue download, follow progress, cancel.

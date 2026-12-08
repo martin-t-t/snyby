@@ -145,8 +145,10 @@ class DownloadQueue {
     this.networkRetry = const Duration(minutes: 1),
     this.staleClaim = const Duration(minutes: 30),
     this.maxFailures = 3,
+    Future<bool> Function()? downloadForOthers,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  })  : _now = now ?? DateTime.now,
+        _forOthers = downloadForOthers ?? (() async => true);
 
   final LibraryRepository repo;
   final SongDownloader downloader;
@@ -159,6 +161,9 @@ class DownloadQueue {
   final Duration staleClaim;
   final int maxFailures;
   final DateTime Function() _now;
+
+  /// Settings › "Download songs added on other devices" (on by default).
+  final Future<bool> Function() _forOthers;
 
   String get deviceId => repo.deviceId;
   AppDatabase get _db => repo.db;
@@ -303,17 +308,25 @@ class DownloadQueue {
   }
 
   /// Oldest song this device may take: unclaimed, its own claim (restart),
-  /// or a claim gone stale.
+  /// a claim gone stale, or one held by a device removed from the library
+  /// (R15). Songs added elsewhere only when [_forOthers] allows it.
   Future<WantedSong?> _nextCandidate() async {
     final staleBefore = _now().subtract(staleClaim).millisecondsSinceEpoch;
+    final revoked = (await _db.select(_db.revokedDevices).get())
+        .map((r) => r.deviceId)
+        .toList();
+    final others = await _forOthers();
     final rows = await (_db.select(_db.wantedSongs)
-          ..where((w) =>
-              w.deleted.equals(false) &
-              (w.state.equals(WantedState.wanted) |
-                  (w.state.equals(WantedState.downloading) &
-                      (w.claimedBy.equals(deviceId) |
-                          w.claimedBy.isNull() |
-                          w.claimedAt.isSmallerThanValue(staleBefore)))))
+          ..where((w) {
+            var free = w.claimedBy.equals(deviceId) |
+                w.claimedBy.isNull() |
+                w.claimedAt.isSmallerThanValue(staleBefore);
+            if (revoked.isNotEmpty) free = free | w.claimedBy.isIn(revoked);
+            final open = w.deleted.equals(false) &
+                (w.state.equals(WantedState.wanted) |
+                    (w.state.equals(WantedState.downloading) & free));
+            return others ? open : open & w.addedBy.equals(deviceId);
+          })
           ..orderBy([(w) => OrderingTerm(expression: w.addedAt)]))
         .get();
     for (final w in rows) {
