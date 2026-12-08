@@ -1,10 +1,13 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../app/services.dart';
 import '../app/theme.dart';
+import '../core/library_location.dart';
 import '../providers.dart';
 import 'downloads/download_settings.dart';
 import 'sync/sync_prompts.dart';
@@ -25,7 +28,16 @@ class SettingsPage extends ConsumerWidget {
     final library = UvCard(gap: 4, children: [
       const SectionTitle('Library'),
       CardRow(label: 'Device name', sub: s.identity.deviceName),
-      CardRow(label: 'Library folder', sub: s.paths.libraryRoot),
+      CardRow(
+        label: 'Library folder',
+        sub: s.paths.libraryRoot,
+        trailing: Platform.isWindows
+            ? OutlinedButton(
+                style: smallPill,
+                onPressed: () => changeLibraryFolder(context, s),
+                child: const Text('Change…'))
+            : null,
+      ),
       CardRow(
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
@@ -147,4 +159,62 @@ class _LogsPage extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Settings › Library folder › Change… (Windows): the files move when SnyBy
+/// starts again, before the library opens.
+Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
+  final picked = (await FilePicker.pickDirectory(
+          dialogTitle: 'Where should SnyBy keep your music?'))
+      ?.toFilePath();
+  if (picked == null || !context.mounted) return;
+  final from = s.paths.libraryRoot;
+  final to = libraryFolderIn(picked);
+  final error = await checkLibraryFolder(to, from: from);
+  if (!context.mounted) return;
+  if (error != null) {
+    await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: const Text('Choose another folder'),
+              content: Text(error),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('OK')),
+              ],
+            ));
+    return;
+  }
+  final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: const Text('Move your music?'),
+            content: Text('SnyBy restarts, then moves your music to\n$to\n\n'
+                'Folders you added with "Add a folder" stay where they are.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('Cancel')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Restart and move')),
+            ],
+          ));
+  if (ok != true) return;
+  await LibraryLocation(s.paths.appSupport)
+      .write(LibrarySetting(root: to, moveFrom: from));
+  await restartSnyBy(s);
+}
+
+/// Starts a new SnyBy and quits this one.
+Future<void> restartSnyBy(AppServices s) async {
+  try {
+    await s.downloads?.dispose();
+  } on Object {
+    // Quitting anyway.
+  }
+  await Process.start(Platform.resolvedExecutable, const [],
+      mode: ProcessStartMode.detached);
+  exit(0);
 }

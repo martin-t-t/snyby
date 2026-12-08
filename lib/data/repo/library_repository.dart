@@ -252,6 +252,20 @@ class LibraryRepository {
         return row;
       });
 
+  /// Sets a length the file's tags did not give (a downloaded song: the
+  /// catalog knows it).
+  Future<Track> setTrackDuration(String id, int durationMs) =>
+      db.transaction(() async {
+        final existing = await trackById(id);
+        if (existing == null) throw StateError('no track $id');
+        final h = clock.send().toString();
+        await (db.update(db.tracks)..where((t) => t.id.equals(id))).write(
+            TracksCompanion(hlc: Value(h), durationMs: Value(durationMs)));
+        final row = (await trackById(id))!;
+        await _recordTrack(row);
+        return row;
+      });
+
   /// Tombstones the track. File cleanup is `LibraryService.deleteTrack`'s job.
   Future<void> deleteTrack(String id) => db.transaction(() async {
         final existing = await trackById(id);

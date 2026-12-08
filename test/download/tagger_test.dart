@@ -74,9 +74,12 @@ void main() {
     expect(args, isNot(contains('attached_pic')));
     final meta = File(p.join(job.path, 'tags.ffmeta')).readAsStringSync();
     expect(meta, startsWith(';FFMETADATA1\n'));
-    expect(meta, contains(r'title=Get Lucky \= 1\; \#1'));
-    expect(meta, contains('track=8'));
-    expect(meta, contains('date=2013'));
+    // Upper-case Vorbis comment names: some readers know only those.
+    expect(meta, contains(r'TITLE=Get Lucky \= 1\; \#1'));
+    expect(meta, contains('ARTIST=Daft Punk'));
+    expect(meta, contains('TRACKNUMBER=8'));
+    expect(meta, contains('DATE=2013'));
+    expect(meta, isNot(contains('title=')));
     expect(meta, isNot(contains('METADATA_BLOCK_PICTURE')));
   });
 

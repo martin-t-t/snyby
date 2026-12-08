@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'library_location.dart';
+
 /// Where SnyBy keeps its files on the current platform.
 class PlatformPaths {
   PlatformPaths({required this.libraryRoot, required this.appSupport});
@@ -19,7 +21,9 @@ class PlatformPaths {
     final support = (await getApplicationSupportDirectory()).path;
     final String root;
     if (Platform.isWindows) {
-      root = p.join(Platform.environment['USERPROFILE']!, 'Music', 'SnyBy');
+      // Chosen on first start (LibrarySetup), else the old default.
+      root = (await LibraryLocation(support).read()).root ??
+          LibraryLocation.defaultRoot();
     } else {
       root = p.join((await getApplicationDocumentsDirectory()).path, 'SnyBy');
     }

@@ -50,6 +50,9 @@ class LibraryPage extends StatelessWidget {
                 ? const TabBar(
                     isScrollable: true,
                     labelPadding: EdgeInsets.only(right: 24),
+                    // The hover box would cover the label and the gap
+                    // after it, lopsided: the underline is enough.
+                    overlayColor: WidgetStatePropertyAll(Colors.transparent),
                     tabs: tabs)
                 : TabBar(
                     isScrollable: true,

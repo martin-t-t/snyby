@@ -293,6 +293,7 @@ class Downloads {
       repo.setPref(soulseekCellularKey, on ? '1' : '0');
 
   Future<void> start() async {
+    await _repairDownloadedTags();
     await queue?.start();
     final u = upgrade;
     if (u != null) {
@@ -300,6 +301,21 @@ class Downloads {
         unawaited(_runUpgrades());
       });
       Timer(const Duration(minutes: 1), () => unawaited(_runUpgrades()));
+    }
+  }
+
+  /// Songs downloaded before 0.4.1 may show the file name ("tagged") and no
+  /// artist or length: their Vorbis tags were not read. Fix them from the
+  /// catalog data kept with the wanted song.
+  Future<void> _repairDownloadedTags() async {
+    try {
+      for (final w in await repo.watchWanted().first) {
+        final id = w.resolvedTrackId;
+        if (w.state != WantedState.resolved || id == null) continue;
+        await applyCatalogTags(repo, id, w);
+      }
+    } on Object catch (e, st) {
+      _log.warning('could not repair downloaded tags', e, st);
     }
   }
 
