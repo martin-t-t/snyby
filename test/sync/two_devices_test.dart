@@ -139,6 +139,21 @@ void main() {
     expect(await File(path).readAsBytes(), await File(_fixture).readAsBytes());
   });
 
+  test('a device says whether it has a file', () async {
+    await importOnA();
+    final client = PeerClient(
+        credentials: b.creds,
+        host: '127.0.0.1',
+        port: a.server.port!,
+        peerFingerprint: a.creds.fingerprint);
+    try {
+      expect(await client.hasFile(hash), isTrue);
+      expect(await client.hasFile('f' * 64), isFalse);
+    } finally {
+      client.close();
+    }
+  });
+
   test('an interrupted download resumes with a Range request', () async {
     await importOnA();
     final bytes = await File(_fixture).readAsBytes();

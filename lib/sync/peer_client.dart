@@ -16,6 +16,9 @@ abstract class PeerLink {
   Future<ChangePage> fetchChanges(int after, {int? nowMillis});
   Future<void> downloadFile(String hash, File dest);
 
+  /// Whether the peer has a copy of the content [hash].
+  Future<bool> hasFile(String hash);
+
   /// Tells the peer this device has new changes.
   Future<void> nudge();
   void close();
@@ -104,6 +107,21 @@ class PeerClient implements PeerLink {
       await sink.addStream(res.timeout(idleTimeout));
     } finally {
       await sink.close();
+    }
+  }
+
+  @override
+  Future<bool> hasFile(String hash) async {
+    final req = await _http.headUrl(_uri('/files/$hash'));
+    final res = await req.close().timeout(idleTimeout);
+    await res.drain<void>();
+    switch (res.statusCode) {
+      case HttpStatus.ok:
+        return true;
+      case HttpStatus.notFound:
+        return false;
+      default:
+        throw PeerException('HEAD /files/$hash: HTTP ${res.statusCode}');
     }
   }
 

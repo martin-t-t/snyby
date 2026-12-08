@@ -120,7 +120,20 @@ void main() {
     expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isTrue);
     expect((await optOut.removableTracks()).map((x) => x.id), [t[0].id]);
 
-    expect(await optOut.removeUnwanted(store), 1);
+    // Nobody else has it: kept.
+    expect(await optOut.removeUnwanted(store, heldElsewhere: (_) async => false),
+        (removed: 0, kept: 1));
+    expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isTrue);
+
+    final asked = <String>[];
+    expect(
+        await optOut.removeUnwanted(store,
+            heldElsewhere: (h) async {
+              asked.add(h);
+              return true;
+            }),
+        (removed: 1, kept: 0));
+    expect(asked, [hashOf(0)]);
     expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isFalse);
     expect(await File(store.objectPath(hashOf(1), 'mp3')).exists(), isTrue);
     expect(await ext.exists(), isTrue);
@@ -136,7 +149,7 @@ void main() {
     final t = await library();
     await stored(0);
     await optOut.setKeepFullCopy(false);
-    await optOut.removeUnwanted(store);
+    await optOut.removeUnwanted(store, heldElsewhere: (_) async => true);
     expect((await files.wanted()).map((w) => w.hash), isNot(contains(hashOf(0))));
     await optOut.setKeepFullCopy(true);
     expect((await files.wanted()).map((w) => w.hash), contains(hashOf(0)));

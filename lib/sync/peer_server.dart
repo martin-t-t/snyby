@@ -17,6 +17,7 @@ final _log = Logger('sync.server');
 /// - `GET /changes?after=<seq>`: this device's change log after `seq`, in
 ///   pages of [kChangePageSize];
 /// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`;
+/// - `HEAD /files/<hash>`: 200 if this device has that file, else 404;
 /// - `POST /nudge`: "I have new changes", so the caller gets pulled soon.
 ///
 /// Mutual TLS: the TLS context trusts exactly the paired devices'
@@ -140,6 +141,14 @@ class PeerServer {
       } else if (req.method == 'POST' && req.uri.path == '/nudge') {
         res.statusCode = HttpStatus.noContent;
         onNudge?.call(peer.deviceId);
+      } else if (req.method == 'HEAD' &&
+          req.uri.pathSegments.length == 2 &&
+          req.uri.pathSegments[0] == 'files') {
+        final hash = req.uri.pathSegments[1];
+        final has = isHexSha256(hash) &&
+            await _isLive(hash) &&
+            await resolvePath(hash) != null;
+        res.statusCode = has ? HttpStatus.ok : HttpStatus.notFound;
       } else if (req.method != 'GET') {
         res.statusCode = HttpStatus.methodNotAllowed;
       } else {

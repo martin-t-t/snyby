@@ -108,9 +108,18 @@ class OptOut {
   /// Deletes the store copies of [removableTracks] (after the user
   /// confirmed). Files in referenced folders are never touched. The tracks
   /// stay in the library and come back if the setting changes.
-  Future<int> removeUnwanted(ContentStore store) async {
-    var removed = 0;
+  ///
+  /// A copy is deleted only when [heldElsewhere] confirms another device has
+  /// the file: it may be the only one (an import that never synced). Those
+  /// are kept, and counted in `kept`.
+  Future<({int removed, int kept})> removeUnwanted(ContentStore store,
+      {required Future<bool> Function(String hash) heldElsewhere}) async {
+    var removed = 0, kept = 0;
     for (final t in await removableTracks()) {
+      if (!await heldElsewhere(t.contentHash)) {
+        kept++;
+        continue;
+      }
       await store.remove(t.contentHash, t.fileExt);
       await (db.delete(db.localFiles)
             ..where((f) =>
@@ -118,6 +127,6 @@ class OptOut {
           .go();
       removed++;
     }
-    return removed;
+    return (removed: removed, kept: kept);
   }
 }
