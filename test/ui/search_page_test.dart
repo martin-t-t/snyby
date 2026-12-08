@@ -70,6 +70,10 @@ void main() {
 
   testWidgets('search shows songs, albums and the top artist; "+" adds',
       (tester) async {
+    // Tall enough for the legal line under the results.
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await setUpServices(tester);
     await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
     await tester.enterText(find.byType(TextField), 'daft punk');
