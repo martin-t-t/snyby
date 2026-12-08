@@ -79,8 +79,8 @@
 ## M3a: tasks
 
 ### Task 1: Schema v3, wanted songs
-- [ ] Failing tests: v2 → v3 migration; `wanted_songs` and the new `playlist_items.wantedId` go through the repository (HLC + change rows) and the merger (per-group LWW; `state` only moves forward); resolving a wanted song re-points every playlist item and keeps the order; the same `videoId` added twice gives one wanted song (deterministic id); a pending item can be removed from a playlist like any item.
-- [ ] Commit `feat(data): wanted songs and pending playlist items`.
+- [x] Failing tests: v2 → v3 migration; `wanted_songs` and the new `playlist_items.wantedId` go through the repository (HLC + change rows) and the merger (per-group LWW; `state` only moves forward); resolving a wanted song re-points every playlist item and keeps the order; the same `videoId` added twice gives one wanted song (deterministic id); a pending item can be removed from a playlist like any item.
+- [x] Commit `feat(data): wanted songs and pending playlist items`.
 
 ### Task 2: YouTube Music catalog client
 - [ ] Failing tests against recorded InnerTube JSON fixtures: search returns songs, albums and artists (title, artists, album, duration, thumbnails, `videoId` / `browseId`); album page returns its tracks in order; artist page returns top songs and albums; unavailable or video-only items are filtered out; parse errors are reported without crashing.

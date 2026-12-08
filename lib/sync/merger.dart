@@ -243,7 +243,9 @@ class Merger {
       var changed = false;
       for (final MapEntry(key: hlcField, value: fields)
           in entity.groups.entries) {
-        if (_newer(incoming[hlcField] as String?, local[hlcField] as String?)) {
+        final take = entity.prefer?.call(hlcField, local, incoming) ??
+            _newer(incoming[hlcField] as String?, local[hlcField] as String?);
+        if (take) {
           merged[hlcField] = incoming[hlcField];
           for (final f in fields) {
             merged[f] = incoming[f];
@@ -307,6 +309,7 @@ class _Entity {
     required this.load,
     required this.save,
     this.countsTombstones = false,
+    this.prefer,
   });
 
   /// HLC field → the fields it stamps. Key fields belong to no group.
@@ -315,6 +318,11 @@ class _Entity {
       AppDatabase db, Map<String, dynamic> incoming) load;
   final Future<void> Function(AppDatabase db, Map<String, dynamic> row) save;
   final bool countsTombstones;
+
+  /// Overrides last-writer-wins for one group: true takes the incoming
+  /// group, false keeps the local one, null falls back to the newer HLC.
+  final bool? Function(String hlcField, Map<String, dynamic> local,
+      Map<String, dynamic> incoming)? prefer;
 }
 
 final Map<String, _Entity> _entities = {
@@ -363,7 +371,10 @@ final Map<String, _Entity> _entities = {
   ),
   SyncEntity.playlistItems: _Entity(
     groups: const {
-      'hlc': ['deleted', 'playlistId', 'trackId', 'position'],
+      'hlc': ['deleted', 'playlistId', 'position'],
+      // What the item plays (M3). Null on rows from M2 devices, so their
+      // writes never undo a resolution.
+      'targetHlc': ['trackId', 'wantedId'],
     },
     load: (db, p) async => (await (db.select(db.playlistItems)
               ..where((t) => t.id.equals(p['id'] as String)))
@@ -372,6 +383,36 @@ final Map<String, _Entity> _entities = {
     save: (db, r) => db
         .into(db.playlistItems)
         .insertOnConflictUpdate(PlaylistItem.fromJson(r)),
+  ),
+  SyncEntity.wantedSongs: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'sourceKey',
+        'title',
+        'artist',
+        'album',
+        'durationMs',
+        'coverUrl',
+        'addedAt',
+        'addedBy',
+      ],
+      'stateHlc': ['state', 'claimedBy', 'claimedAt', 'resolvedTrackId'],
+    },
+    load: (db, p) async => (await (db.select(db.wantedSongs)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) =>
+        db.into(db.wantedSongs).insertOnConflictUpdate(WantedSong.fromJson(r)),
+    // A song only moves forward: resolved beats any other state whatever the
+    // HLCs; between two resolutions the newer wins.
+    prefer: (group, local, incoming) {
+      if (group != 'stateHlc') return null;
+      final l = local['state'] == WantedState.resolved;
+      final i = incoming['state'] == WantedState.resolved;
+      return l == i ? null : i;
+    },
   ),
   SyncEntity.trackStats: _Entity(
     groups: const {

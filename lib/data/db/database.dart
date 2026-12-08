@@ -20,7 +20,11 @@ part 'database.g.dart';
   TrustedDevices,
   RevokedDevices,
   SyncLog,
+  WantedSongs,
 ])
+const _idxItemsWanted =
+    'CREATE INDEX idx_pl_items_wanted ON playlist_items(wanted_id)';
+
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
@@ -30,7 +34,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -46,6 +50,7 @@ class AppDatabase extends _$AppDatabase {
               'CREATE INDEX idx_pl_items ON playlist_items(playlist_id, position)');
           await customStatement(
               'CREATE INDEX idx_local_files_hash ON local_files(content_hash)');
+          await customStatement(_idxItemsWanted);
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) {
@@ -54,6 +59,13 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(trustedDevices);
             await m.createTable(revokedDevices);
             await m.createTable(syncLog);
+          }
+          if (from < 3) {
+            // M3: wanted songs; playlist items can wait for one.
+            await m.createTable(wantedSongs);
+            await m.addColumn(playlistItems, playlistItems.targetHlc);
+            await m.addColumn(playlistItems, playlistItems.wantedId);
+            await customStatement(_idxItemsWanted);
           }
         },
         beforeOpen: (details) async {
