@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/hlc.dart';
@@ -14,6 +15,7 @@ import '../library/importer.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
 import '../player/player_service.dart';
+import '../sync/credentials.dart';
 
 /// Everything the UI needs, built once at startup (overridable in tests).
 class AppServices {
@@ -28,6 +30,7 @@ class AppServices {
     required this.player,
     required this.log,
     required this.tags,
+    required this.credentials,
   });
 
   final PlatformPaths paths;
@@ -38,6 +41,9 @@ class AppServices {
   final Importer importer;
   final LibraryService library;
   final PlayerService player;
+
+  /// This device's TLS identity for sync (M2).
+  final DeviceCredentials credentials;
   final AppLog log;
   final TagReader tags;
 
@@ -48,6 +54,12 @@ class AppServices {
   }) async {
     final db = AppDatabase.file(File(p.join(paths.appSupport, 'snyby.db')));
     final identity = await DeviceIdentity.loadOrCreate(db);
+    final credentials = await loadOrCreateCredentials(
+      keys: const SecureKeyStore(),
+      certFile: File(p.join(paths.appSupport, 'device_cert.pem')),
+      deviceId: identity.deviceId,
+      onWarning: Logger('sync').warning,
+    );
     final clock = HlcClock(identity.deviceId);
     await LibraryRepository.seedClock(db, clock);
     final repo = LibraryRepository(db, clock, deviceId: identity.deviceId);
@@ -68,6 +80,7 @@ class AppServices {
       player: player,
       log: log,
       tags: tags,
+      credentials: credentials,
     );
   }
 
