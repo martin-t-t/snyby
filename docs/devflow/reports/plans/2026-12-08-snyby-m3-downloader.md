@@ -143,8 +143,8 @@
 ## M3b: the iPhone downloads by itself
 
 ### Task 13: YouTube extraction in Dart
-- [ ] Failing tests with recorded player responses: audio-only stream selection (Opus/AAC); YouTube's JavaScript challenge solved in a JS engine (JavaScriptCore through a Flutter plugin on iOS; tests use a desktop JS engine or recorded solutions); resumable download with Range; errors classified (bot check, region, age, unavailable).
-- [ ] The iPhone downloads its own wanted songs per D6, falling back to the PC queue. Commit `feat(download): YouTube downloads on iPhone`.
+- [x] Failing tests: audio-only stream selection (AAC first: the iPhone plays and tags it natively; then Opus); resumable download in 10 MB ranges against a local server (resume, server ignoring ranges, dropped connection, 403/429 as bot check, cancel); errors classified (bot check, unavailable, network). ~~YouTube's JavaScript challenge solved in a JS engine~~ *Stream URLs come from youtube_explode_dart with YouTube's iOS and Android VR player clients, which return direct URLs with no challenge to solve; no JS engine on the phone. If YouTube changes that, the songs fall back to the PC.*
+- [x] The iPhone downloads its own wanted songs per D6 (one at a time; songs in no playlist or in a kept playlist, or all with "Keep a full copy"), falling back to the PC queue: a song it cannot get, or a big import (more than 25 songs, unless "Download on this iPhone" is switched on), is left to the PC (device pref `download_deferred`) and shows "Waiting for a device". Catalog tags go into the library after import. "Download songs added on other devices" is off on the iPhone by default. Commit `feat(download): YouTube downloads on iPhone`.
 
 ### Task 14: Soulseek client in Dart
 - [ ] Failing tests against a fake Soulseek server and peer: login, search, results, peer connection (direct, then indirect through the server when firewalled), queue position, transfer, resume; **no shared folders** (always answers "0 files"); clean shutdown when the app is backgrounded.

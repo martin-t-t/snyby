@@ -23,13 +23,19 @@ void main() {
   late DownloadQueue q;
   late DateTime now;
 
-  DownloadQueue queue({int concurrency = 2}) => DownloadQueue(
+  DownloadQueue queue(
+          {int concurrency = 2,
+          Future<bool> Function(WantedSong song)? accept,
+          bool handOffFailures = false}) =>
+      DownloadQueue(
         repo: repo,
         downloader: dl,
         importer: imp,
         jobsRoot: Directory(p.join(tmp.path, 'jobs')),
         concurrency: concurrency,
         startGap: Duration.zero,
+        accept: accept,
+        handOffFailures: handOffFailures,
         now: () => now,
       );
 
@@ -204,5 +210,59 @@ void main() {
     expect(q.state.userPaused, isTrue);
     q.resume();
     await until(() async => await stateOf(w) == WantedState.resolved);
+  });
+
+  group('iPhone (M3b)', () {
+    test('only songs it accepts are taken; the rest wait', () async {
+      await q.dispose();
+      q = queue(accept: (w) async => w.title != 'Skip');
+      final skip = await want('Skip');
+      final take = await want('Take');
+      await q.start();
+      await until(() async => await stateOf(take) == WantedState.resolved);
+      expect(dl.started, ['Take']);
+      expect(await stateOf(skip), WantedState.wanted);
+      expect((await repo.wantedById(skip.id))!.claimedBy, isNull);
+    });
+
+    test('a song it cannot get is left to the PC, not "not found"',
+        () async {
+      await q.dispose();
+      q = queue(handOffFailures: true);
+      final gone = await want('Gone');
+      final flaky = await want('Flaky');
+      dl.outcomes['Gone'] = [_e(DownloadErrorKind.unavailable)];
+      dl.outcomes['Flaky'] =
+          List.filled(3, _e(DownloadErrorKind.failed), growable: true);
+      await q.start();
+      await until(() async => (await q.deferred()).length == 2);
+      expect(await stateOf(gone), WantedState.wanted);
+      expect(await stateOf(flaky), WantedState.wanted);
+      expect((await repo.wantedById(gone.id))!.claimedBy, isNull);
+      // Never tried again here…
+      await q.pump();
+      expect(dl.started.where((t) => t == 'Gone'), hasLength(1));
+      // …unless asked.
+      await q.retry(gone.id);
+      await until(() async => await stateOf(gone) == WantedState.resolved);
+      expect(await q.deferred(), {flaky.id});
+    });
+
+    test('deferred songs (a big import) are left to the PC', () async {
+      dl.autoOpen = false;
+      final a = await want('A');
+      final b = await want('B');
+      await q.defer([b.id]);
+      await q.start();
+      await until(() => dl.started.isNotEmpty);
+      expect(dl.started, ['A']);
+      // Deferring a running download stops it and frees the claim.
+      await q.defer([a.id]);
+      await until(() => q.state.active.isEmpty);
+      await until(() async =>
+          (await repo.wantedById(a.id))!.claimedBy == null);
+      expect(await stateOf(a), WantedState.wanted);
+      expect(dl.started, ['A']);
+    });
   });
 }

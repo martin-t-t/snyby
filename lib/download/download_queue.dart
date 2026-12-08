@@ -27,23 +27,33 @@ abstract interface class SongDownloader {
 
 /// Puts a downloaded file into the library; returns its track id.
 abstract interface class SongImporter {
-  Future<String> importDownloaded(File file);
+  Future<String> importDownloaded(File file, {WantedSong? song});
 }
 
 /// [SongImporter] over the library's [Importer] (moves the file into the
 /// store).
 class LibrarySongImporter implements SongImporter {
-  LibrarySongImporter(this.importer);
+  LibrarySongImporter(this.importer, {this.catalogTags = false});
   final Importer importer;
 
+  /// Sets the library's title, artist and album from the catalog after
+  /// import (the iPhone has no ffmpeg to write them into the file).
+  final bool catalogTags;
+
   @override
-  Future<String> importDownloaded(File file) async {
+  Future<String> importDownloaded(File file, {WantedSong? song}) async {
     final r = await importer.importFile(file.path,
         origin: ImportOrigin.userImport, moveIntoStore: true);
     final id = r.trackId;
     if (id == null || r.status == ImportStatus.failed) {
       throw DownloadException(
           DownloadErrorKind.failed, 'import failed: ${r.reason}');
+    }
+    if (catalogTags && song != null && r.status == ImportStatus.imported) {
+      await importer.repo.updateTrackTags(id,
+          title: song.title,
+          artist: song.artist,
+          album: song.album.isEmpty ? null : song.album);
     }
     return id;
   }
@@ -146,6 +156,8 @@ class DownloadQueue {
     this.staleClaim = const Duration(minutes: 30),
     this.maxFailures = 3,
     Future<bool> Function()? downloadForOthers,
+    this.accept,
+    this.handOffFailures = false,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         _forOthers = downloadForOthers ?? (() async => true);
@@ -165,10 +177,21 @@ class DownloadQueue {
   /// Settings › "Download songs added on other devices" (on by default).
   final Future<bool> Function() _forOthers;
 
+  /// Songs this device downloads for itself (the iPhone: only songs it
+  /// keeps, decision D6). Others are left to another device.
+  final Future<bool> Function(WantedSong song)? accept;
+
+  /// The iPhone: a song it cannot get is left to the PC ("Waiting for a
+  /// device") instead of turning "Not found".
+  final bool handOffFailures;
+
   String get deviceId => repo.deviceId;
   AppDatabase get _db => repo.db;
 
   static const _failuresKey = 'download_failures';
+
+  /// Songs this device leaves to another one (device pref, never synced).
+  static const deferredKey = 'download_deferred';
 
   final _running = <String, _Job>{};
   final _state = StreamController<QueueState>.broadcast();
@@ -235,6 +258,7 @@ class DownloadQueue {
   /// "Search again" on a not-found song.
   Future<void> retry(String wantedId) async {
     await _clearFailures(wantedId);
+    await undefer([wantedId]);
     await repo.setWantedState(wantedId, WantedState.wanted);
   }
 
@@ -329,8 +353,12 @@ class DownloadQueue {
           })
           ..orderBy([(w) => OrderingTerm(expression: w.addedAt)]))
         .get();
+    final deferred = await this.deferred();
+    final accept = this.accept;
     for (final w in rows) {
-      if (!_running.containsKey(w.id)) return w;
+      if (_running.containsKey(w.id) || deferred.contains(w.id)) continue;
+      if (accept != null && !await accept(w)) continue;
+      return w;
     }
     return null;
   }
@@ -370,7 +398,7 @@ class DownloadQueue {
         _log.info('${song.id}: no longer ours, discarded');
         return;
       }
-      final trackId = await importer.importDownloaded(file);
+      final trackId = await importer.importDownloaded(file, song: song);
       await repo.resolveWanted(song.id, trackId);
       await _clearFailures(song.id);
       _botStrikes = 0;
@@ -406,12 +434,26 @@ class DownloadQueue {
         _emit(pausedUntil: _now().add(networkRetry));
         _schedule(networkRetry);
       case DownloadErrorKind.unavailable:
-        await _release(id, WantedState.notFound);
+        await _giveUp(id);
       case DownloadErrorKind.failed:
         final n = await _addFailure(id);
-        await _release(
-            id, n >= maxFailures ? WantedState.notFound : WantedState.wanted);
+        if (n >= maxFailures) {
+          await _giveUp(id);
+        } else {
+          await _release(id, WantedState.wanted);
+        }
     }
+  }
+
+  /// "Not found", or on the iPhone: leave it to the PC.
+  Future<void> _giveUp(String id) async {
+    if (!handOffFailures) {
+      await _release(id, WantedState.notFound);
+      return;
+    }
+    await _clearFailures(id);
+    await defer([id]);
+    await _release(id, WantedState.wanted);
   }
 
   Future<void> _release(String id, String state) async {
@@ -422,6 +464,36 @@ class DownloadQueue {
   }
 
   // ---------------------------------------------------------- bookkeeping
+
+  /// Songs left to another device.
+  Future<Set<String>> deferred() async {
+    final raw = await repo.pref(deferredKey);
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as List<dynamic>).cast<String>().toSet();
+    } on Object {
+      return {};
+    }
+  }
+
+  /// Leaves [wantedIds] to another device (a big import on the iPhone, or
+  /// songs it could not get). Running downloads of them stop.
+  Future<void> defer(Iterable<String> wantedIds) async {
+    final ids = await deferred()..addAll(wantedIds);
+    await repo.setPref(deferredKey, jsonEncode(ids.toList()..sort()));
+    for (final id in wantedIds) {
+      _running[id]?.cancel(releaseClaim: true);
+    }
+  }
+
+  /// Takes [wantedIds] back (retry on this device).
+  Future<void> undefer(Iterable<String> wantedIds) async {
+    final ids = await deferred();
+    if (!ids.any(wantedIds.contains)) return;
+    ids.removeAll(wantedIds);
+    await repo.setPref(deferredKey, jsonEncode(ids.toList()..sort()));
+    await pump();
+  }
 
   Future<Map<String, int>> _failures() async {
     final raw = await repo.pref(_failuresKey);

@@ -13,6 +13,8 @@ import '../data/repo/library_repository.dart';
 import '../import/import_service.dart';
 import '../import/sources.dart';
 import '../library/importer.dart';
+import '../sync/opt_out.dart';
+import 'dart_youtube.dart';
 import 'download_queue.dart';
 import 'fetcher.dart';
 import 'process_runner.dart';
@@ -44,9 +46,10 @@ enum SongStatus { none, inLibrary, downloading, waiting, notFound }
 
 /// Search, add and download, in one place for the UI (plan Task 10).
 ///
-/// Search and adding work on every device. Downloading needs the PC parts
-/// ([queue], [tools], [soulseek]); where they are missing (the iPhone
-/// until M3b) added songs wait for a PC.
+/// Search and adding work on every device. The PC downloads with yt-dlp
+/// and slskd ([Downloads.windows]); the iPhone with Dart code, only songs
+/// it keeps, leaving the rest to the PC ([Downloads.iphone]). Without a
+/// [queue], added songs wait for another device.
 class Downloads {
   Downloads({
     required this.repo,
@@ -174,6 +177,52 @@ class Downloads {
     );
   }
 
+  /// The iPhone (M3b): YouTube Music in Dart, songs it keeps only (D6),
+  /// failures and big imports left to the PC.
+  static Downloads iphone({
+    required LibraryRepository repo,
+    required Importer importer,
+    required String appSupport,
+    required OptOut optOut,
+  }) {
+    final http = RangedDownloader();
+    final downloader = DartYoutubeDownloader(ExplodeStreamSource(), http);
+    final jobs = Directory(p.join(appSupport, 'download_jobs'));
+    late final Downloads d;
+    final queue = DownloadQueue(
+      repo: repo,
+      downloader: downloader,
+      importer: LibrarySongImporter(importer, catalogTags: true),
+      jobsRoot: jobs,
+      concurrency: 1,
+      downloadForOthers: () => d.downloadForOthers(),
+      accept: (w) => optOut.keepsWanted(w.id),
+      handOffFailures: true,
+    );
+    Future<void> replace(Track track, CatalogSong song) async {
+      final job = Directory(p.join(jobs.path, 'replace-${newId()}'));
+      await job.create(recursive: true);
+      try {
+        final file = await downloader.fetch(_asWanted(song, repo.deviceId), job);
+        await importer.replaceFile(track.id, file.path);
+        await repo.updateTrackTags(track.id,
+            title: song.title,
+            artist: song.artist,
+            album: song.album?.title);
+      } finally {
+        if (await job.exists()) await job.delete(recursive: true);
+      }
+    }
+
+    return d = Downloads(
+      repo: repo,
+      catalog: YtMusicCatalog(),
+      queue: queue,
+      replacer: replace,
+      mobile: true,
+    );
+  }
+
   Future<void> start() async {
     await queue?.start();
     final u = upgrade;
@@ -211,8 +260,17 @@ class Downloads {
     if (q == UpgradeQuality.off) await soulseek?.stop();
   }
 
-  Future<bool> downloadForOthers() async =>
-      await repo.pref(forOthersKey) != '0';
+  /// On by default on the PC, off on the iPhone.
+  Future<bool> downloadForOthers() async {
+    final v = await repo.pref(forOthersKey);
+    return v == null ? !mobile : v != '0';
+  }
+
+  /// Big imports on the iPhone: "Download on this iPhone" off leaves the
+  /// songs to the PC (D6).
+  Future<void> leaveToOtherDevices(Iterable<String> wantedIds) async {
+    await queue?.defer(wantedIds);
+  }
 
   Future<void> setDownloadForOthers(bool on) async {
     await repo.setPref(forOthersKey, on ? '1' : '0');
@@ -270,7 +328,10 @@ class Downloads {
         WantedState.resolved => SongStatus.inLibrary,
         WantedState.notFound => SongStatus.notFound,
         WantedState.downloading => SongStatus.downloading,
-        _ => canDownload ? SongStatus.downloading : SongStatus.waiting,
+        // The iPhone may leave it to the PC: "waiting" until it starts.
+        _ => canDownload && !mobile
+            ? SongStatus.downloading
+            : SongStatus.waiting,
       };
 }
 

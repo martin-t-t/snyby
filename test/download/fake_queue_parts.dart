@@ -52,7 +52,7 @@ class FakeImporter implements SongImporter {
   final imported = <String>[];
 
   @override
-  Future<String> importDownloaded(File file) async {
+  Future<String> importDownloaded(File file, {WantedSong? song}) async {
     final text = await file.readAsString();
     imported.add(text);
     final t = await repo.createTrack(NewTrack(

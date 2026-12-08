@@ -149,4 +149,26 @@ void main() {
     expect(await db.select(db.changes).get(), isEmpty);
     expect(await optOut.optedOutPlaylists(), {'some-playlist'});
   });
+
+  test('keepsWanted: what the iPhone downloads for itself (D6)', () async {
+    final kept = await repo.createPlaylist('Kept');
+    final out = await repo.createPlaylist('Out');
+    Future<WantedSong> want(String id) => repo.addWanted(
+        NewWanted(sourceKey: 'ytm:${id.padRight(11, '_')}', title: id));
+    final inOut = await want('inOut');
+    final inBoth = await want('inBoth');
+    final alone = await want('alone');
+    await repo.addWantedToPlaylist(out.id, inOut.id);
+    await repo.addWantedToPlaylist(out.id, inBoth.id);
+    await repo.addWantedToPlaylist(kept.id, inBoth.id);
+
+    // Full copy on (the default): everything.
+    expect(await optOut.keepsWanted(inOut.id), isTrue);
+
+    await optOut.setKeepFullCopy(false);
+    await optOut.setPlaylistKept(out.id, false);
+    expect(await optOut.keepsWanted(inOut.id), isFalse);
+    expect(await optOut.keepsWanted(inBoth.id), isTrue);
+    expect(await optOut.keepsWanted(alone.id), isTrue);
+  });
 }
