@@ -1,0 +1,158 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/download/fetcher.dart';
+import 'package:snyby/download/tagger.dart';
+
+import 'fake_runner.dart';
+
+const _jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
+
+void main() {
+  late Directory job;
+  late HttpServer server;
+  late IoFetcher fetcher;
+  var serveCover = true;
+
+  setUp(() async {
+    job = await Directory.systemTemp.createTemp('snyby_tag_');
+    serveCover = true;
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (serveCover) {
+        req.response.add(_jpeg);
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    fetcher = IoFetcher();
+  });
+  tearDown(() async {
+    fetcher.close();
+    await server.close(force: true);
+    await job.delete(recursive: true);
+  });
+
+  /// ffmpeg stand-in: writes its output file (the last argument).
+  FakeRun ffmpegOk() => FakeRun(
+      effect: (args) => File(args.last).writeAsString('tagged audio'));
+
+  const tags = SongTags(
+    title: 'Get Lucky = 1; #1',
+    artist: 'Daft Punk',
+    album: 'Random Access Memories',
+    albumArtist: 'Daft Punk',
+    trackNo: 8,
+    year: 2013,
+  );
+
+  CatalogTagger tagger(FakeRunner r) =>
+      CatalogTagger(r, () async => '/tools/ffmpeg.exe', fetcher);
+
+  test('opus: tags and cover go in the FFmetadata file, stream copy', () async {
+    final audio = File(p.join(job.path, 'abc.opus'))..writeAsStringSync('a');
+    final r = FakeRunner([ffmpegOk()]);
+    final out = await tagger(r).tag(
+        audio,
+        SongTags(
+            title: tags.title,
+            artist: tags.artist,
+            album: tags.album,
+            trackNo: 8,
+            year: 2013,
+            coverUrl: 'http://127.0.0.1:${server.port}/cover.jpg'),
+        job);
+    // http is not https: the cover is skipped, never fetched.
+    expect(out.path, p.join(job.path, 'tagged.opus'));
+    final args = r.calls.single.arguments;
+    expect(r.calls.single.executable, '/tools/ffmpeg.exe');
+    expect(args, containsAllInOrder(['-c', 'copy']));
+    expect(args, containsAllInOrder(['-map_metadata:s:a:0', '1:g']));
+    expect(args, isNot(contains('attached_pic')));
+    final meta = File(p.join(job.path, 'tags.ffmeta')).readAsStringSync();
+    expect(meta, startsWith(';FFMETADATA1\n'));
+    expect(meta, contains(r'title=Get Lucky \= 1\; \#1'));
+    expect(meta, contains('track=8'));
+    expect(meta, contains('date=2013'));
+    expect(meta, isNot(contains('METADATA_BLOCK_PICTURE')));
+  });
+
+  group('with a cover', () {
+    // The tagger only fetches https covers: a fetcher that sends the https
+    // URL to the local server stands in for the real host.
+    CatalogTagger coverTagger(FakeRunner r) => CatalogTagger(r,
+        () async => '/tools/ffmpeg.exe', _RedirectFetcher(fetcher, server.port));
+
+    test('opus gets a METADATA_BLOCK_PICTURE comment', () async {
+      final audio = File(p.join(job.path, 'abc.opus'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await coverTagger(r).tag(audio,
+          SongTags(title: 'X', coverUrl: 'https://lh3.example/c=w544'), job);
+      final meta = File(p.join(job.path, 'tags.ffmeta')).readAsStringSync();
+      final line = meta
+          .split('\n')
+          .firstWhere((l) => l.startsWith('METADATA_BLOCK_PICTURE='));
+      final block = base64.decode(line.substring(23).replaceAll(r'\=', '='));
+      expect(block.sublist(0, 4), [0, 0, 0, 3]);
+      expect(utf8.decode(block.sublist(8, 18)), 'image/jpeg');
+      expect(block.sublist(block.length - _jpeg.length), _jpeg);
+    });
+
+    test('m4a gets an attached picture', () async {
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      final out = await coverTagger(r).tag(audio,
+          SongTags(title: 'X', coverUrl: 'https://lh3.example/c=w544'), job);
+      expect(p.extension(out.path), '.m4a');
+      final args = r.calls.single.arguments;
+      expect(args, containsAllInOrder(['-i', p.join(job.path, 'cover.jpg')]));
+      expect(args, containsAllInOrder(['-map', '2:v', '-disposition:v:0', 'attached_pic']));
+    });
+
+    test('a cover that cannot be fetched is skipped, the song is tagged',
+        () async {
+      serveCover = false;
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await coverTagger(r).tag(audio,
+          SongTags(title: 'X', coverUrl: 'https://lh3.example/c'), job);
+      expect(r.calls.single.arguments, isNot(contains('attached_pic')));
+    });
+  });
+
+  test('ffmpeg failing is a TagException', () async {
+    final audio = File(p.join(job.path, 'abc.opus'))..writeAsStringSync('a');
+    final r = FakeRunner([
+      FakeRun(exitCode: 1, stderr: ['Invalid data found when processing input'])
+    ]);
+    await expectLater(tagger(r).tag(audio, tags, job),
+        throwsA(isA<TagException>()));
+  });
+
+  test('ffmetadata escapes the special characters', () {
+    expect(ffmetadata({'title': 'a=b;c#d\\e\nf'}),
+        ';FFMETADATA1\ntitle=a\\=b\\;c\\#d\\\\e\\\nf\n');
+  });
+
+  test('picture block mime types', () {
+    final png = flacPictureBlock([0x89, 0x50, 0x4E, 0x47, 0]);
+    expect(utf8.decode(png.sublist(8, 17)), 'image/png');
+  });
+}
+
+/// Sends every https request to the local test server instead.
+class _RedirectFetcher implements Fetcher {
+  _RedirectFetcher(this.inner, this.port);
+  final Fetcher inner;
+  final int port;
+  Uri _local(Uri u) => Uri.parse('http://127.0.0.1:$port${u.path}');
+  @override
+  Future<String> download(Uri uri, File into,
+          {void Function(int received, int? total)? onProgress}) =>
+      inner.download(_local(uri), into, onProgress: onProgress);
+  @override
+  Future<String> getText(Uri uri) => inner.getText(_local(uri));
+}

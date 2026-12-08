@@ -66,7 +66,7 @@
 | # | Question | Proposed answer | Needed by |
 |---|---|---|---|
 | D1 | A song in a playlist before its file exists (tracks are keyed by file hash today) | New synced table `wanted_songs` (id = UUIDv5 of `ytm:<videoId>`, title, artist, album, duration, cover URL, source key, state, claimedBy, resolvedTrackId). `playlist_items` gets a nullable `wantedId`: set means pending. `trackId` stays NOT NULL (no table rebuild); a pending item holds the wanted id there as a placeholder, so M2 peers, which know no such track, simply hide it. `trackId` and `wantedId` form their own field group (`targetHlc`) so a concurrent move or rename never undoes a resolution. Reads also follow `wanted_songs.resolvedTrackId`, so an item that arrives after its song resolved still plays. `state` is `wanted` → `downloading` → `resolved` (or `notFound`); a merge never takes a song out of `resolved`. On download, the resolving device writes the track, sets `resolvedTrackId`, and re-points the items (normal HLC writes). The UI shows a pending item as greyed "Downloading… / Waiting for a device / Not found". | Task 1 |
-| D2 | Which device downloads a wanted song | The device that added it, if it can (PC in M3a; PC or iPhone in M3b). Otherwise, the first PC that sees it claims it; on a sync conflict the lowest-HLC claim wins and the other cancels. A claim not updated for 30 min is released. | Task 7 |
+| D2 | Which device downloads a wanted song | The device that added it, if it can (PC in M3a; PC or iPhone in M3b). Otherwise, the first PC that sees it claims it; on a sync conflict the newer claim wins (normal last-writer-wins on the state group) and the other device drops its download before importing. A claim not updated for 30 min is released. | Task 7 |
 | D3 | Upgrade rules (what counts as the same song) | Duration within 3 s; artist and title match after normalising (case, accents, "feat.", brackets); blocked words (live, remix, karaoke, cover, instrumental, sped up, 8D…) unless in the catalog title. MP3 accepted only at 320 kbps CBR or V0; FLAC 16/24-bit. Keep the YouTube file until the new one is imported, then remove the old store copy. An upgrade never changes title, artist or album: the catalog's tags are written into the file. | Task 9 |
 | D4 | Reading a Spotify playlist without a developer key | Three ways, tried in order: (1) **paste the playlist link**: SnyBy reads it through the anonymous token Spotify's own web player uses (unofficial, no login, whole playlist in pages); (2) if Spotify blocks that: the public embed page, first 100 songs, with a warning; (3) **paste the songs themselves**: in the Spotify app on the PC, Ctrl+A then Ctrl+C in the playlist copies every song link; pasted into SnyBy, each link is read from its public page (no limit, most robust). A CSV file (e.g. from Exportify) is also accepted. No Spotify key anywhere. | Task 11 |
 | D5 | Pacing (200-song imports, YouTube's bot checks) | At most 2 downloads at a time per device; a 200-song import takes about 30–60 min on the PC. On YouTube's "confirm you're not a bot" error: pause downloads for 10 min, then 30, then 2 h, then ask the user. Search is not paced. | Task 6 |
@@ -91,24 +91,24 @@
 - [x] Commit `feat(download): tool manager`.
 
 ### Task 4: YouTube download on the PC
-- [ ] Failing tests with a fake yt-dlp: argv `--ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`; progress parsed; output must be inside the job dir; bot-check and unavailable errors are recognised.
-- [ ] Commit `feat(download): YouTube Music downloads on Windows`.
+- [x] Failing tests with a fake yt-dlp: argv `--ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`; progress parsed; output must be inside the job dir; bot-check and unavailable errors are recognised.
+- [x] Commit `feat(download): YouTube Music downloads on Windows`.
 
 ### Task 5: Tagging from the catalog
-- [ ] Failing tests: after download, title / artist / album / track number / year / cover from the catalog are written into the file (ffmpeg on the PC) before import, so the library shows exactly the search result.
-- [ ] Commit `feat(download): catalog tags`.
+- [x] Failing tests: after download, title / artist / album / track number / year / cover from the catalog are written into the file (ffmpeg on the PC) before import, so the library shows exactly the search result.
+- [x] Commit `feat(download): catalog tags`.
 
 ### Task 6: Download queue
-- [ ] Failing tests: claims (D2), 2 at a time, pacing and back-off (D5), retry, "Not found" after 3 failures, cancel, resume after restart, orphan job dirs cleaned; resolution through `Importer` + Task 1's resolve.
-- [ ] Commit `feat(download): queue`.
+- [x] Failing tests: claims (D2), 2 at a time, pacing and back-off (D5), retry, "Not found" after 3 failures, cancel, resume after restart, orphan job dirs cleaned; resolution through `Importer` + Task 1's resolve.
+- [x] Commit `feat(download): queue`.
 
 ### Task 7: Requests from the iPhone (PC queue)
-- [ ] Failing tests (M2 two-device harness): a wanted song added on device A (no downloader) syncs to PC B, B claims and resolves it, A gets the track and the playlist item turns into a normal track; two PCs claim → one download.
-- [ ] Commit `feat(download): downloads for other devices`.
+- [x] Failing tests (M2 two-device harness): a wanted song added on device A (no downloader) syncs to PC B, B claims and resolves it, A gets the track and the playlist item turns into a normal track; two PCs claim → one download.
+- [x] Commit `feat(download): downloads for other devices`.
 
 ### Task 8: Soulseek on the PC (slskd)
-- [ ] Failing tests with a fake slskd REST API: ToolManager installs slskd (pinned SHA-256); SnyBy writes its config (user's credentials, **no shared folders**, listen port, UPnP on, web API bound to localhost with a random key kept out of logs); login status shown; search, enqueue download, follow progress, cancel.
-- [ ] Account created automatically on first use (R14: random name `snyby-xxxxxx` + random password, secure storage; retry with a new name if taken); Settings › Downloads › Soulseek shows status, "Use my own account" and port help. Commit `feat(download): Soulseek client on Windows`.
+- [x] Failing tests with a fake slskd REST API: ToolManager installs slskd (pinned SHA-256); SnyBy writes its config (user's credentials, **no shared folders**, listen port 2234 (slskd has no UPnP: Settings shows port-forwarding help instead), web API bound to localhost with a random key kept out of logs); login status shown; search, enqueue download, follow progress, cancel.
+- [x] Account created automatically on first use (R14: random name `snyby-xxxxxx` + random password, secure storage; retry with a new name if taken). The Settings › Downloads › Soulseek screen (status, "Use my own account", port help) comes with the Task 10 UI. Commit `feat(download): Soulseek client on Windows`.
 
 ### Task 9: Quality upgrade
 - [ ] Failing tests: per-device preference (FLAC / MP3 320 / off); candidate filter and ranking (D3: duration, names, blocked words, bitrate/format, peer free slot and speed); a verified file replaces the YouTube copy with no change to identity, playlists, favorite or play counts; nothing found → keep the YouTube file and retry later (at most once a day per song).

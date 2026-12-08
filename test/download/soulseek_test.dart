@@ -1,0 +1,271 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/download/soulseek.dart';
+
+class MemorySecrets implements SecretStore {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String? value) async =>
+      value == null ? values.remove(key) : values[key] = value;
+}
+
+class FakeProcess implements Process {
+  final _exit = Completer<int>();
+  bool killed = false;
+  @override
+  int get pid => 4242;
+  @override
+  Future<int> get exitCode => _exit.future;
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killed = true;
+    if (!_exit.isCompleted) _exit.complete(0);
+    return true;
+  }
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+}
+
+/// A fake slskd: logs in unless the configured name is in [taken]; answers
+/// searches and transfers; checks the API key on every call.
+class FakeSlskd {
+  FakeSlskd(this.configFile);
+  final File configFile;
+  late HttpServer server;
+  final taken = <String>{};
+  final calls = <String>[];
+  final enqueued = <Map<String, dynamic>>[];
+  String? keyFromConfig;
+
+  /// A field of the `soulseek:` section.
+  String? _configured(String field) {
+    final yml = configFile.readAsStringSync();
+    final section = yml.substring(yml.indexOf('\nsoulseek:'));
+    return RegExp('$field: "([^"]*)"').firstMatch(section)?.group(1);
+  }
+
+  Future<void> start() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      final path = req.uri.path;
+      calls.add('${req.method} $path');
+      final key = RegExp(r'key: "([^"]*)"')
+          .firstMatch(configFile.readAsStringSync())
+          ?.group(1);
+      if (req.headers.value('X-API-Key') != key) {
+        req.response.statusCode = 401;
+        await req.response.close();
+        return;
+      }
+      final body = await utf8.decoder.bind(req).join();
+      Object? out;
+      if (path == '/api/v0/server') {
+        final name = _configured('username');
+        final ok = name != null && !taken.contains(name);
+        out = {
+          'isConnected': ok,
+          'isLoggedIn': ok,
+          'state': ok ? 'Connected, LoggedIn' : 'Disconnected',
+        };
+      } else if (path == '/api/v0/searches' && req.method == 'POST') {
+        out = jsonDecode(body);
+      } else if (path.endsWith('/responses')) {
+        out = [
+          {
+            'username': 'alice',
+            'hasFreeUploadSlot': true,
+            'uploadSpeed': 1200000,
+            'queueLength': 0,
+            'files': [
+              {
+                'filename': r'Music\Daft Punk\RAM\08 Get Lucky.flac',
+                'size': 50000000,
+                'bitDepth': 16,
+                'sampleRate': 44100,
+                'length': 369,
+              },
+            ],
+          },
+        ];
+      } else if (path.startsWith('/api/v0/searches/')) {
+        out = {'isComplete': true};
+      } else if (path.startsWith('/api/v0/transfers/downloads/') &&
+          req.method == 'POST') {
+        enqueued.addAll((jsonDecode(body) as List<dynamic>)
+            .cast<Map<String, dynamic>>());
+        req.response.statusCode = 201;
+      } else if (path.startsWith('/api/v0/transfers/downloads/') &&
+          req.method == 'GET') {
+        out = {
+          'username': 'alice',
+          'directories': [
+            {
+              'directory': r'Music\Daft Punk\RAM',
+              'files': [
+                {
+                  'id': 't-1',
+                  'filename': r'Music\Daft Punk\RAM\08 Get Lucky.flac',
+                  'state': 'InProgress',
+                  'size': 50000000,
+                  'bytesTransferred': 25000000,
+                  'percentComplete': 50.0,
+                },
+              ],
+            },
+          ],
+        };
+      } else if (req.method == 'DELETE') {
+        req.response.statusCode = 204;
+      } else {
+        req.response.statusCode = 404;
+      }
+      if (out != null) {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode(out));
+      }
+      await req.response.close();
+    });
+  }
+}
+
+void main() {
+  late Directory tmp;
+  late MemorySecrets secrets;
+  late FakeSlskd fake;
+  late List<List<String>> launches;
+  late FakeProcess process;
+  final logs = <String>[];
+  late StreamSubscription<LogRecord> logSub;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('snyby_slsk_');
+    secrets = MemorySecrets();
+    fake = FakeSlskd(File(p.join(tmp.path, 'slskd', 'slskd.yml')));
+    await fake.start();
+    launches = [];
+    process = FakeProcess();
+    logs.clear();
+    Logger.root.level = Level.ALL;
+    logSub = Logger.root.onRecord.listen((r) => logs.add('${r.message} ${r.error}'));
+  });
+  tearDown(() async {
+    await logSub.cancel();
+    await fake.server.close(force: true);
+    await tmp.delete(recursive: true);
+  });
+
+  SoulseekService service() => SoulseekService(
+        account: SoulseekAccount(secrets, random: Random(7)),
+        slskd: () async => '/tools/slskd.exe',
+        appDir: Directory(p.join(tmp.path, 'slskd')),
+        launcher: (exe, args) async {
+          launches.add([exe, ...args]);
+          return process;
+        },
+        loginTimeout: const Duration(milliseconds: 300),
+        pollEvery: const Duration(milliseconds: 20),
+        clientFactory: (_, key) => SlskdClient(
+            Uri.parse('http://127.0.0.1:${fake.server.port}/'), key),
+      );
+
+  test('first use: a random account is created and slskd logs in', () async {
+    final s = service();
+    final creds = await s.start();
+    expect(creds.username, matches(RegExp(r'^snyby-[a-z0-9]{6}$')));
+    expect(creds.password.length, 24);
+    expect(creds.own, isFalse);
+    expect(await secrets.read('soulseek_username'), creds.username);
+    expect(launches.single.first, '/tools/slskd.exe');
+    expect(launches.single, containsAllInOrder(['--config', fake.configFile.path]));
+    expect((await s.status())!.loggedIn, isTrue);
+
+    // A second start reuses the account and the running process.
+    expect((await s.start()).username, creds.username);
+    expect(launches, hasLength(1));
+    await s.stop();
+    expect(process.killed, isTrue);
+  });
+
+  test('the config shares nothing and keeps the API on localhost', () async {
+    await service().start();
+    final yml = fake.configFile.readAsStringSync();
+    expect(yml, contains('shares:\n  directories: []'));
+    expect(yml, contains('slots: 0'));
+    expect(yml, contains('ip_address: 127.0.0.1'));
+    expect(yml, contains('cidr: 127.0.0.1/32,::1/128'));
+    expect(yml, contains('listen_port: 2234'));
+    expect(yml, contains('remote_configuration: false'));
+  });
+
+  test('a taken name is replaced by a new one', () async {
+    final first =
+        await SoulseekAccount(secrets, random: Random(1)).ensure();
+    fake.taken.add(first.username);
+    final creds = await service().start();
+    expect(creds.username, isNot(first.username));
+    expect(await secrets.read('soulseek_username'), creds.username);
+  });
+
+  test('"use my own account" is never replaced', () async {
+    await SoulseekAccount(secrets).useOwn('martin', 'secret pw');
+    fake.taken.add('martin');
+    await expectLater(service().start(), throwsA(isA<SoulseekException>()));
+    expect(await secrets.read('soulseek_username'), 'martin');
+  });
+
+  test('search, enqueue, follow, cancel', () async {
+    final s = service();
+    await s.start();
+    final c = s.client!;
+    await c.startSearch('s-1', 'Daft Punk Get Lucky');
+    expect(await c.searchComplete('s-1'), isTrue);
+    final responses = await c.searchResponses('s-1');
+    final f = responses.single.files.single;
+    expect(f.name, '08 Get Lucky.flac');
+    expect(f.extension, 'flac');
+    expect(f.bitDepth, 16);
+    expect(f.lengthSeconds, 369);
+    expect(responses.single.hasFreeUploadSlot, isTrue);
+
+    await c.enqueue('alice', f);
+    expect(fake.enqueued.single['filename'], f.filename);
+    final t = (await c.transfers('alice')).single;
+    expect(t.percent, 50);
+    expect(t.succeeded, isFalse);
+    await c.cancel('alice', t.id);
+    expect(fake.calls.last, 'DELETE /api/v0/transfers/downloads/alice/t-1');
+  });
+
+  test('a wrong API key is refused', () async {
+    final c = SlskdClient(
+        Uri.parse('http://127.0.0.1:${fake.server.port}/'), 'wrong');
+    await service().start();
+    await expectLater(c.server(), throwsA(isA<SoulseekException>()));
+    c.close();
+  });
+
+  test('logs never contain the password or the API key', () async {
+    final s = service();
+    final creds = await s.start();
+    final key = RegExp(r'key: "([^"]*)"')
+        .firstMatch(fake.configFile.readAsStringSync())!
+        .group(1)!;
+    final all = logs.join('\n');
+    expect(all, isNot(contains(creds.password)));
+    expect(all, isNot(contains(key)));
+    expect(creds.toString(), isNot(contains(creds.password)));
+  });
+}
