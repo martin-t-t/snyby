@@ -463,6 +463,18 @@ final Map<String, _Entity> _entities = {
         db.into(db.trackStats).insertOnConflictUpdate(
             TrackStat.fromJson(r).toCompanion(false)),
   ),
+  // One row per counted play, written only by the device that played.
+  SyncEntity.plays: _Entity(
+    groups: const {
+      'hlc': ['deleted', 'trackId', 'deviceId', 'playedAt', 'listenedMs'],
+    },
+    load: (db, p) async => (await (db.select(db.plays)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) =>
+        db.into(db.plays).insertOnConflictUpdate(Play.fromJson(r).toCompanion(false)),
+  ),
   // One row per (track, device), written only by that device; the effective
   // count is the sum over devices.
   SyncEntity.trackPlayCounts: _Entity(

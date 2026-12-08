@@ -75,8 +75,8 @@
 ### Task 2: Schema v5, play history
 - [ ] Failing tests:
   - v4 → v5 migration;
-  - `plays` (id UUIDv4, trackId, deviceId, playedAt, listenedMs, hlc, deleted) goes through the repository (HLC + change row) and the codec. A row is never updated: a second copy is a no-op, and validation rejects a future `playedAt` or `listenedMs` < 0;
-  - `StatsRecorder` writes one `plays` row when a play counts, with the time listened so far (not the track length), alongside the existing `incrementPlayCount`;
+  - `plays` (id UUIDv4, trackId, deviceId, playedAt, listenedMs, hlc, deleted) goes through the repository (HLC + change row) and the codec. Only the device that played writes a row; a second copy is a no-op, and validation rejects a future `playedAt` or `listenedMs` < 0;
+  - `StatsRecorder` writes one `plays` row when a play counts, alongside the existing `incrementPlayCount`, and brings its `listenedMs` up to date on pause, stop, track change and end (the time actually listened, not the track length);
   - the migration resets every peer's watermark (`last_synced_seq_from_them = 0`), so plays an older version skipped as an unknown entity arrive after the update. The merge is idempotent, so pulling again is harmless.
 - [ ] Commit `feat(data): play history`.
 

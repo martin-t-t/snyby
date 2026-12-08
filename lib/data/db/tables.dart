@@ -108,6 +108,20 @@ class TrackStats extends Table with Synced {
   IntColumn get positionMs => integer().withDefault(const Constant(0))();
 }
 
+/// One counted play (M4 play history, schema v5). Synced. Written only by
+/// the device that played: created when the play counts, and its
+/// [listenedMs] updated when the song stops or changes.
+class Plays extends Table with Synced {
+  TextColumn get trackId => text()();
+  TextColumn get deviceId => text()();
+
+  /// When the song started playing, epoch ms.
+  IntColumn get playedAt => integer()();
+
+  /// Time actually listened (seeks excluded), ms.
+  IntColumn get listenedMs => integer().withDefault(const Constant(0))();
+}
+
 /// Per-device counter rows; synced via changes, summed on read.
 class TrackPlayCounts extends Table {
   TextColumn get trackId => text()();

@@ -24,6 +24,7 @@ abstract final class SyncEntity {
   static const trackStats = 'track_stats';
   static const trackPlayCounts = 'track_play_counts';
   static const wantedSongs = 'wanted_songs';
+  static const plays = 'plays';
   static const trustedDevices = 'trusted_devices';
   static const revokedDevices = 'revoked_devices';
 
@@ -34,6 +35,7 @@ abstract final class SyncEntity {
     trackStats,
     trackPlayCounts,
     wantedSongs,
+    plays,
     trustedDevices,
     revokedDevices,
   };
@@ -236,6 +238,11 @@ abstract final class ChangeCodec {
           : clean['wantedId'] != null && clean['wantedId'] != clean['trackId']
               ? (RejectReason.badPayload, 'trackId of a pending item')
               : null,
+      SyncEntity.plays => clean['id'] != id
+          ? (RejectReason.idMismatch, id)
+          : (clean['playedAt'] as int) > nowMillis + kMaxFutureMillis
+              ? (RejectReason.future, 'playedAt')
+              : null,
       SyncEntity.trackPlayCounts =>
         id == '${clean['trackId']}|${clean['deviceId']}'
             ? null
@@ -399,6 +406,15 @@ const Map<String, Map<String, _T>> _schemas = {
     'playbackHlc': _hlcN,
     'lastPlayedAt': _countN,
     'positionMs': _count,
+  },
+  SyncEntity.plays: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'trackId': _id,
+    'deviceId': _id,
+    'playedAt': _count,
+    'listenedMs': _count,
   },
   SyncEntity.trackPlayCounts: {
     'trackId': _id,

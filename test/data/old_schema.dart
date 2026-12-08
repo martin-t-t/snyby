@@ -1,9 +1,19 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the M3 (v4) layout:
+/// no `plays`. Rows are kept.
+Future<void> downgradeToV4(AppDatabase db) async {
+  await db.customStatement('DROP INDEX idx_plays_at');
+  await db.customStatement('DROP INDEX idx_plays_track');
+  await db.customStatement('DROP TABLE plays');
+  await db.customStatement('PRAGMA user_version = 4');
+}
+
 /// Turns a database built with today's schema back into the M2 (v2) layout:
 /// no `wanted_songs`, `playlist_items` without its v3 columns, `tracks`
 /// without its v4 column. Rows are kept.
 Future<void> downgradeToV2(AppDatabase db) async {
+  await downgradeToV4(db);
   await db.customStatement('ALTER TABLE tracks DROP COLUMN original_hash');
   await db.customStatement('DROP TABLE wanted_songs');
   await db.customStatement('DROP INDEX idx_pl_items_wanted');
