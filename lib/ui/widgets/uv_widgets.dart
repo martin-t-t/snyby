@@ -208,13 +208,17 @@ const sectionPaths = [
 /// a plain `go`.
 void goSection(BuildContext context, String path,
     {StatefulNavigationShell? shell}) {
-  final nav = shell ?? StatefulNavigationShell.maybeOf(context);
   final i = sectionPaths.indexOf(path);
-  if (nav == null || i < 0) {
+  if (i >= 0 && shell != null) {
+    shell.goBranch(i, initialLocation: i == shell.currentIndex);
+    return;
+  }
+  final state = i < 0 ? null : StatefulNavigationShell.maybeOf(context);
+  if (state == null) {
     context.go(path);
     return;
   }
-  nav.goBranch(i, initialLocation: i == nav.currentIndex);
+  state.goBranch(i, initialLocation: i == state.currentIndex);
 }
 
 /// Back to the page below, or to [fallback] when there is none.

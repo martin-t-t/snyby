@@ -3,7 +3,6 @@
 // Skipped unless SNYBY_TOUR is set. Run with:
 //   SNYBY_TOUR=1 flutter test --update-goldens test/tour
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
