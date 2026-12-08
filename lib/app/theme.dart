@@ -80,7 +80,10 @@ ThemeData buildUltravioletTheme() {
 
   const pill = StadiumBorder();
   const buttonPadding = EdgeInsets.symmetric(horizontal: 18);
-  const buttonText = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
+  // Button styles replace the theme's text style rather than merging with it,
+  // so the font must be named here too (else the system font shows).
+  const buttonText = TextStyle(
+      fontFamily: Uv.bodyFont, fontSize: 14, fontWeight: FontWeight.w600);
   final rowShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(Uv.radiusRow));
   final controlRadius = BorderRadius.circular(Uv.radiusControl);
@@ -285,7 +288,8 @@ ThemeData buildUltravioletTheme() {
         color: Uv.border,
         borderRadius: BorderRadius.circular(6),
       ),
-      textStyle: const TextStyle(color: Uv.text, fontSize: 12),
+      textStyle: const TextStyle(
+          fontFamily: Uv.bodyFont, color: Uv.text, fontSize: 12),
     ),
   );
 }

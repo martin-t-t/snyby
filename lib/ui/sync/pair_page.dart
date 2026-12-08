@@ -135,8 +135,10 @@ class _PairPageState extends ConsumerState<PairPage> {
       _busy = true;
       _error = null;
     });
+    var ok = false;
     try {
       final device = await _sync.join(payload);
+      ok = true;
       if (mounted) setState(() => _found = device);
     } on PairingException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -147,6 +149,13 @@ class _PairPageState extends ConsumerState<PairPage> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+      // After a failed attempt the camera may scan again (a new code), after
+      // a pause so one code on screen is not tried over and over.
+      if (!ok) {
+        unawaited(Future<void>.delayed(const Duration(seconds: 3), () {
+          if (mounted) _scanned = false;
+        }));
+      }
     }
   }
 

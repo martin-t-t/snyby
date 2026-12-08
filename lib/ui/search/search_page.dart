@@ -42,6 +42,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   var _filter = SearchFilter.all;
   Timer? _debounce;
 
+  // The page stays alive in its section: a new `?q=` (e.g. "Search" on a
+  // song that was not found) replaces what was typed.
+  @override
+  void didUpdateWidget(SearchPage old) {
+    super.didUpdateWidget(old);
+    final q = widget.initialQuery;
+    if (q != old.initialQuery && q.isNotEmpty) {
+      _debounce?.cancel();
+      _text.text = q;
+      _query = q.trim();
+    }
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -69,7 +82,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       Row(children: [
         const Expanded(child: PageTitle('Search')),
         TextButton.icon(
-          onPressed: () => context.go('/downloads'),
+          onPressed: () => goSection(context, '/downloads'),
           icon: const Icon(Icons.download_rounded, size: 18),
           label: Text(pending == 0 ? 'Downloads' : 'Downloads · $pending'),
         ),

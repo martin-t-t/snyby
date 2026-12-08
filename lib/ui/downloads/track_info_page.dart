@@ -96,7 +96,8 @@ class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
           const SizedBox(height: 22),
           Row(children: [
             const Expanded(child: SectionTitle('Wrong version?')),
-            if (!_picking)
+            // Without a replacer (iPhone) the button would do nothing.
+            if (!_picking && d.replacer != null)
               OutlinedButton(
                   onPressed: () => setState(() => _picking = true),
                   child: const Text('Pick another')),

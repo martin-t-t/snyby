@@ -9,7 +9,7 @@ import '../widgets/uv_widgets.dart';
 String _albumName(String a) => a.isEmpty ? 'Unknown album' : a;
 
 void _openAlbum(BuildContext context, String album, String albumArtist) =>
-    context.go(Uri(
+    context.push(Uri(
         path: '/library/album',
         queryParameters: {'name': album, 'artist': albumArtist}).toString());
 
@@ -31,7 +31,7 @@ class AlbumsPage extends ConsumerWidget {
                       cover: CoverPlaceholder(
                           size: size, radius: 12, seed: a.album),
                       title: _albumName(a.album),
-                      subtitle: a.albumArtist,
+                      subtitle: a.artist,
                       onTap: () => _openAlbum(context, a.album, a.albumArtist),
                     );
                   },
@@ -82,13 +82,12 @@ class AlbumDetailPage extends ConsumerWidget {
             actions: playShuffleActions(
               onPlay: list.isEmpty
                   ? null
-                  : () => player.playTracks([for (final t in list) t.id]),
+                  : () => player.playTracks([for (final t in list) t.id],
+                      shuffle: false),
               onShuffle: list.isEmpty
                   ? null
-                  : () async {
-                      await player.playTracks([for (final t in list) t.id]);
-                      await player.setShuffle(true);
-                    },
+                  : () => player.playTracks([for (final t in list) t.id],
+                      shuffle: true),
             ),
           ),
         ]);

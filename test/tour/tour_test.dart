@@ -134,6 +134,7 @@ Future<void> _seed(AppServices s) async {
 
 const _sizes = {
   'pc': Size(1280, 800),
+  'pcnarrow': Size(900, 680),
   'phone': Size(390, 844),
 };
 
@@ -148,7 +149,6 @@ const _routes = {
   'import_link': '/import/link',
   'downloads': '/downloads',
   'sync': '/sync',
-  'pair_show': '/sync/pair?mode=show',
   'settings': '/settings',
   'now_playing': '/now-playing',
 };
@@ -212,6 +212,17 @@ void main() {
         await tester.tap(f.first);
         await shot('library_${tab.toLowerCase()}');
       }
+      // The song menu ("⋯") on the Tracks tab.
+      await tester.tap(find.text('Tracks').first);
+      await settle(tester);
+      final more = find.byTooltip('More actions');
+      if (more.evaluate().isNotEmpty) {
+        await tester.tap(more.first);
+        await shot('track_menu');
+        await tester.tapAt(const Offset(5, 5));
+        await settle(tester);
+      }
+
       // A playlist with a song still downloading.
       final road = (await tester.runAsync(() => s.repo.watchPlaylists().first))!
           .firstWhere((p) => p.name == 'Road trip');

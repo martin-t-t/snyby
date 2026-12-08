@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:logging/logging.dart';
 
@@ -83,6 +84,9 @@ class PlayerService {
   final Map<String, Track> _tracks = {};
 
   PlayerState get state => _current;
+
+  /// A track in the queue (loaded when it was queued).
+  Track? queuedTrack(String id) => _tracks[id];
   Stream<PlayerState> get states => _state.stream;
 
   /// Track ids that could not be played (no usable local file).
@@ -95,8 +99,19 @@ class PlayerService {
 
   // ------------------------------------------------------------- commands
 
+  /// Plays [trackIds] from [start]. [shuffle]: true shuffles them and starts
+  /// on a random one (unless [start] is given), false plays them in order,
+  /// null keeps the shuffle switch as it is (a tapped row while shuffling).
   Future<void> playTracks(List<String> trackIds,
-      {int start = 0, bool autoplay = true, Duration from = Duration.zero}) async {
+      {int? start,
+      bool autoplay = true,
+      Duration from = Duration.zero,
+      bool? shuffle,
+      Random? random}) async {
+    final shuffled = shuffle ?? _current.shuffle;
+    start ??= shuffle == true && trackIds.isNotEmpty
+        ? (random ?? Random()).nextInt(trackIds.length)
+        : 0;
     final playable = <String>[];
     final missing = <String>[];
     // Index of the start track among playable ones; if the start track is
@@ -116,7 +131,8 @@ class PlayerService {
     startIndex = startIndex.clamp(0, playable.length - 1);
     final q = PlayQueue.from(playable,
         startIndex: startIndex, repeat: _current.queue.repeat);
-    await _load(q, from: from, autoplay: autoplay);
+    await _load(shuffled ? q.shuffle(random?.nextInt(1 << 30)) : q,
+        from: from, autoplay: autoplay);
   }
 
   Future<bool> _prepare(String trackId) async {
@@ -137,14 +153,26 @@ class PlayerService {
         queue: q,
         nowPlaying: cur == null ? null : _tracks[cur],
         clearNowPlaying: cur == null,
-        position: from));
-    if (cur == null) return;
+        position: from,
+        duration: _durationOf(cur)));
+    if (cur == null) {
+      // The queue was emptied: nothing may keep playing without controls.
+      await stats.stop();
+      await engine.stop();
+      _emit(_current.copyWith(playing: false));
+      await _persist();
+      return;
+    }
     _startStats(cur, from);
     await engine.setRepeat(q.repeat);
     await engine.setPlaylist([for (final id in q.order) _paths[id]!],
         startIndex: q.index, start: from, autoplay: autoplay);
     await _persist();
   }
+
+  /// The library's length for [id], shown until the engine reports its own.
+  Duration _durationOf(String? id) =>
+      Duration(milliseconds: id == null ? 0 : _tracks[id]?.durationMs ?? 0);
 
   void _startStats(String id, Duration from) => stats.startTrack(
       id, Duration(milliseconds: _tracks[id]?.durationMs ?? 0),
@@ -222,7 +250,8 @@ class PlayerService {
       final pos = Duration(milliseconds: m['positionMs'] as int);
       final repeat = RepeatMode.values.byName(m['repeat'] as String);
       _emit(_current.copyWith(queue: _current.queue.withRepeat(repeat)));
-      await playTracks(ids, start: index, autoplay: false, from: pos);
+      await playTracks(ids,
+          start: index, autoplay: false, from: pos, shuffle: false);
     } catch (e) {
       _log.warning('could not restore queue: $e');
     }
@@ -248,7 +277,10 @@ class PlayerService {
     final nq = q.jumpTo(i);
     final id = nq.current!;
     _emit(_current.copyWith(
-        queue: nq, nowPlaying: _tracks[id], position: Duration.zero));
+        queue: nq,
+        nowPlaying: _tracks[id],
+        position: Duration.zero,
+        duration: _durationOf(id)));
     _startStats(id, Duration.zero);
     unawaited(_persist());
   }

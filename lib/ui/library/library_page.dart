@@ -1,4 +1,3 @@
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -31,7 +30,7 @@ class LibraryPage extends StatelessWidget {
               Expanded(child: PageTitle('Library', size: wide ? 28 : 30)),
               if (wide)
                 FilledButton.icon(
-                  onPressed: () => context.go('/import'),
+                  onPressed: () => goSection(context, '/import'),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Import'),
                 )
@@ -40,7 +39,7 @@ class LibraryPage extends StatelessWidget {
                   tooltip: 'Import',
                   style: uvOutlinedIconStyle,
                   icon: const Icon(Icons.add_rounded),
-                  onPressed: () => context.go('/import'),
+                  onPressed: () => goSection(context, '/import'),
                 ),
             ]),
           ),
@@ -57,7 +56,11 @@ class LibraryPage extends StatelessWidget {
                 : TabBar(
                     isScrollable: true,
                     dividerHeight: 0,
-                    labelPadding: const EdgeInsets.only(right: 8),
+                    // The 8 px gap between pills is inside each tab (right
+                    // side) but outside the pill: the indicator stops before
+                    // it, so the label sits in the middle of its pill.
+                    labelPadding: EdgeInsets.zero,
+                    indicatorPadding: const EdgeInsets.only(right: 8),
                     indicatorSize: TabBarIndicatorSize.tab,
                     indicator: BoxDecoration(
                       color: Uv.tint,
@@ -74,7 +77,7 @@ class LibraryPage extends StatelessWidget {
                         Tab(
                           height: 36,
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.only(left: 14, right: 22),
                             child: Text(t.text!),
                           ),
                         ),

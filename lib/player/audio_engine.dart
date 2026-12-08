@@ -17,6 +17,9 @@ abstract class AudioEngine {
       {int startIndex = 0, Duration start = Duration.zero, bool autoplay = true});
   Future<void> play();
   Future<void> pause();
+
+  /// Stops and unloads the playlist (the queue was emptied).
+  Future<void> stop();
   Future<void> seek(Duration d);
   Future<void> jump(int index);
   Future<void> setRepeat(RepeatMode mode);

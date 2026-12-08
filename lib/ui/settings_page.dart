@@ -27,7 +27,9 @@ class SettingsPage extends ConsumerWidget {
 
     final library = UvCard(gap: 4, children: [
       const SectionTitle('Library'),
-      CardRow(label: 'Device name', sub: s.identity.deviceName),
+      CardRow(
+          label: 'Device name',
+          sub: ref.watch(deviceNameProvider).value ?? s.identity.deviceName),
       CardRow(
         label: 'Library folder',
         sub: s.paths.libraryRoot,

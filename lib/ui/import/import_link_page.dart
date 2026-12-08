@@ -160,11 +160,14 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
         if (r == null) ...[
           const PageTitle('Import from a link'),
           const SizedBox(height: 8),
-          const MutedText(
+          MutedText(
               'A playlist, album or song from Spotify, Deezer, YouTube Music, '
-              'Bandcamp or SoundCloud. For a whole Spotify playlist, select '
-              'all its songs in the Spotify app (Ctrl+A, Ctrl+C) and paste '
-              'them here.',
+              'Bandcamp or SoundCloud. '
+              '${Platform.isWindows ? 'For a whole Spotify playlist, select '
+                  'all its songs in the Spotify app (Ctrl+A, Ctrl+C) and paste '
+                  'them here.' : 'A Spotify link gives the first 100 songs; '
+                  'for a whole playlist, import it on your PC (Ctrl+A, Ctrl+C '
+                  'in the Spotify app) or from a CSV file.'}',
               size: 13),
           const SizedBox(height: 14),
           TextField(
@@ -288,12 +291,15 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
           MutedText(
               '"Update from ${l.site.label}" in the playlist adds new songs later.',
               size: 12),
-        Row(children: [
-          const Spacer(),
+        // Wraps onto two lines on a phone rather than overflowing.
+        Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
           TextButton(
               onPressed: () => setState(() => _review = null),
               child: const Text('Cancel')),
-          const SizedBox(width: 8),
           FilledButton(
             onPressed: _step != null || r.found == 0 ? null : () => _confirm(r),
             child: Text(r.toDownload > 0

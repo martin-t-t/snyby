@@ -54,6 +54,9 @@ class DownloadsPage extends ConsumerWidget {
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
+        // On the phone Downloads opens from Search, which has no tab of its own here.
+        if (!isWide(context))
+          BackLink('Search', onTap: () => goSection(context, '/search')),
         Row(children: [
           const Expanded(child: PageTitle('Downloads')),
           if (queue != null)
@@ -126,23 +129,14 @@ class DownloadsPage extends ConsumerWidget {
             _Row(
               song: w,
               detail: 'No downloadable version found',
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                TextButton(
-                    onPressed: () => context.go(Uri(
-                        path: '/search',
-                        queryParameters: {'q': '${w.artist} ${w.title}'.trim()},
-                      ).toString()),
-                    child: const Text('Search')),
-                if (queue != null)
-                  TextButton(
-                      onPressed: () => queue.retry(w.id),
-                      child: const Text('Try again')),
-                IconButton(
-                    tooltip: 'Remove',
-                    color: Uv.muted,
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => cancel(w)),
-              ]),
+              trailing: _NotFoundActions(
+                onSearch: () => context.go(Uri(
+                  path: '/search',
+                  queryParameters: {'q': '${w.artist} ${w.title}'.trim()},
+                ).toString()),
+                onRetry: queue == null ? null : () => queue.retry(w.id),
+                onRemove: () => cancel(w),
+              ),
             ),
         ],
         if (done.isNotEmpty) ...[
@@ -192,6 +186,44 @@ class _Count extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Chip(label: Text('$label · $n'));
+}
+
+/// Search / Try again / Remove for a song nobody could download: buttons on
+/// the PC, a "⋯" menu on a phone (the buttons leave the title no room there).
+class _NotFoundActions extends StatelessWidget {
+  const _NotFoundActions(
+      {required this.onSearch, required this.onRetry, required this.onRemove});
+
+  final VoidCallback onSearch;
+  final VoidCallback? onRetry;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isWide(context)) {
+      return PopupMenuButton<VoidCallback>(
+        tooltip: 'More actions',
+        icon: const Icon(Icons.more_horiz_rounded, color: Uv.muted),
+        onSelected: (f) => f(),
+        itemBuilder: (_) => [
+          PopupMenuItem(value: onSearch, child: const Text('Search')),
+          if (onRetry != null)
+            PopupMenuItem(value: onRetry, child: const Text('Try again')),
+          PopupMenuItem(value: onRemove, child: const Text('Remove')),
+        ],
+      );
+    }
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      TextButton(onPressed: onSearch, child: const Text('Search')),
+      if (onRetry != null)
+        TextButton(onPressed: onRetry, child: const Text('Try again')),
+      IconButton(
+          tooltip: 'Remove',
+          color: Uv.muted,
+          icon: const Icon(Icons.close_rounded, size: 20),
+          onPressed: onRemove),
+    ]);
+  }
 }
 
 class _Row extends StatelessWidget {

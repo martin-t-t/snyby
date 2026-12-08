@@ -23,20 +23,27 @@ class ImportPage extends ConsumerStatefulWidget {
 class _ImportPageState extends ConsumerState<ImportPage> {
   bool _busy = false;
   ImportProgress? _progress;
-  final _results = <ImportResult>[];
+  // Running totals: recounting every result on each progress event slowed
+  // big imports down.
+  final _counts = <ImportStatus, int>{};
+  final _failed = <ImportResult>[];
 
   Future<void> _run(Stream<ImportProgress> s) async {
     setState(() {
       _busy = true;
-      _results.clear();
+      _counts.clear();
+      _failed.clear();
       _progress = null;
     });
     try {
       await for (final p in s) {
-        setState(() {
-          _progress = p;
-          if (p.last != null) _results.add(p.last!);
-        });
+        // Keep reading after the page closes, so the import finishes.
+        final r = p.last;
+        if (r != null) {
+          _counts.update(r.status, (n) => n + 1, ifAbsent: () => 1);
+          if (r.status == ImportStatus.failed) _failed.add(r);
+        }
+        if (mounted) setState(() => _progress = p);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -87,9 +94,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   @override
   Widget build(BuildContext context) {
     final roots = ref.watch(_rootsProvider).value ?? [];
-    int count(ImportStatus st) => _results.where((r) => r.status == st).length;
-    final failed =
-        _results.where((r) => r.status == ImportStatus.failed).toList();
+    int count(ImportStatus st) => _counts[st] ?? 0;
+    final failed = _failed;
     final wide = isWide(context);
     final pad = pagePadding(context);
 
@@ -206,8 +212,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13))),
                 const SizedBox(width: 12),
-                Text(f.reason ?? 'Failed',
-                    style: const TextStyle(fontSize: 13, color: Uv.error)),
+                Flexible(
+                  child: Text(f.reason ?? 'Failed',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: Uv.error)),
+                ),
               ]),
           ]),
         ],

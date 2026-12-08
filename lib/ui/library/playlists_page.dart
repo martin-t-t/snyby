@@ -103,7 +103,7 @@ class PlaylistsPage extends ConsumerWidget {
                 cover: CoverPlaceholder(size: size, radius: 12, seed: pl.name),
                 title: pl.name,
                 subtitle: 'Playlist',
-                onTap: () => context.go('/library/playlist/${pl.id}'),
+                onTap: () => context.push('/library/playlist/${pl.id}'),
                 trailing: PopupMenuButton<String>(
                   tooltip: 'Playlist options',
                   icon: const Icon(Icons.more_horiz_rounded,
@@ -211,7 +211,8 @@ class PlaylistDetailPage extends ConsumerWidget {
     final playable = [for (final e in list) ?e.track];
     final ids = [for (final t in playable) t.id];
     final pending = list.length - playable.length;
-    final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
+    final nowId = ref.watch(
+        playerStateProvider.select((s) => s.value?.nowPlaying?.id));
     final pad = pagePadding(context);
     final wide = isWide(context);
     final header = Padding(
@@ -231,13 +232,10 @@ class PlaylistDetailPage extends ConsumerWidget {
           ].join(' · '),
           actions: [
             ...playShuffleActions(
-              onPlay: ids.isEmpty ? null : () => player.playTracks(ids),
+              onPlay: ids.isEmpty ? null : () => player.playTracks(ids, shuffle: false),
               onShuffle: ids.isEmpty
                   ? null
-                  : () async {
-                      await player.playTracks(ids);
-                      await player.setShuffle(true);
-                    },
+                  : () => player.playTracks(ids, shuffle: true),
             ),
             if (ref.watch(importSourceProvider(playlistId)).value
                 case final site?)
@@ -280,7 +278,7 @@ class PlaylistDetailPage extends ConsumerWidget {
                     padding: EdgeInsets.symmetric(vertical: 32),
                     child: Center(
                         child: MutedText(
-                            'Long-press a track › Add to playlist',
+                            'Add songs with "⋯" › Add to playlist, or "+" in Search',
                             size: 14)),
                   ),
               ]),
@@ -307,6 +305,7 @@ class PlaylistDetailPage extends ConsumerWidget {
               playing: nowId == t.id,
               onTap: () => player.playTracks(ids, start: start < 0 ? 0 : start),
               onRemove: () => repo.removePlaylistItem(e.item.id),
+              onMore: () => showTrackActions(context, ref, t),
             );
           },
         ),
@@ -324,13 +323,17 @@ class _PlaylistRow extends StatelessWidget {
       required this.track,
       required this.playing,
       required this.onTap,
-      required this.onRemove});
+      required this.onRemove,
+      required this.onMore});
 
   final int index;
   final Track track;
   final bool playing;
   final VoidCallback onTap;
   final VoidCallback onRemove;
+
+  /// The song menu, as in every other track list ("⋯" or right-click).
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +346,8 @@ class _PlaylistRow extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(Uv.radiusRow),
           onTap: onTap,
+          onLongPress: onMore,
+          onSecondaryTap: onMore,
           child: SizedBox(
             height: 56,
             child: Row(children: [
@@ -373,6 +378,11 @@ class _PlaylistRow extends StatelessWidget {
                     ]),
               ),
               MutedText(formatDuration(Duration(milliseconds: t.durationMs))),
+              IconButton(
+                  tooltip: 'More actions',
+                  color: Uv.muted,
+                  icon: const Icon(Icons.more_horiz_rounded),
+                  onPressed: onMore),
               IconButton(
                 tooltip: 'Remove from playlist',
                 color: Uv.muted,
@@ -437,6 +447,8 @@ class _PendingRow extends StatelessWidget {
                         maxLines: 1),
                   ]),
             ),
+            if (w != null && w.durationMs > 0)
+              MutedText(formatDuration(Duration(milliseconds: w.durationMs))),
             IconButton(
               tooltip: 'Remove from playlist',
               color: Uv.muted,

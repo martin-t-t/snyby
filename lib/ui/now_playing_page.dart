@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,9 @@ class NowPlayingPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(playerStateProvider).value;
     final t = state?.nowPlaying;
-    final wide = isWide(context);
+    // The two-pane layout (cover, controls, "Up next") needs about 1200 px;
+    // a smaller PC window gets the single-column layout, queue in a sheet.
+    final wide = MediaQuery.sizeOf(context).width >= 1200;
     if (state == null || t == null) {
       return Scaffold(
         body: SafeArea(
@@ -56,7 +59,8 @@ class _DesktopNowPlaying extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final device = ref.watch(servicesProvider).identity.deviceName;
+    final device = ref.watch(deviceNameProvider).value ??
+        ref.watch(servicesProvider).identity.deviceName;
     final t = track;
     return Column(children: [
       Container(
@@ -83,7 +87,7 @@ class _DesktopNowPlaying extends ConsumerWidget {
               final coverSize = math.max(
                   160.0,
                   math.min(420.0,
-                      math.min(c.maxHeight - 80, (c.maxWidth - 112) * 0.45)));
+                      math.min(c.maxHeight - 80, (c.maxWidth - 112) * 0.4)));
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
                 child: Row(children: [
@@ -217,16 +221,29 @@ class _PhoneNowPlaying extends StatelessWidget {
   }
 }
 
-class _SeekBar extends ConsumerWidget {
+class _SeekBar extends ConsumerStatefulWidget {
   const _SeekBar({required this.state});
 
   final PlayerState state;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends ConsumerState<_SeekBar> {
+  /// Where the thumb is while dragging: it follows the finger, and the song
+  /// seeks once, on release.
+  double? _drag;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
     final player = ref.read(playerProvider);
     const st = TextStyle(fontSize: 13, color: Uv.muted, fontFeatures: _tabular);
     final total = state.duration.inMilliseconds;
+    final shown = _drag == null
+        ? state.position
+        : Duration(milliseconds: _drag!.round());
     return Column(children: [
       SliderTheme(
         data: SliderTheme.of(context).copyWith(
@@ -235,14 +252,19 @@ class _SeekBar extends ConsumerWidget {
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
         ),
         child: Slider(
-          value: state.position.inMilliseconds.clamp(0, total).toDouble(),
+          value: (_drag ?? state.position.inMilliseconds.toDouble())
+              .clamp(0, total.toDouble()),
           max: total.toDouble().clamp(1, double.infinity),
-          onChanged: (v) => player.seek(Duration(milliseconds: v.round())),
+          onChanged: total <= 0 ? null : (v) => setState(() => _drag = v),
+          onChangeEnd: (v) {
+            setState(() => _drag = null);
+            unawaited(player.seek(Duration(milliseconds: v.round())));
+          },
         ),
       ),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(formatDuration(state.position), style: st),
+        Text(formatDuration(shown), style: st),
         Text(formatDuration(state.duration), style: st),
       ]),
     ]);
@@ -299,59 +321,26 @@ class _Transport extends ConsumerWidget {
   }
 }
 
-class _FavoriteButton extends ConsumerStatefulWidget {
+/// The heart: follows the favorite wherever it changes (the "⋯" menu,
+/// another device).
+class _FavoriteButton extends ConsumerWidget {
   const _FavoriteButton({required this.trackId, this.outlined = false});
 
   final String trackId;
   final bool outlined;
 
   @override
-  ConsumerState<_FavoriteButton> createState() => _FavoriteButtonState();
-}
-
-class _FavoriteButtonState extends ConsumerState<_FavoriteButton> {
-  bool? _fav;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FavoriteButton old) {
-    super.didUpdateWidget(old);
-    if (old.trackId != widget.trackId) {
-      _fav = null;
-      _load();
-    }
-  }
-
-  Future<void> _load() async {
-    final id = widget.trackId;
-    final s = await ref.read(repoProvider).statsFor(id);
-    if (mounted && id == widget.trackId) {
-      setState(() => _fav = s?.favorite ?? false);
-    }
-  }
-
-  Future<void> _toggle() async {
-    final next = !(_fav ?? false);
-    setState(() => _fav = next);
-    await ref.read(repoProvider).setFavorite(widget.trackId, next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fav = _fav ?? false;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fav = ref.watch(favoriteProvider(trackId)).value;
+    final on = fav ?? false;
     return IconButton(
-      tooltip: fav ? 'Unfavorite' : 'Favorite',
-      isSelected: fav,
-      style: widget.outlined
-          ? uvToggleStyle.merge(uvOutlinedIconStyle)
-          : uvToggleStyle,
-      icon: Icon(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded),
-      onPressed: _fav == null ? null : _toggle,
+      tooltip: on ? 'Remove from favorites' : 'Add to favorites',
+      isSelected: on,
+      style: outlined ? uvToggleStyle.merge(uvOutlinedIconStyle) : uvToggleStyle,
+      icon: Icon(on ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+      onPressed: fav == null
+          ? null
+          : () => ref.read(repoProvider).setFavorite(trackId, !on),
     );
   }
 }
@@ -362,20 +351,22 @@ class _QueueList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(playerStateProvider).value;
+    // Only the queue, not every position tick: the tracks are looked up
+    // again only when the queue changes.
+    final q = ref.watch(playerStateProvider.select((s) => s.value?.queue));
     final player = ref.read(playerProvider);
-    final q = state?.queue;
     if (q == null || q.isEmpty) {
       return const Center(child: MutedText('Queue is empty', size: 14));
     }
-    return FutureBuilder(
-      future: Future.wait(q.order.map(ref.read(repoProvider).trackById)),
-      builder: (context, snap) {
-        final tracks = snap.data;
-        if (tracks == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return ReorderableListView.builder(
+    // A stable key per entry (an id can be queued twice), so a moved row
+    // keeps its widget instead of flickering.
+    final seen = <String, int>{};
+    final keys = [
+      for (final id in q.order) '$id#${seen[id] = (seen[id] ?? -1) + 1}',
+    ];
+    // Every queued track was loaded when it was queued: no database lookups.
+    final tracks = [for (final id in q.order) player.queuedTrack(id)];
+    return ReorderableListView.builder(
           buildDefaultDragHandles: false,
           itemCount: tracks.length,
           onReorderItem: (from, to) => player.move(from, to),
@@ -383,7 +374,7 @@ class _QueueList extends ConsumerWidget {
             final t = tracks[i];
             final current = i == q.index;
             return Material(
-              key: ValueKey('$i-${q.order[i]}'),
+              key: ValueKey(keys[i]),
               color: current ? Uv.tint : Colors.transparent,
               borderRadius: BorderRadius.circular(Uv.radiusRow),
               child: InkWell(
@@ -437,7 +428,5 @@ class _QueueList extends ConsumerWidget {
             );
           },
         );
-      },
-    );
   }
 }

@@ -17,10 +17,14 @@ import '../ui/sync/sync_page.dart';
 GoRouter buildRouter() => GoRouter(
       initialLocation: '/library',
       routes: [
-        ShellRoute(
-          builder: (context, state, child) =>
-              Shell(location: state.uri.path, child: child),
-          routes: [
+        // One branch per section, each with its own navigator, kept alive
+        // while another section is shown: the library tab, the search, an
+        // import in progress and scroll positions survive switching.
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, shell) =>
+              Shell(location: state.uri.path, child: shell),
+          branches: [
+            StatefulShellBranch(routes: [
             GoRoute(
               path: '/library',
               builder: (_, _) => const LibraryPage(),
@@ -43,6 +47,8 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            ]),
+            StatefulShellBranch(routes: [
             GoRoute(
               path: '/search',
               builder: (_, s) =>
@@ -60,6 +66,8 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            ]),
+            StatefulShellBranch(routes: [
             GoRoute(
               path: '/import',
               builder: (_, _) => const ImportPage(),
@@ -71,8 +79,12 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            ]),
+            StatefulShellBranch(routes: [
             GoRoute(
                 path: '/downloads', builder: (_, _) => const DownloadsPage()),
+            ]),
+            StatefulShellBranch(routes: [
             GoRoute(
               path: '/sync',
               builder: (_, _) => const SyncPage(),
@@ -85,7 +97,10 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            ]),
+            StatefulShellBranch(routes: [
             GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+            ]),
           ],
         ),
         GoRoute(path: '/now-playing', builder: (_, _) => const NowPlayingPage()),
