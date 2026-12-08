@@ -1,6 +1,6 @@
 # SnyBy M4 (Polish) Implementation Plan
 
-> **Status: DRAFT 2026-12-08.** A1–A4 were agreed with the user. Decisions D1–D10 are proposals to confirm before Task 1 starts.
+> **Status: APPROVED 2026-12-09.** A1–A4 agreed 2026-12-08; D1–D10 approved by the user as proposed on 2026-12-09. Open: version 0.5.0 or 1.0.0 (Task 12).
 
 > **For agentic workers:** implement task by task, in order. Where testable, use TDD: write a failing test, see it fail, implement, see it pass, commit. Tick the boxes as you go.
 
@@ -44,9 +44,9 @@
 | A3 | **Windows:** an installer (per-user, no admin rights, Start menu entry, uninstall) and an update check in the app that installs a new release in one click. Without paid code signing, Windows shows an "unknown publisher" (SmartScreen) warning on the first install. |
 | A4 | **iPhone:** a SideStore source published on GitHub Pages from each release, so SideStore updates SnyBy by itself. It works only while the repository is public (it is public for the time of development). If the repo goes private, updates go back to installing the `.ipa` by hand. |
 
-## Decisions to confirm (proposals)
+## Decisions (approved 2026-12-09)
 
-| # | Question | Proposed answer | Needed by |
+| # | Question | Decision | Needed by |
 |---|---|---|---|
 | D1 | Crossfade settings | **Off by default**. When on: 1–12 s (slider), per device, not synced. Equal-power curve. No crossfade between consecutive tracks of the same album (live albums, DJ mixes, classical), with a switch ("Keep albums gapless", on by default). Skip, previous and picking a song: a short 0.3 s fade, not the full crossfade. Repeat-one: no crossfade. | Task 8 |
 | D2 | EQ | 10 bands (31 Hz to 16 kHz, octaves), ±12 dB. A preamp is lowered automatically by the largest boost, so the EQ never clips. Presets: Flat, Bass boost, Bass reducer, Treble boost, Vocal, Rock, Pop, Electronic, Jazz, Classical, Acoustic, Late night (gentle bass cut and highs). Plus **Custom**: save the current curve under a name. **Per device, not synced** (headphones and speakers differ). An on/off switch keeps the curve. | Task 7 |
