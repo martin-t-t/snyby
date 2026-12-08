@@ -57,6 +57,22 @@ Future<void> main() async {
   await services.player.restore();
   Logger('app').info('SnyBy started on ${Platform.operatingSystem}');
 
+  // Sync starts once the library is ready. On iOS it runs only in the
+  // foreground (plus the background grace period of a running sync).
+  final sync = services.sync;
+  if (sync != null) {
+    unawaited(sync.start().catchError((Object e, StackTrace st) {
+      Logger('sync').severe('sync failed to start', e, st);
+    }));
+    if (Platform.isIOS) {
+      // Registers itself with the binding for the app's lifetime.
+      AppLifecycleListener(
+        onStateChange: (state) =>
+            sync.setForeground(state == AppLifecycleState.resumed),
+      );
+    }
+  }
+
   runApp(ProviderScope(
     overrides: [servicesProvider.overrideWithValue(services)],
     child: const SnyByApp(),
