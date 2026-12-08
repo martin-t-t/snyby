@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 
 import '../core/hlc.dart';
 import '../data/db/database.dart';
+import '../data/db/tables.dart';
+import '../data/repo/peer_repository.dart';
 import 'change_codec.dart';
 
 /// Outcome of merging one page.
@@ -15,9 +17,34 @@ class MergeResult {
   /// Tracks and playlists that were live here and are now tombstoned.
   int tombstones = 0;
 
+  /// True when nothing was applied because sync with this peer is paused
+  /// (bulk-deletion guard). The caller must not advance the watermark.
+  bool paused = false;
+
+  /// Set when this page tripped the guard: the deletions it holds back.
+  int blockedDeletes = 0;
+
   @override
   String toString() => 'MergeResult(applied: $applied, unchanged: $unchanged, '
-      'skipped: $skipped, tombstones: $tombstones)';
+      'skipped: $skipped, tombstones: $tombstones, paused: $paused, '
+      'blockedDeletes: $blockedDeletes)';
+}
+
+/// `peers.pausedReason` values set by the bulk-deletion guard.
+abstract final class PauseReason {
+  /// Waiting for the user to approve or reject the deletions.
+  static const bulkDelete = 'bulk_delete';
+
+  /// Approved: the next pull applies them and clears the pause.
+  static const bulkDeleteApproved = 'bulk_delete_approved';
+
+  /// Rejected: sync with this peer stays paused.
+  static const bulkDeleteRejected = 'bulk_delete_rejected';
+}
+
+class _BulkDelete implements Exception {
+  _BulkDelete(this.count);
+  final int count;
 }
 
 /// Per-group last-writer-wins merge of validated incoming changes (spec §4.4).
@@ -30,22 +57,81 @@ class MergeResult {
 /// `changes` row is replaced (new local `seq`, merged HLCs kept) so the change
 /// relays to further peers; when nothing changed it is left alone, which stops
 /// two peers from bouncing the same change back and forth.
+///
+/// Bulk-deletion guard (spec §4.4): tombstones of live tracks and playlists
+/// received from one peer are counted over a rolling 24 h window. A page that
+/// takes the count above [bulkDeleteLimit] is rolled back and the peer is
+/// paused until the user approves ([approveDeletes]) or rejects
+/// ([rejectDeletes]) the deletions.
 class Merger {
-  Merger(this.db, this.clock);
+  Merger(this.db, this.clock, {int Function()? nowMillis})
+      : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
+        peers = PeerRepository(db, nowMillis: nowMillis);
 
   final AppDatabase db;
   final HlcClock clock;
+  final PeerRepository peers;
+  final int Function() _now;
+
+  static const bulkDeleteLimit = 50;
+  static const bulkDeleteWindow = Duration(hours: 24);
 
   /// Applies one page in a single transaction.
   Future<MergeResult> apply(List<ChangeRow> rows,
       {required String fromPeer}) async {
+    final reason = (await peers.peer(fromPeer))?.pausedReason;
+    if (reason == PauseReason.bulkDelete ||
+        reason == PauseReason.bulkDeleteRejected) {
+      return MergeResult()..paused = true;
+    }
+    final approved = reason == PauseReason.bulkDeleteApproved;
+
     final result = MergeResult();
-    await db.transaction(() async {
-      for (final row in rows) {
-        await _applyRow(row, result);
-      }
-    });
+    try {
+      await db.transaction(() async {
+        for (final row in rows) {
+          await _applyRow(row, result);
+        }
+        if (result.tombstones == 0) return;
+        if (!approved) {
+          final since = _now() - bulkDeleteWindow.inMilliseconds;
+          final recent = await peers.deletionsSince(fromPeer, since);
+          if (recent + result.tombstones > bulkDeleteLimit) {
+            throw _BulkDelete(result.tombstones);
+          }
+        }
+        await peers.log(
+          SyncLogKind.deleted,
+          approved
+              ? '${result.tombstones} deletions approved'
+              : '${result.tombstones} deletions',
+          peerId: fromPeer,
+          itemCount: approved ? 0 : result.tombstones,
+        );
+      });
+    } on _BulkDelete catch (e) {
+      await peers.pause(fromPeer, PauseReason.bulkDelete,
+          pendingDeletes: e.count);
+      return MergeResult()
+        ..paused = true
+        ..blockedDeletes = e.count;
+    }
+    if (approved) await peers.resume(fromPeer);
     return result;
+  }
+
+  /// The user accepts the held-back deletions: the next pull applies them.
+  Future<void> approveDeletes(String peerId) async {
+    final p = await peers.peer(peerId);
+    await peers.pause(peerId, PauseReason.bulkDeleteApproved,
+        pendingDeletes: p?.pendingDeletes ?? 0);
+  }
+
+  /// The user refuses them: sync with [peerId] stays paused.
+  Future<void> rejectDeletes(String peerId) async {
+    final p = await peers.peer(peerId);
+    await peers.pause(peerId, PauseReason.bulkDeleteRejected,
+        pendingDeletes: p?.pendingDeletes ?? 0);
   }
 
   Future<void> _applyRow(ChangeRow row, MergeResult result) async {
