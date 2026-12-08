@@ -4,6 +4,7 @@ import '../core/hashing.dart';
 import '../core/hlc.dart';
 import '../core/ids.dart';
 import '../data/db/database.dart';
+import '../data/db/tables.dart';
 import '../library/content_store.dart';
 
 /// Rows per `GET /changes` page.
@@ -22,6 +23,7 @@ abstract final class SyncEntity {
   static const playlistItems = 'playlist_items';
   static const trackStats = 'track_stats';
   static const trackPlayCounts = 'track_play_counts';
+  static const wantedSongs = 'wanted_songs';
   static const trustedDevices = 'trusted_devices';
   static const revokedDevices = 'revoked_devices';
 
@@ -31,6 +33,7 @@ abstract final class SyncEntity {
     playlistItems,
     trackStats,
     trackPlayCounts,
+    wantedSongs,
     trustedDevices,
     revokedDevices,
   };
@@ -227,6 +230,12 @@ abstract final class ChangeCodec {
     // Identity and entity-specific rules.
     final problem = switch (entity) {
       SyncEntity.tracks => _checkTrack(id, clean),
+      SyncEntity.wantedSongs => _checkWanted(id, clean),
+      SyncEntity.playlistItems => clean['id'] != id
+          ? (RejectReason.idMismatch, id)
+          : clean['wantedId'] != null && clean['wantedId'] != clean['trackId']
+              ? (RejectReason.badPayload, 'trackId of a pending item')
+              : null,
       SyncEntity.trackPlayCounts =>
         id == '${clean['trackId']}|${clean['deviceId']}'
             ? null
@@ -250,6 +259,23 @@ abstract final class ChangeCodec {
       originDevice: origin,
       payload: clean,
     );
+  }
+
+  static (RejectReason, String)? _checkWanted(
+      String id, Map<String, dynamic> p) {
+    if (p['id'] != id) return (RejectReason.idMismatch, id);
+    final source = p['sourceKey'] as String;
+    if (source.isEmpty || wantedIdForSource(source) != id) {
+      return (RejectReason.idMismatch, id);
+    }
+    if (!WantedState.all.contains(p['state'])) {
+      return (RejectReason.badPayload, 'state');
+    }
+    final cover = p['coverUrl'] as String?;
+    if (cover != null && !cover.startsWith('https://')) {
+      return (RejectReason.badPayload, 'coverUrl');
+    }
+    return null;
   }
 
   static (RejectReason, String)? _checkTrack(
@@ -291,6 +317,7 @@ const _hlc = _T('HLC', _isId, isHlc: true);
 const _strN = _T('string or null', _isStrN);
 const _countN = _T('non-negative int or null', _isCountN);
 const _hlcN = _T('HLC or null', _isIdN, isHlc: true);
+const _idN = _T('id or null', _isIdN);
 
 bool _isBool(Object? v) => v is bool;
 bool _isStrN(Object? v) => v == null || _isStr(v);
@@ -335,6 +362,26 @@ const Map<String, Map<String, _T>> _schemas = {
     'playlistId': _id,
     'trackId': _id,
     'position': _id,
+    'targetHlc': _hlcN,
+    'wantedId': _idN,
+  },
+  SyncEntity.wantedSongs: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'sourceKey': _str,
+    'title': _str,
+    'artist': _str,
+    'album': _str,
+    'durationMs': _count,
+    'coverUrl': _strN,
+    'addedAt': _count,
+    'addedBy': _id,
+    'stateHlc': _hlc,
+    'state': _str,
+    'claimedBy': _idN,
+    'claimedAt': _countN,
+    'resolvedTrackId': _idN,
   },
   SyncEntity.trackStats: {
     'id': _id,

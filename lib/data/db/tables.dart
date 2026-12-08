@@ -49,8 +49,46 @@ class Playlists extends Table with Synced {
 
 class PlaylistItems extends Table with Synced {
   TextColumn get playlistId => text()();
-  TextColumn get trackId => text()();
   TextColumn get position => text()(); // fractional index
+  // --- group "target" (v3): what the item plays. Its own group so that a
+  // concurrent move never undoes a resolution. Null on M2-era rows.
+  TextColumn get targetHlc => text().nullable()();
+
+  /// The track, or, while [wantedId] is set, the wanted song's id as a
+  /// placeholder: M2 peers know no such track and simply hide the item.
+  TextColumn get trackId => text()();
+
+  /// Set while the item waits for its song to be downloaded (M3).
+  TextColumn get wantedId => text().nullable()();
+}
+
+/// `wanted_songs.state` values. A song only leaves [resolved] by deletion.
+abstract final class WantedState {
+  static const wanted = 'wanted';
+  static const downloading = 'downloading';
+  static const notFound = 'not_found';
+  static const resolved = 'resolved';
+  static const all = {wanted, downloading, notFound, resolved};
+}
+
+/// A song the user added from search or an imported link before any device
+/// has its file (M3, decision D1). Synced. id = wantedIdForSource(sourceKey).
+class WantedSongs extends Table with Synced {
+  /// Where the song comes from, e.g. `ytm:<videoId>`.
+  TextColumn get sourceKey => text()();
+  TextColumn get title => text()();
+  TextColumn get artist => text().withDefault(const Constant(''))();
+  TextColumn get album => text().withDefault(const Constant(''))();
+  IntColumn get durationMs => integer().withDefault(const Constant(0))();
+  TextColumn get coverUrl => text().nullable()();
+  IntColumn get addedAt => integer()(); // epoch ms
+  TextColumn get addedBy => text()(); // device id
+  // --- group "state" ---
+  TextColumn get stateHlc => text()();
+  TextColumn get state => text().withDefault(const Constant(WantedState.wanted))();
+  TextColumn get claimedBy => text().nullable()();
+  IntColumn get claimedAt => integer().nullable()();
+  TextColumn get resolvedTrackId => text().nullable()();
 }
 
 class TrackStats extends Table with Synced {

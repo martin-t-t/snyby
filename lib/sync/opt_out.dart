@@ -50,11 +50,12 @@ class OptOut {
     final optedOut = await optedOutPlaylists();
     if (optedOut.isEmpty) return {};
     final rows = await db.customSelect(
-      'SELECT i.track_id, i.playlist_id FROM playlist_items i '
+      'SELECT t.id AS track_id, i.playlist_id FROM playlist_items i '
       'JOIN playlists p ON p.id = i.playlist_id '
-      'JOIN tracks t ON t.id = i.track_id '
+      'LEFT JOIN wanted_songs w ON w.id = i.wanted_id '
+      'JOIN tracks t ON t.id = COALESCE(w.resolved_track_id, i.track_id) '
       'WHERE i.deleted = 0 AND p.deleted = 0 AND t.deleted = 0',
-      readsFrom: {db.playlistItems, db.playlists, db.tracks},
+      readsFrom: {db.playlistItems, db.playlists, db.tracks, db.wantedSongs},
     ).get();
     final inKept = <String>{};
     final inOptedOut = <String>{};

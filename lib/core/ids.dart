@@ -10,3 +10,8 @@ String newId() => _uuid.v4();
 /// Deterministic track id: the same content on any device yields the same id,
 /// so independent imports on two devices never create duplicates.
 String trackIdForHash(String contentHash) => _uuid.v5(snybyNamespace, contentHash);
+
+/// Deterministic wanted-song id: adding the same source (e.g. `ytm:<videoId>`)
+/// on two devices yields one wanted song.
+String wantedIdForSource(String sourceKey) =>
+    _uuid.v5(snybyNamespace, 'wanted:$sourceKey');
