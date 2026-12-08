@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
+import '../../data/db/tables.dart';
 import '../../data/repo/library_repository.dart';
 import '../../providers.dart';
 import '../sync/sync_prompts.dart';
@@ -182,7 +183,7 @@ class PlaylistDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final repo = ref.read(repoProvider);
     final player = ref.read(playerProvider);
-    final entries = ref.watch(playlistTracksProvider(playlistId));
+    final entries = ref.watch(playlistRowsProvider(playlistId));
     final pl = ref
         .watch(playlistsProvider)
         .value
@@ -190,7 +191,9 @@ class PlaylistDetailPage extends ConsumerWidget {
         .firstOrNull;
     final name = pl?.name ?? 'Playlist';
     final list = entries.value ?? const [];
-    final ids = [for (final e in list) e.track.id];
+    final playable = [for (final e in list) ?e.track];
+    final ids = [for (final t in playable) t.id];
+    final pending = list.length - playable.length;
     final nowId = ref.watch(playerStateProvider).value?.nowPlaying?.id;
     final pad = pagePadding(context);
     final wide = isWide(context);
@@ -205,8 +208,9 @@ class PlaylistDetailPage extends ConsumerWidget {
           title: name,
           meta: [
             plural(list.length, 'track'),
-            if (list.isNotEmpty)
-              formatTotal(list.map((e) => e.track.durationMs)),
+            if (playable.isNotEmpty)
+              formatTotal(playable.map((t) => t.durationMs)),
+            if (pending > 0) '$pending not downloaded yet',
           ].join(' · '),
           actions: [
             ...playShuffleActions(
@@ -262,12 +266,22 @@ class PlaylistDetailPage extends ConsumerWidget {
               repo.movePlaylistItem(playlistId, list[from].item.id, to),
           itemBuilder: (context, i) {
             final e = list[i];
+            final t = e.track;
+            if (t == null) {
+              return _PendingRow(
+                key: ValueKey(e.item.id),
+                index: i,
+                row: e,
+                onRemove: () => repo.removePlaylistItem(e.item.id),
+              );
+            }
+            final start = ids.indexOf(t.id);
             return _PlaylistRow(
               key: ValueKey(e.item.id),
               index: i,
-              entry: e,
-              playing: nowId == e.track.id,
-              onTap: () => player.playTracks(ids, start: i),
+              track: t,
+              playing: nowId == t.id,
+              onTap: () => player.playTracks(ids, start: start < 0 ? 0 : start),
               onRemove: () => repo.removePlaylistItem(e.item.id),
             );
           },
@@ -283,20 +297,20 @@ class _PlaylistRow extends StatelessWidget {
   const _PlaylistRow(
       {super.key,
       required this.index,
-      required this.entry,
+      required this.track,
       required this.playing,
       required this.onTap,
       required this.onRemove});
 
   final int index;
-  final PlaylistEntry entry;
+  final Track track;
   final bool playing;
   final VoidCallback onTap;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final t = entry.track;
+    final t = track;
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
@@ -343,6 +357,69 @@ class _PlaylistRow extends StatelessWidget {
               ),
             ]),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An item whose song no device has downloaded yet: greyed, with its state.
+class _PendingRow extends StatelessWidget {
+  const _PendingRow(
+      {super.key, required this.index, required this.row, required this.onRemove});
+
+  final int index;
+  final PlaylistRow row;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = row.wanted;
+    final state = switch (w?.state) {
+      WantedState.downloading => 'Downloading',
+      WantedState.notFound => 'Not found',
+      _ => 'Waiting for a device',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Opacity(
+        opacity: 0.55,
+        child: SizedBox(
+          height: 56,
+          child: Row(children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(Icons.drag_indicator_rounded,
+                    color: Uv.muted, size: 20),
+              ),
+            ),
+            CoverPlaceholder(size: 40, radius: 8, seed: w?.album ?? ''),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(w?.title ?? 'Unknown song',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14)),
+                    MutedText(
+                        [if (w != null && w.artist.isNotEmpty) w.artist, state]
+                            .join(' · '),
+                        size: 12,
+                        maxLines: 1),
+                  ]),
+            ),
+            IconButton(
+              tooltip: 'Remove from playlist',
+              color: Uv.muted,
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: onRemove,
+            ),
+          ]),
         ),
       ),
     );

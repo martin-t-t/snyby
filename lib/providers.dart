@@ -1,8 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/services.dart';
+import 'app/tray.dart';
+import 'catalog/ytmusic.dart';
 import 'data/db/database.dart';
 import 'data/repo/library_repository.dart';
+import 'download/download_queue.dart';
+import 'download/downloads.dart';
+import 'download/soulseek.dart';
+import 'download/tool_manager.dart';
+import 'download/upgrade.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
 import 'sync/merger.dart';
@@ -37,6 +44,11 @@ final playlistsProvider = StreamProvider.autoDispose<List<Playlist>>(
 final playlistTracksProvider =
     StreamProvider.autoDispose.family<List<PlaylistEntry>, String>(
         (ref, id) => ref.watch(repoProvider).watchPlaylistTracks(id));
+
+/// Items with their track, or the wanted song they wait for (M3).
+final playlistRowsProvider =
+    StreamProvider.autoDispose.family<List<PlaylistRow>, String>(
+        (ref, id) => ref.watch(repoProvider).watchPlaylistRows(id));
 
 final playerStateProvider = StreamProvider<PlayerState>((ref) {
   final player = ref.watch(playerProvider);
@@ -93,3 +105,67 @@ final librarySizeProvider = StreamProvider.autoDispose<int>((ref) {
       .watchSingle()
       .map((r) => r.read<int>('n'));
 });
+
+// ------------------------------------------------------------- downloads
+
+/// Null in tests that don't need search.
+final downloadsProvider =
+    Provider<Downloads?>((ref) => ref.watch(servicesProvider).downloads);
+
+final searchResultsProvider =
+    FutureProvider.autoDispose.family<SearchResults, String>((ref, q) async {
+  final d = ref.watch(downloadsProvider);
+  if (d == null || q.trim().isEmpty) return const SearchResults();
+  return d.catalog.search(q.trim());
+});
+
+final songSearchProvider =
+    FutureProvider.autoDispose.family<List<CatalogSong>, String>((ref, q) async {
+  final d = ref.watch(downloadsProvider);
+  if (d == null || q.trim().isEmpty) return const [];
+  return d.catalog.searchSongs(q.trim());
+});
+
+final catalogAlbumProvider = FutureProvider.autoDispose
+    .family<AlbumPage, String>((ref, id) => ref.watch(downloadsProvider)!.catalog.album(id));
+
+final catalogArtistProvider = FutureProvider.autoDispose
+    .family<ArtistPage, String>((ref, id) => ref.watch(downloadsProvider)!.catalog.artist(id));
+
+/// Status per catalog source key (search badges).
+final songStatusesProvider =
+    StreamProvider.autoDispose<Map<String, SongStatus>>((ref) {
+  final d = ref.watch(downloadsProvider);
+  return d == null ? Stream.value(const {}) : d.statuses();
+});
+
+final wantedSongsProvider = StreamProvider.autoDispose<List<WantedSong>>(
+    (ref) => ref.watch(repoProvider).watchWanted());
+
+final queueStateProvider = StreamProvider.autoDispose<QueueState>((ref) async* {
+  final q = ref.watch(downloadsProvider)?.queue;
+  if (q == null) return;
+  yield q.state;
+  yield* q.states;
+});
+
+final upgradeQualityProvider = FutureProvider.autoDispose<UpgradeQuality?>(
+    (ref) async => ref.watch(downloadsProvider)?.quality());
+
+final downloadForOthersProvider = FutureProvider.autoDispose<bool>(
+    (ref) async => await ref.watch(downloadsProvider)?.downloadForOthers() ?? true);
+
+final toolStatusesProvider = FutureProvider.autoDispose<List<ToolStatus>>(
+    (ref) async => await ref.watch(downloadsProvider)?.tools?.statuses() ?? const []);
+
+final soulseekStatusProvider =
+    FutureProvider.autoDispose<(SlskdServerState?, SoulseekCredentials?)>(
+        (ref) async {
+  final s = ref.watch(downloadsProvider)?.soulseek;
+  if (s == null) return (null, null);
+  return (await s.status(), await s.account.current());
+});
+
+/// Windows: closing the window keeps SnyBy in the tray (R8).
+final keepInTrayProvider = FutureProvider.autoDispose<bool>(
+    (ref) => DesktopTray.keepRunning(ref.watch(repoProvider)));

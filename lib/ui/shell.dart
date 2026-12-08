@@ -20,29 +20,47 @@ class Shell extends StatelessWidget {
   final String location;
   final Widget child;
 
-  static const _tabs = ['/library', '/import', '/sync', '/settings'];
-  static const _destinations = [
-    (Icons.library_music_outlined, Icons.library_music, 'Library'),
-    (Icons.download_outlined, Icons.download, 'Import'),
-    (Icons.sync_outlined, Icons.sync, 'Sync'),
-    (Icons.settings_outlined, Icons.settings, 'Settings'),
+  /// Sidebar (desktop): Downloads has its own page.
+  static const _wideTabs = [
+    ('/library', Icons.library_music_outlined, Icons.library_music, 'Library'),
+    ('/search', Icons.search_rounded, Icons.search_rounded, 'Search'),
+    ('/import', Icons.file_upload_outlined, Icons.file_upload, 'Import'),
+    ('/downloads', Icons.download_outlined, Icons.download, 'Downloads'),
+    ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
+    ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
-  int get _index {
-    final i = _tabs.indexWhere((t) => location.startsWith(t));
+  /// Bottom bar (phone): Downloads opens from Search.
+  static const _narrowTabs = [
+    ('/library', Icons.library_music_outlined, Icons.library_music, 'Library'),
+    ('/search', Icons.search_rounded, Icons.search_rounded, 'Search'),
+    ('/import', Icons.file_upload_outlined, Icons.file_upload, 'Import'),
+    ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
+    ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
+  ];
+
+  static int _indexIn(
+      List<(String, IconData, IconData, String)> tabs, String location) {
+    // /downloads belongs to Search on the phone.
+    final loc = !tabs.any((t) => location.startsWith(t.$1)) &&
+            location.startsWith('/downloads')
+        ? '/search'
+        : location;
+    final i = tabs.indexWhere((t) => loc.startsWith(t.$1));
     return i < 0 ? 0 : i;
   }
 
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 720;
-    void go(int i) => context.go(_tabs[i]);
+    final tabs = wide ? _wideTabs : _narrowTabs;
+    void go(int i) => context.go(tabs[i].$1);
     if (wide) {
       return Scaffold(
         body: Column(children: [
           Expanded(
             child: Row(children: [
-              _Sidebar(index: _index, onSelect: go),
+              _Sidebar(index: _indexIn(tabs, location), onSelect: go),
               Expanded(child: SyncPrompts(child: child)),
             ]),
           ),
@@ -62,12 +80,12 @@ class Shell extends StatelessWidget {
         decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: Uv.border))),
         child: NavigationBar(
-          selectedIndex: _index,
+          selectedIndex: _indexIn(tabs, location),
           onDestinationSelected: go,
           destinations: [
-            for (final d in _destinations)
+            for (final d in tabs)
               NavigationDestination(
-                  icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+                  icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: d.$4),
           ],
         ),
       ),
@@ -95,12 +113,12 @@ class _Sidebar extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(12, 4, 12, 18),
           child: SnyByBrand(),
         ),
-        for (final (i, d) in Shell._destinations.indexed)
+        for (final (i, d) in Shell._wideTabs.indexed)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _NavItem(
-              icon: i == index ? d.$2 : d.$1,
-              label: d.$3,
+              icon: i == index ? d.$3 : d.$2,
+              label: d.$4,
               selected: i == index,
               onTap: () => onSelect(i),
             ),

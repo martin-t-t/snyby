@@ -116,14 +116,15 @@
 - [x] Commit `feat(download): upgrade to FLAC or MP3 320 through Soulseek`.
 
 ### Task 10: Search and browse UI
-- [ ] Mockups `UV-D-Search` / `UV-M-Search` first (user review). Then the search bar (sidebar on PC, tab on iPhone):
+- [x] Mockups `UV-D-Search` / `UV-M-Search` first (user review). Then the search bar (sidebar on PC, tab on iPhone):
   - results in Songs / Albums / Artists sections, with album and artist pages;
   - "+" → add to a playlist or the library;
   - per-item state (Downloading, Waiting for a device, In library, Not found);
   - track info with source and quality, plus "Wrong version? Pick another" (D7);
   - the legal line (D8);
   - pending playlist items shown greyed with their state.
-- [ ] Widget tests with a fake catalog. Commit `feat(ui): search and add`.
+- [x] Also: the Downloads page (PC sidebar; from Search on iPhone), Settings › Downloads (quality, Soulseek account and port, "download songs added on other devices", tools), the system tray (R8) and the wiring of the download services.
+- [x] Widget tests with a fake catalog. Commit `feat(ui): search and add`.
 
 ### Task 11: Import from site
 - [ ] Failing tests with fake servers:

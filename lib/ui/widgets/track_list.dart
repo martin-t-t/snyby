@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+import '../downloads/track_info_page.dart';
 import 'uv_widgets.dart';
 
 String formatDuration(Duration d) {
@@ -341,6 +342,7 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) asyn
           ('queue', Icons.queue_music, 'Add to queue'),
           ('playlist', Icons.playlist_add, 'Add to playlist…'),
           ('fav', Icons.favorite_border, 'Toggle favorite'),
+          ('info', Icons.info_outline, 'Song info'),
           ('delete', Icons.delete_outline, 'Delete'),
         ])
           ListTile(
@@ -358,6 +360,8 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track t) asyn
       await player.append([t.id]);
     case 'playlist':
       await _addToPlaylist(context, ref, t);
+    case 'info':
+      await showTrackInfo(context, t);
     case 'fav':
       final s = await repo.statsFor(t.id);
       await repo.setFavorite(t.id, !(s?.favorite ?? false));

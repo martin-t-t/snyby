@@ -1,11 +1,13 @@
 import 'package:go_router/go_router.dart';
 
+import '../ui/downloads/downloads_page.dart';
 import '../ui/import_page.dart';
 import '../ui/library/albums_page.dart';
 import '../ui/library/artists_page.dart';
 import '../ui/library/library_page.dart';
 import '../ui/library/playlists_page.dart';
 import '../ui/now_playing_page.dart';
+import '../ui/search/search_page.dart';
 import '../ui/settings_page.dart';
 import '../ui/shell.dart';
 import '../ui/sync/pair_page.dart';
@@ -40,7 +42,26 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            GoRoute(
+              path: '/search',
+              builder: (_, s) =>
+                  SearchPage(initialQuery: s.uri.queryParameters['q'] ?? ''),
+              routes: [
+                GoRoute(
+                  path: 'album/:id',
+                  builder: (_, s) =>
+                      SearchAlbumPage(browseId: s.pathParameters['id']!),
+                ),
+                GoRoute(
+                  path: 'artist/:id',
+                  builder: (_, s) =>
+                      SearchArtistPage(browseId: s.pathParameters['id']!),
+                ),
+              ],
+            ),
             GoRoute(path: '/import', builder: (_, _) => const ImportPage()),
+            GoRoute(
+                path: '/downloads', builder: (_, _) => const DownloadsPage()),
             GoRoute(
               path: '/sync',
               builder: (_, _) => const SyncPage(),

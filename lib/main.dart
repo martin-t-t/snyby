@@ -12,6 +12,7 @@ import 'package:smtc_windows/smtc_windows.dart';
 import 'app/app.dart';
 import 'app/font_licenses.dart';
 import 'app/services.dart';
+import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'player/media_kit_engine.dart';
@@ -72,6 +73,15 @@ Future<void> main() async {
       );
     }
   }
+
+  final downloads = services.downloads;
+  if (downloads != null) {
+    unawaited(downloads.start().catchError((Object e, StackTrace st) {
+      Logger('downloads').severe('downloads failed to start', e, st);
+    }));
+  }
+
+  await DesktopTray.start(repo: services.repo, downloads: downloads);
 
   runApp(ProviderScope(
     overrides: [servicesProvider.overrideWithValue(services)],
