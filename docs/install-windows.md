@@ -22,7 +22,7 @@ If you clicked **Cancel** by mistake: open **Windows Security › Firewall & net
 
 Your PC's network must be set to **Private** for other devices to find it: **Settings › Network & internet › Wi-Fi (or Ethernet) › your network › Network profile type › Private**.
 
-If your devices still can't see each other (some routers block device discovery), add the other device by address: **Sync › Add device by IP**.
+If your devices still can't see each other (some routers block device discovery), add the other device by address: **Sync › Add device by IP**. Each device shows its own address under **Sync › This device › Address for other devices** (for example `192.168.1.20:47321`). SnyBy uses port 47321 when it is free.
 
 ## Updating
 
