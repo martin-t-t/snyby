@@ -151,7 +151,7 @@
 - [x] Upgrade (Task 9 rules) on the iPhone, Wi-Fi only by default ("Soulseek on mobile data" in Settings), only while SnyBy is open. The upgrade service now works on a `SoulseekSource` (slskd on the PC, `lib/download/slsk/` on the iPhone). Commit `feat(download): Soulseek on iPhone`.
 
 ### Task 15: Docs and release M3b
-- [ ] Spec §4.6 rewritten to match this plan; iPhone docs (keep the app open, Wi-Fi for Soulseek); acceptance checks for the iPhone. First iOS build here or at the final release, as the user decides.
+- [x] Spec §4.6 rewritten to match this plan; iPhone docs (keep the app open, Wi-Fi for Soulseek); acceptance checks for the iPhone (`docs/m3-acceptance.md`, checks 20–28). Version 0.4.0+4. First iOS build here or at the final release, as the user decides: not made yet, no tag.
 
 ---
 

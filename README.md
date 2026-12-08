@@ -9,7 +9,7 @@ SnyBy is a free music player for **Windows** and **iPhone**. Your music lives on
 | M1 | Library, import, player (gapless, lock screen, media keys), playlists, logs | Released (v0.1.0) |
 | M2 | Peer-to-peer Wi-Fi sync with QR pairing | Built (v0.2.0); device acceptance pending ([checklist](docs/m2-acceptance.md)) |
 | M3a | Search and download (YouTube Music, Soulseek upgrades to FLAC / MP3 320), import from Spotify, Deezer, YouTube Music, Bandcamp, SoundCloud and CSV; the iPhone's songs are downloaded by the PC | Built (v0.3.0); device acceptance pending ([checklist](docs/m3-acceptance.md)) |
-| M3b | The iPhone downloads by itself | Planned |
+| M3b | The iPhone downloads by itself (YouTube Music in Dart, Soulseek upgrades on Wi-Fi), the PC takes what it cannot get | Built (v0.4.0); device acceptance pending ([checklist](docs/m3-acceptance.md#m3b-acceptance-checklist-iphone)) |
 | M4 | EQ, crossfade, MusicBrainz metadata lookup | Planned |
 
 The full design is in [docs/specs/2026-12-07-snyby-design.md](docs/specs/2026-12-07-snyby-design.md).
@@ -28,7 +28,8 @@ If your network blocks device discovery, add the other device by its IP address 
 ## Search and downloads
 
 - **Search** (sidebar on the PC, tab on the iPhone) finds songs, albums and artists on YouTube Music. **+** adds a song to your library or a playlist; the PC downloads it (Opus from YouTube Music), and songs added on the iPhone are downloaded by the PC and arrive through sync.
-- **Better quality:** with *Settings › Downloads › Quality* on FLAC or MP3 320, the PC looks for the same song on Soulseek and swaps the better file in, keeping playlists, favorites and play counts. SnyBy shares nothing on Soulseek.
+- **Better quality:** with *Settings › Downloads › Quality* on FLAC or MP3 320, SnyBy looks for the same song on Soulseek and swaps the better file in, keeping playlists, favorites and play counts (the PC through slskd, the iPhone on Wi-Fi with its own client). SnyBy shares nothing on Soulseek.
+- **On the iPhone:** songs you add download on the phone while SnyBy is open; what it cannot get, or does not keep, waits for the PC.
 - **Import:** paste a Spotify, Deezer, YouTube Music, Bandcamp or SoundCloud link (or a CSV file), check the matches, and SnyBy creates the playlist and downloads it.
 
 See [docs/install-windows.md](docs/install-windows.md#downloads-m3) for the tools SnyBy installs, the Soulseek port and how to import long Spotify playlists.
@@ -42,7 +43,7 @@ Builds come from the GitHub Actions `release` workflow and are attached to each 
 
 ## Legal
 
-SnyBy plays files you already own, and its downloads use third-party tools (yt-dlp, FFmpeg, Deno, slskd). Downloading from YouTube breaks YouTube's Terms of Service, and downloading copyrighted music without permission may be illegal where you live: you are responsible for what you download. SnyBy never downloads from Spotify, Deezer, Apple Music or Tidal; it only reads their public playlist pages to know which songs to look for.
+SnyBy plays files you already own, and its downloads use third-party tools (yt-dlp, FFmpeg, Deno and slskd on the PC; youtube_explode_dart on the iPhone). Downloading from YouTube breaks YouTube's Terms of Service, and downloading copyrighted music without permission may be illegal where you live: you are responsible for what you download. SnyBy never downloads from Spotify, Deezer, Apple Music or Tidal; it only reads their public playlist pages to know which songs to look for.
 
 ## Build from source
 

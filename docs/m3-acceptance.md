@@ -28,4 +28,24 @@ Run these checks by hand on real devices: a Windows PC with internet access, and
 
 - Record for each check the devices, SnyBy version and the result. Attach exported logs (*Settings › Export logs*) to any failure.
 - Spotify playlist links give at most 100 songs: Spotify refuses the web player's anonymous token to other apps since 2025, and SnyBy does not work around it. Check 13 is the way to import longer playlists.
-- The iPhone downloading by itself is M3b.
+
+# M3b acceptance checklist (iPhone)
+
+Run on an iPhone with the M3b build, the PC from M3a paired with it.
+
+| # | Devices | Check | Result |
+|---|---|---|---|
+| 20 | iPhone | With the PC off, **+** a song from Search › *Library only*: it downloads on the iPhone (keep SnyBy open), plays, and shows the catalog's title, artist and album | |
+| 21 | iPhone | Close SnyBy halfway through a download, then open it again: the download resumes | |
+| 22 | iPhone | *Keep all music offline* off, a playlist marked *Don't keep on this device*: a song added only to that playlist shows *Waiting for a device* and is downloaded by the PC | |
+| 23 | iPhone | Import a playlist of more than 25 songs: *Download on this iPhone* is off and the PC downloads them; with it on, the iPhone does | |
+| 24 | iPhone → PC | A song the iPhone cannot get (e.g. region-blocked) shows *Waiting for a device*, not *Not found*, and the PC downloads it | |
+| 25 | iPhone | *Quality* on FLAC, on Wi-Fi, SnyBy open: within the hour a song is swapped for a FLAC copy from Soulseek; it keeps its playlists and favorite | |
+| 26 | iPhone | On mobile data, with *Soulseek on mobile data* off: no Soulseek traffic (Settings › Mobile Data shows none for SnyBy after an hour) | |
+| 27 | iPhone | From another Soulseek client, browse the iPhone's `snyby-…` user: 0 files | |
+| 28 | iPhone | Exported logs contain no Soulseek password | |
+
+## M3b notes
+
+- The iPhone gets YouTube's stream URLs from YouTube's iOS and Android VR player clients. If YouTube changes them, downloads on the iPhone fail with *Waiting for a device* and the PC takes over: check 24 is the fallback.
+- The first iOS build of M3b is made when the user asks for it.
