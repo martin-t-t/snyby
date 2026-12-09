@@ -174,6 +174,10 @@ void main() {
         (await importer.importFile(p.join(music, 'b.mp3'))).trackId!))!;
     await repo.editTags([b.id], const TagEdit(genre: Value('Test')));
 
+    expect((await writer.writeTrack(a.id)).outcome, FileTagOutcome.same);
+    final probe = await writer.writeTrack(b.id);
+    expect((probe.outcome, probe.reason), (FileTagOutcome.skippedFolder, null),
+        reason: 'probe');
     runner.script.add(ffmpegWrites());
     final progress = await writer.writeAll().toList();
     expect(progress.last.total, 2);
