@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/library_repository.dart';
+import '../../download/fetcher.dart';
 import '../../library/file_tag_writer.dart';
+import '../../library/musicbrainz.dart';
 import '../../providers.dart';
 import '../widgets/uv_widgets.dart';
 
@@ -70,6 +75,113 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
   String? _error;
   bool _saving = false;
 
+  // MusicBrainz (D8) and the cover (D7), one song only.
+  List<MbMatch>? _matches;
+  bool _searching = false;
+  String? _mbError;
+  String? _mbid;
+  String? _pickedCover;
+  Uri? _mbCover;
+
+  Future<void> _findOnMusicBrainz() async {
+    final t = widget.tracks.single;
+    setState(() {
+      _searching = true;
+      _mbError = null;
+    });
+    try {
+      final m = await ref.read(musicBrainzProvider).search(
+          title: _controllers[_F.title]!.text,
+          artist: _controllers[_F.artist]!.text,
+          durationMs: t.durationMs);
+      if (!mounted) return;
+      setState(() {
+        _matches = m;
+        _searching = false;
+      });
+    } on MusicBrainzException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mbError = e.message;
+        _searching = false;
+      });
+    }
+  }
+
+  /// Fills the empty fields from [m]; asks before replacing filled ones.
+  Future<void> _apply(MbMatch m) async {
+    final values = {
+      _F.title: m.title,
+      _F.artist: m.artist,
+      _F.album: m.album,
+      _F.albumArtist: m.albumArtist,
+      _F.trackNo: m.trackNo?.toString() ?? '',
+      _F.discNo: m.discNo?.toString() ?? '',
+      _F.year: m.year?.toString() ?? '',
+    }..removeWhere((_, v) => v.isEmpty);
+    final conflicts = [
+      for (final MapEntry(:key, :value) in values.entries)
+        if (_controllers[key]!.text.trim().isNotEmpty &&
+            _controllers[key]!.text.trim() != value)
+          key,
+    ];
+    var replace = false;
+    if (conflicts.isNotEmpty) {
+      final answer = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Replace filled fields?'),
+          content: Text('MusicBrainz has other values for '
+              '${conflicts.map((f) => _labels[f]!.toLowerCase()).join(', ')}.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Only empty fields')),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Replace')),
+          ],
+        ),
+      );
+      if (answer == null || !mounted) return;
+      replace = answer;
+    }
+    setState(() {
+      for (final MapEntry(:key, :value) in values.entries) {
+        final c = _controllers[key]!;
+        if (c.text.trim().isEmpty || replace) c.text = value;
+      }
+      _mbid = m.recordingId;
+      if (_pickedCover == null) _mbCover = m.coverUrl;
+    });
+  }
+
+  Future<void> _pickCover() async {
+    final r = await FilePicker.pickFiles(
+        type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png']);
+    final path = r.isEmpty ? null : r.single.path;
+    if (path == null || !mounted) return;
+    setState(() {
+      _pickedCover = path;
+      _mbCover = null;
+    });
+  }
+
+  /// The chosen cover as a file, or null. A MusicBrainz cover that cannot be
+  /// fetched is skipped (the release may have none).
+  Future<File?> _coverFile(Directory tmp) async {
+    if (_pickedCover != null) return File(_pickedCover!);
+    final url = _mbCover;
+    if (url == null) return null;
+    final f = File('${tmp.path}${Platform.pathSeparator}cover.jpg');
+    try {
+      await ref.read(musicBrainzProvider).fetcher.download(url, f);
+      return f;
+    } on FetchException catch (_) {
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -132,19 +244,27 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
     });
     try {
       final ids = [for (final t in widget.tracks) t.id];
-      await ref.read(repoProvider).editTags(ids, _edit());
+      final repo = ref.read(repoProvider);
+      await repo.editTags(ids, _edit());
+      if (_mbid != null) await repo.setMbRecordingId(ids.single, _mbid);
       // On the PC the files get the new tags too (A1); a failure keeps the
       // library edit.
       final writer = ref.read(servicesProvider).downloads?.fileTags;
       String? failure;
       var failed = 0;
       if (writer != null) {
-        for (final id in ids) {
-          final r = await writer.writeTrack(id);
-          if (r.outcome == FileTagOutcome.failed) {
-            failed++;
-            failure ??= r.reason;
+        final tmp = await Directory.systemTemp.createTemp('snyby_cover');
+        try {
+          final cover = _many ? null : await _coverFile(tmp);
+          for (final id in ids) {
+            final r = await writer.writeTrack(id, cover: cover);
+            if (r.outcome == FileTagOutcome.failed) {
+              failed++;
+              failure ??= r.reason;
+            }
           }
+        } finally {
+          await tmp.delete(recursive: true);
         }
       }
       if (!mounted) return;
@@ -205,6 +325,130 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
           ],
         ]),
       );
+
+  Widget _coverRow() {
+    final t = widget.tracks.single;
+    final canWrite = ref.read(servicesProvider).downloads?.fileTags != null;
+    final Widget preview = _pickedCover != null
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.file(File(_pickedCover!),
+                width: 64, height: 64, fit: BoxFit.cover))
+        : _mbCover != null
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(_mbCover.toString(),
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Artwork(
+                        contentHash: t.contentHash, seed: t.album, size: 64)))
+            : Artwork(contentHash: t.contentHash, seed: t.album, size: 64);
+    return Row(children: [
+      preview,
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Cover',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              MutedText(
+                  !canWrite
+                      ? 'Change the cover on the PC.'
+                      : _pickedCover != null
+                          ? 'New cover, written into the file on save.'
+                          : _mbCover != null
+                              ? 'Cover from MusicBrainz, written into the file on save.'
+                              : 'Written into the music file.',
+                  size: 12),
+            ]),
+      ),
+      if (canWrite) ...[
+        if (_pickedCover != null || _mbCover != null)
+          TextButton(
+              onPressed: () => setState(() {
+                    _pickedCover = null;
+                    _mbCover = null;
+                  }),
+              child: const Text('Keep current')),
+        OutlinedButton(onPressed: _pickCover, child: const Text('Change…')),
+      ],
+    ]);
+  }
+
+  Widget _musicBrainz() {
+    final matches = _matches;
+    return UvCard(gap: 6, children: [
+      Row(children: [
+        const Expanded(
+          child: Text('MusicBrainz',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        ),
+        OutlinedButton.icon(
+          onPressed: _searching ? null : _findOnMusicBrainz,
+          icon: _searching
+              ? const SizedBox.square(
+                  dimension: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.search_rounded, size: 18),
+          label: Text(matches == null ? 'Find on MusicBrainz' : 'Search again'),
+        ),
+      ]),
+      if (_mbError != null)
+        MutedText(_mbError!, size: 13)
+      else if (matches == null)
+        const MutedText(
+            'Looks the song up by title, artist and length, and fills the '
+            'missing tags.',
+            size: 12)
+      else if (matches.isEmpty)
+        const MutedText('No match found.', size: 13)
+      else
+        for (final m in matches)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(children: [
+              SizedBox(
+                width: 44,
+                child: Text('${m.score}%',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: m.score >= 80 ? Uv.accentText : Uv.muted)),
+              ),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(m.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w500)),
+                      MutedText(
+                          [m.artist, m.album, if (m.year != null) '${m.year}']
+                              .where((s) => s.isNotEmpty)
+                              .join(' · '),
+                          size: 12,
+                          maxLines: 1),
+                    ]),
+              ),
+              const SizedBox(width: 8),
+              m.recordingId == _mbid
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Icon(Icons.check_rounded,
+                          size: 18, color: Uv.accentText))
+                  : TextButton(
+                      onPressed: () => _apply(m), child: const Text('Apply')),
+            ]),
+          ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -300,13 +544,20 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
             child: ListView(padding: pagePadding(context), children: [
               head,
               const SizedBox(height: 20),
-              if (sub != null && !_many) ...[sub, const SizedBox(height: 14)],
-              ...form,
+              // Next to Save, where it is seen.
               if (_error != null) ...[
                 Text(_error!,
                     style: const TextStyle(
                         fontSize: 13, color: Colors.redAccent)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+              ],
+              if (sub != null && !_many) ...[sub, const SizedBox(height: 14)],
+              ...form,
+              if (!_many) ...[
+                _coverRow(),
+                const SizedBox(height: 14),
+                _musicBrainz(),
+                const SizedBox(height: 14),
               ],
               note,
             ]),

@@ -1,0 +1,62 @@
+{
+  "created": "2026-12-09T10:00:00.000Z",
+  "count": 3,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "rec-live",
+      "score": 100,
+      "title": "Midnight City",
+      "length": 302000,
+      "artist-credit": [{"name": "M83", "artist": {"id": "a1", "name": "M83"}}],
+      "first-release-date": "2012-10-01",
+      "releases": [
+        {
+          "id": "rel-live",
+          "title": "Live at the Fox",
+          "status": "Official",
+          "date": "2012-10-01",
+          "release-group": {"id": "rg2", "primary-type": "Album", "secondary-types": ["Live"]},
+          "media": [{"position": 1, "track": [{"id": "t1", "number": "4", "position": 4}]}]
+        }
+      ]
+    },
+    {
+      "id": "rec-album",
+      "score": 96,
+      "title": "Midnight City",
+      "length": 243000,
+      "artist-credit": [{"name": "M83", "artist": {"id": "a1", "name": "M83"}}],
+      "first-release-date": "2011-08-16",
+      "releases": [
+        {
+          "id": "rel-single",
+          "title": "Midnight City",
+          "status": "Official",
+          "date": "2011-08-16",
+          "release-group": {"id": "rg3", "primary-type": "Single"},
+          "media": [{"position": 1, "track": [{"id": "t2", "number": "1", "position": 1}]}]
+        },
+        {
+          "id": "rel-album",
+          "title": "Hurry Up, We're Dreaming",
+          "status": "Official",
+          "date": "2011-10-14",
+          "artist-credit": [{"name": "M83", "artist": {"id": "a1", "name": "M83"}}],
+          "release-group": {"id": "rg1", "primary-type": "Album"},
+          "media": [{"position": 1, "track": [{"id": "t3", "number": "2", "position": 2}]}]
+        }
+      ]
+    },
+    {
+      "id": "rec-remix",
+      "score": 80,
+      "title": "Midnight City (Eric Prydz remix)",
+      "length": 420000,
+      "artist-credit": [
+        {"name": "M83", "joinphrase": " & ", "artist": {"id": "a1", "name": "M83"}},
+        {"name": "Eric Prydz", "artist": {"id": "a2", "name": "Eric Prydz"}}
+      ]
+    }
+  ]
+}

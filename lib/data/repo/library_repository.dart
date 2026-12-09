@@ -333,6 +333,18 @@ class LibraryRepository {
     });
   }
 
+  /// The MusicBrainz recording a song was matched to (D8), its own group.
+  Future<void> setMbRecordingId(String id, String? mbid) =>
+      db.transaction(() async {
+        final t = await trackById(id);
+        if (t == null || t.deleted || t.mbRecordingId == mbid) return;
+        await (db.update(db.tracks)..where((x) => x.id.equals(id))).write(
+            TracksCompanion(
+                mbHlc: Value(clock.send().toString()),
+                mbRecordingId: Value(mbid)));
+        await _recordTrack((await trackById(id))!);
+      });
+
   /// Points [id] at a new file (quality upgrade) without changing the
   /// track's identity or tags. The first file's hash is kept in
   /// `originalHash`, from which the id derives.

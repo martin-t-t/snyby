@@ -85,8 +85,13 @@ class FileTagWriter {
   Future<void> setWriteFolderFiles(bool on) =>
       repo.setPref(folderFilesKey, on ? '1' : '0');
 
-  /// Writes [trackId]'s library tags into its file, when they differ.
-  Future<FileTagResult> writeTrack(String trackId) async {
+  /// Formats that take a cover as an attached picture (D7). Ogg and Opus
+  /// keep theirs in a tag too long for a command line: not yet.
+  static const coverFormats = {'mp3', 'm4a', 'mp4', 'aac', 'flac'};
+
+  /// Writes [trackId]'s library tags into its file, when they differ, and
+  /// [cover] (JPEG or PNG) when given.
+  Future<FileTagResult> writeTrack(String trackId, {File? cover}) async {
     final t = await repo.trackById(trackId);
     if (t == null || t.deleted) return const FileTagResult(FileTagOutcome.noFile);
     final files = await (db.select(db.localFiles)
@@ -104,20 +109,27 @@ class FileTagWriter {
     }
     final path = stored != null ? store.resolveRelative(stored.path) : file.path;
     if (!File(path).existsSync()) return const FileTagResult(FileTagOutcome.noFile);
+    if (cover != null && !coverFormats.contains(t.fileExt.toLowerCase())) {
+      return FileTagResult(FileTagOutcome.failed,
+          'covers cannot be written into .${t.fileExt} files yet');
+    }
 
-    try {
-      if (sameTags(await importer.tags.read(path), t)) {
-        return const FileTagResult(FileTagOutcome.same);
+    if (cover == null) {
+      try {
+        if (sameTags(await importer.tags.read(path), t)) {
+          return const FileTagResult(FileTagOutcome.same);
+        }
+      } on Object catch (e) {
+        _log.info('could not read tags of $path: $e');
       }
-    } on Object catch (e) {
-      _log.info('could not read tags of $path: $e');
     }
 
     final job = Directory(p.join(jobsRoot.path, 'tags-${newId()}'));
     await job.create(recursive: true);
     try {
       final out = File(p.join(job.path, 'tagged.${t.fileExt}'));
-      final r = await runner.run(await ffmpeg(), arguments(path, out.path, t),
+      final r = await runner.run(
+          await ffmpeg(), arguments(path, out.path, t, cover: cover?.path),
           timeout: timeout);
       if (!r.ok || !out.existsSync() || out.lengthSync() == 0) {
         final why = r.timedOut
@@ -188,7 +200,11 @@ class FileTagWriter {
   /// The exact FFmpeg argv (tested). Everything in the file is kept (other
   /// tags, cover, streams); the library's fields are set, and an empty one
   /// removes the tag. Values go as argv entries, never through a shell.
-  static List<String> arguments(String input, String output, Track t) {
+  ///
+  /// With [cover], the file's pictures are replaced by it, as a JPEG at
+  /// most 1200 px on its longer side (D7).
+  static List<String> arguments(String input, String output, Track t,
+      {String? cover}) {
     final ext = p.extension(output).replaceFirst('.', '').toLowerCase();
     final vorbis = _vorbisLike.contains(ext);
     final tags = <(String, String), String>{
@@ -204,7 +220,13 @@ class FileTagWriter {
     return [
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-i', input,
-      '-map', '0',
+      if (cover != null) ...[
+        '-i', cover,
+        '-map', '0:a',
+        '-map', '1:v:0',
+        '-disposition:v:0', 'attached_pic',
+        '-metadata:s:v:0', 'comment=Cover (front)',
+      ] else ...['-map', '0'],
       '-map_metadata', '0',
       for (final MapEntry(key: (generic, upper), :value) in tags.entries) ...[
         '-metadata', '${vorbis ? upper : generic}=$value',
@@ -213,6 +235,12 @@ class FileTagWriter {
       ],
       if (ext == 'mp3') ...['-id3v2_version', '3'],
       '-c', 'copy',
+      if (cover != null) ...[
+        '-c:v', 'mjpeg',
+        '-q:v', '3',
+        '-vf',
+        "scale='min(1200,iw)':'min(1200,ih)':force_original_aspect_ratio=decrease",
+      ],
       output,
     ];
   }
