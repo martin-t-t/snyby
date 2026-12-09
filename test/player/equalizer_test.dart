@@ -100,7 +100,7 @@ void main() {
       expect(() => eq.renameCustom('Car', 'my headphones'),
           throwsA(isA<EqNameException>()));
       await eq.renameCustom('My headphones', 'Studio');
-      expect(eq.state.preset, 'Studio');
+      expect(eq.state.preset, 'Car'); // renaming another preset keeps this one
       expect(eq.state.custom.map((c) => c.name), ['Studio', 'Car']);
 
       final reloaded = await fresh();
