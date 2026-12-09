@@ -22,7 +22,7 @@ SnyBy publishes a **SideStore source**: SideStore then lists SnyBy, installs it 
 2. Enter `https://martin-t-t.github.io/snyby/apps.json` and add it.
 3. Open **Browse**, find **SnyBy** and tap **Free** to install it. New versions appear under **My Apps › Updates**.
 
-The source works while the SnyBy repository is public. If it goes private, install the `.ipa` by hand as below.
+SideStore refreshes the source by itself; a new release shows up in *My Apps* a little after it is published (pull down to refresh). Updating keeps your library. The source works while the SnyBy repository is public. If it goes private, install the `.ipa` by hand as below.
 
 **For the repository owner, once:** *Settings › Pages › Source: GitHub Actions*. Each release then publishes the source.
 

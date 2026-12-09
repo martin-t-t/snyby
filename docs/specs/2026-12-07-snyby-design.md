@@ -120,8 +120,10 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 
 - **Engine**: `media_kit` (libmpv) on both platforms (`media_kit_libs_windows_audio`, `media_kit_libs_ios_audio`).
 - **Gapless**: mpv `gapless-audio=yes` with media_kit `Playlist`.
-- **Crossfade (M4)**: two `Player` instances with timed volume ramps; when crossfade > 0 gapless is bypassed.
-- **EQ (M4)**: mpv `af` property with lavfi `equalizer`/`superequalizer` (10 bands); presets stored locally.
+- **Crossfade (M4, built)**: off by default; 1–12 s, per device, not synced. A `SwitchingEngine` uses the gapless engine when crossfade is off, and otherwise a `CrossfadeEngine` with two `Player` instances ("voices") and equal-power volume ramps. Two tracks in a row of the same album stay gapless ("Keep albums gapless", on). Skip, previous and picking a song fade in 0.3 s; repeat-one never crossfades.
+- **EQ (M4, built)**: 10 bands (31 Hz–16 kHz), ±12 dB, through mpv's `af` property (`lavfi=[volume=-<max boost>dB,equalizer=…]`), so the curve never clips. 12 built-in presets plus named custom curves; per device, not synced.
+- **Tag editor (M4, built)**: edits go to the library and sync (per-group LWW). On the PC they are also written into the file with FFmpeg (`-c copy`, cover as `attached_pic`); a rewritten file keeps the track's identity through `replaceTrackFile` / `originalHash`. Files in referenced folders are only rewritten when the user turns that on. "Find on MusicBrainz" (1 request/s, no personal data in the User-Agent) and Cover Art Archive covers.
+- **Stats (M4, built)**: a synced play history; top songs, artists and albums by week (Monday start, local time), month, year and all time, listening time, the last 100 plays with device names.
 - **Media session**: `MediaSessionBridge` interface → `AudioServiceBridge` (iOS: lock screen, Control Center, remote commands; `UIBackgroundModes: audio`) and `SmtcBridge` (Windows SMTC + media keys).
 - Playback position saved every 10 s and on pause → `track_stats.position_ms` (synced).
 
@@ -174,9 +176,10 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 
 ## 5. Distribution
 
-- **Windows**: CI builds `flutter build windows` → zip (M1), Inno Setup installer (M4).
-- **iOS**: CI `flutter build ios --release --no-codesign` → package `Payload/Runner.app` → `SnyBy.ipa`. User installs via SideStore. M4: publish a SideStore **source JSON** on GitHub Pages for in-app updates.
-- Tags `v*` create a GitHub Release with both artifacts.
+- **Windows**: CI builds `flutter build windows` → portable zip (M1) and `SnyBy-setup-<version>.exe` (M4): Inno Setup 6.7.4, fetched from its GitHub release and checked by SHA-256 and Authenticode signature; per-user install in `%LOCALAPPDATA%\Programs\SnyBy`, no admin rights; uninstall keeps the library. CI installs and uninstalls it silently on every run. Not code-signed: SmartScreen warns the first time.
+- **Windows updates (M4)**: at start (at most daily, switchable) and from *Settings › About › Check now*, one anonymous request to the GitHub "latest release" API. Install downloads the setup file, checks it against the release's `SHA256SUMS.txt`, runs it with `/SILENT /SUPPRESSMSGBOXES /NORESTART /RESTART=1` and quits; the installer restarts SnyBy. Pre-releases are ignored; the zip version opens the release page instead.
+- **iOS**: CI `flutter build ios --release --no-codesign` → package `Payload/Runner.app` → `SnyBy.ipa`. User installs via SideStore. M4: each release publishes a SideStore/AltStore **source** (`apps.json`, newest version first, earlier ones kept) on GitHub Pages; it works while the repository is public.
+- Tags `v*` create a GitHub Release with the zip, the installer, the IPA and `SHA256SUMS.txt`.
 
 ## 6. Milestones
 
