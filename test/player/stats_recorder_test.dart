@@ -101,6 +101,24 @@ void main() {
     expect(play.listenedMs, 47000);
   });
 
+  test('a song change during the count write leaves the new song alone',
+      () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await playSeconds(0, 29);
+    // The count is written (not awaited, like the player does)...
+    final writing = rec.onPosition(const Duration(seconds: 30));
+    // ... while the next song starts.
+    rec.startTrack(id, const Duration(seconds: 600));
+    await writing;
+    expect(rec.counted, isFalse);
+    await playSeconds(0, 10);
+    await rec.stop();
+    // The first play keeps its own listened time.
+    final play = await db.select(db.plays).getSingle();
+    expect(play.listenedMs, 30000);
+  });
+
   test('changing song updates the previous play; an uncounted song adds none',
       () async {
     rec.startTrack(id, const Duration(seconds: 60));
