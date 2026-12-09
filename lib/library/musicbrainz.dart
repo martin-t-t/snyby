@@ -101,7 +101,7 @@ class MusicBrainz {
     // A malformed recording is skipped, not the whole answer.
     final matches = [
       for (final r in _maps(recordings))
-        if (_match(r, durationMs) case final m?) m,
+        ?_match(r, durationMs),
     ]..sort((a, b) => b.score.compareTo(a.score));
     final seen = <String>{};
     return [

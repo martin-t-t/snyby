@@ -10,6 +10,7 @@ import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/file_tag_writer.dart';
 import 'package:snyby/library/importer.dart';
 import 'package:snyby/library/tag_reader.dart';
+import 'package:snyby/sync/file_sync.dart';
 
 import '../download/fake_runner.dart';
 
