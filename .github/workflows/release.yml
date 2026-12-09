@@ -57,3 +57,41 @@ jobs:
             SnyBy-setup-*.exe
             SnyBy.ipa
             SHA256SUMS.txt
+  pages:
+    # The SideStore source (M4 Task 11), on GitHub Pages: SideStore sees each
+    # new release as an update. Pages must be on once: Settings › Pages ›
+    # Source: GitHub Actions.
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: SnyBy-ios }
+      - name: Build apps.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+)\+?([0-9]*).*/\1/p' pubspec.yaml)
+          build=$(sed -nE 's/^version: *[0-9.]+\+([0-9]+).*/\1/p' pubspec.yaml)
+          # Earlier versions stay listed; the first release has none.
+          curl -fsSL https://martin-t-t.github.io/snyby/apps.json -o previous.json || rm -f previous.json
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > notes.md || true
+          mkdir -p site
+          dart tool/release/sidestore_source.dart \
+            --version "$version" --build "${build:-0}" \
+            --date "$(date -u +%Y-%m-%d)" --size "$(stat -c %s SnyBy.ipa)" \
+            --download-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/SnyBy.ipa" \
+            --notes notes.md --previous previous.json --out site/apps.json
+          cp ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png site/icon.png
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

@@ -165,9 +165,17 @@ class PlayerService {
     }
     _startStats(cur, from);
     await engine.setRepeat(q.repeat);
+    await engine.setAlbumKeys([for (final id in q.order) albumKey(_tracks[id])]);
     await engine.setPlaylist([for (final id in q.order) _paths[id]!],
         startIndex: q.index, start: from, autoplay: autoplay);
     await _persist();
+  }
+
+  /// Same key, same album: crossfade keeps those transitions gapless.
+  static String? albumKey(Track? t) {
+    if (t == null || t.album.trim().isEmpty) return null;
+    final who = t.albumArtist.isNotEmpty ? t.albumArtist : t.artist;
+    return '${who.toLowerCase()}|${t.album.toLowerCase()}';
   }
 
   /// The library's length for [id], shown until the engine reports its own.

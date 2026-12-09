@@ -17,6 +17,7 @@ import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'ui/setup/library_setup.dart';
+import 'player/crossfade.dart';
 import 'player/media_kit_engine.dart';
 import 'player/media_session/audio_service_bridge.dart';
 import 'player/media_session/media_session_bridge.dart';
@@ -46,8 +47,17 @@ Future<void> main() async {
     return true;
   };
 
+  // Gapless when crossfade is off, two voices when on (M4).
+  final crossfade = CrossfadeSettings();
   final services = await AppServices.create(
-      paths: paths, engine: MediaKitEngine(), log: log);
+      paths: paths,
+      engine: SwitchingEngine(
+          gapless: MediaKitEngine(),
+          crossfade: CrossfadeEngine(MediaKitVoice(), MediaKitVoice(),
+              settings: crossfade),
+          settings: crossfade),
+      crossfade: crossfade,
+      log: log);
 
   // Media keys / lock screen are optional: if the plugin fails, the app
   // must still start.
