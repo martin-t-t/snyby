@@ -14,10 +14,18 @@ final _log = Logger('sync.files');
 
 /// A file this device should fetch from a peer.
 class WantedFile {
-  const WantedFile(this.hash, this.ext);
+  const WantedFile(this.hash, this.ext, [this.size]);
   final String hash;
   final String ext;
+
+  /// The size the track row gives, if known: a download may not exceed it.
+  final int? size;
 }
+
+/// Downloads the content [hash] into [dest], failing (and deleting [dest])
+/// once it would exceed [maxBytes]. [PeerLink.downloadFile] fits.
+typedef FileFetch = Future<void> Function(String hash, File dest,
+    {int? maxBytes});
 
 class FileSyncResult {
   int downloaded = 0;
@@ -61,7 +69,7 @@ class FileSync {
   Future<List<WantedFile>> wanted() async {
     final unwanted = await optOut?.unwantedTrackIds() ?? const <String>{};
     final rows = await db.customSelect(
-      'SELECT id, content_hash, file_ext FROM tracks t '
+      'SELECT id, content_hash, file_ext, file_size FROM tracks t '
       'WHERE deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files f '
       'WHERE f.content_hash = t.content_hash AND f.excluded = 0)',
       readsFrom: {db.tracks, db.localFiles},
@@ -69,7 +77,8 @@ class FileSync {
     return [
       for (final r in rows)
         if (!unwanted.contains(r.read<String>('id')))
-          WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext')),
+          WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext'),
+              r.read<int>('file_size')),
     ];
   }
 
@@ -77,7 +86,7 @@ class FileSync {
   /// time. A file is moved into the store only after its hash checks out; a
   /// mismatch discards it and is not retried until the next sync.
   Future<FileSyncResult> download(
-      Future<void> Function(String hash, File dest) fetch,
+      FileFetch fetch,
       {void Function(int done, int total)? onProgress}) async {
     final result = FileSyncResult();
     final files = await wanted();
@@ -97,7 +106,7 @@ class FileSync {
     return result;
   }
 
-  Future<void> _one(WantedFile f, Future<void> Function(String, File) fetch,
+  Future<void> _one(WantedFile f, FileFetch fetch,
       FileSyncResult result) async {
     if (!isHexSha256(f.hash) || !ContentStore.isAudioExtension(f.ext)) return;
     // Several peers sync at once: one download per file, or two of them
@@ -113,13 +122,22 @@ class FileSync {
   final _inFlight = <String>{};
 
   Future<void> _fetchOne(WantedFile f,
-      Future<void> Function(String, File) fetch, FileSyncResult result) async {
+      FileFetch fetch, FileSyncResult result) async {
     final part = File(p.join(partialDir, '${f.hash}.part'));
+    // The track row's size bounds the download (a peer may not fill the
+    // disk); an unknown size falls back to the link's own limit.
+    final maxBytes = (f.size ?? 0) > 0 ? f.size : null;
     try {
-      await fetch(f.hash, part);
+      await fetch(f.hash, part, maxBytes: maxBytes);
     } on Object catch (e) {
-      // Keep the partial file: the next sync resumes it.
+      // Keep the partial file: the next sync resumes it. Not one that is
+      // already too long: it can never become the right file.
       _log.warning('download of ${f.hash} failed: $e');
+      if (maxBytes != null &&
+          await part.exists() &&
+          await part.length() > maxBytes) {
+        await part.delete();
+      }
       result.failed++;
       return;
     }
