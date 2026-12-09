@@ -211,7 +211,7 @@ class PlayerService {
   Future<void> _restart() async {
     final id = _current.queue.current;
     _emit(_current.copyWith(position: Duration.zero));
-    if (id != null) _startStats(id, Duration.zero);
+    if (id != null) _replay(id);
     await engine.seek(Duration.zero);
   }
 
@@ -319,8 +319,15 @@ class PlayerService {
     final was = _current.position;
     _emit(_current.copyWith(position: p));
     final id = _current.queue.current;
-    if (id != null && _looped(was, p)) _startStats(id, Duration.zero);
+    if (id != null && _looped(was, p)) _replay(id);
     unawaited(stats.onPosition(p));
+  }
+
+  /// A new play of the song already loaded: the engine will not report
+  /// its length again, so the stats keep the one it gave.
+  void _replay(String id) {
+    _startStats(id, Duration.zero);
+    if (_current.duration > Duration.zero) stats.setDuration(_current.duration);
   }
 
   /// Repeat one, repeat all on a one-song queue, a crossfade of a song into
