@@ -219,7 +219,7 @@ class CoverCache {
     CoverResizer? resize,
     this.thumbSize = 256,
     int concurrency = 3,
-  })  : _read = read ?? ((s) => Isolate.run(() => readCoverOf(s))),
+  })  : _read = read ?? _readOnIsolate,
         _resize = resize ?? resizeCover,
         _pool = Pool(concurrency);
 
@@ -245,6 +245,9 @@ class CoverCache {
         .toLowerCase();
     return '$by\u0001$a';
   }
+
+  static Future<Uint8List?> _readOnIsolate(CoverSource source) =>
+      Isolate.run(() => readCoverOf(source));
 
   File _thumbFile(String hash) => File(p.join(dir.path, '$hash.img'));
   File _noneFile(String hash) => File(p.join(dir.path, '$hash.none'));
