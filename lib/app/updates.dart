@@ -26,22 +26,23 @@ class AppVersion implements Comparable<AppVersion> {
   }
 
   @override
-  int compareTo(AppVersion o) {
+  int compareTo(AppVersion other) {
     for (final (a, b) in [
-      (major, o.major),
-      (minor, o.minor),
-      (patch, o.patch),
-      (build, o.build),
+      (major, other.major),
+      (minor, other.minor),
+      (patch, other.patch),
+      (build, other.build),
     ]) {
       if (a != b) return a.compareTo(b);
     }
     return 0;
   }
 
-  bool operator >(AppVersion o) => compareTo(o) > 0;
+  bool operator >(AppVersion other) => compareTo(other) > 0;
 
   @override
-  bool operator ==(Object o) => o is AppVersion && compareTo(o) == 0;
+  bool operator ==(Object other) =>
+      other is AppVersion && compareTo(other) == 0;
   @override
   int get hashCode => Object.hash(major, minor, patch, build);
 
