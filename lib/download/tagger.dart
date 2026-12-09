@@ -93,11 +93,13 @@ class CatalogTagger {
   static List<String> arguments(File audio, File meta, File out,
       {File? cover}) {
     final ext = p.extension(out.path).replaceFirst('.', '').toLowerCase();
+    // Inputs read local files only, never the network or other protocols.
+    const local = ['-protocol_whitelist', 'file,pipe'];
     return [
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', audio.path,
-      '-f', 'ffmetadata', '-i', meta.path,
-      if (cover != null) ...['-i', cover.path],
+      ...local, '-i', audio.path,
+      '-f', 'ffmetadata', ...local, '-i', meta.path,
+      if (cover != null) ...[...local, '-i', cover.path],
       '-map', '0:a',
       if (cover != null) ...['-map', '2:v', '-disposition:v:0', 'attached_pic'],
       '-map_metadata', '1',

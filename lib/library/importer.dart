@@ -178,7 +178,15 @@ class Importer {
   /// Replaces [trackId]'s file with [path] (moved into the store) and keeps
   /// the track's id, tags, playlists and counts (M3 quality upgrade). The
   /// old store copy goes once no live track uses it. Returns the track.
-  Future<Track> replaceFile(String trackId, String path) async {
+  ///
+  /// [hash] is [path]'s, when the caller has it already. A file with the
+  /// track's own content changes nothing (the track is returned as is).
+  ///
+  /// The new file is in place and the library points at it before the old
+  /// copy is deleted. If that delete fails (Windows: the file is open), the
+  /// replacement still stands: the copy keeps its index row and
+  /// `FileSync.removeDeleted` deletes it later.
+  Future<Track> replaceFile(String trackId, String path, {String? hash}) async {
     final ext = p.extension(path).replaceFirst('.', '').toLowerCase();
     if (!ContentStore.isAudioExtension(ext)) {
       throw ArgumentError.value(path, 'path', 'not an audio file');
@@ -186,26 +194,36 @@ class Importer {
     final old = await repo.trackById(trackId);
     if (old == null || old.deleted) throw StateError('no live track $trackId');
     final stat = await File(path).stat();
-    final hash = await hasher(path);
+    final newHash = hash ?? await hasher(path);
+    if (newHash == old.contentHash) return old;
     final duration = (await tags.read(path)).durationMs;
-    if (await repo.findLiveTrackByHash(hash) != null) {
+    if (await repo.findLiveTrackByHash(newHash) != null) {
       throw StateError('this file is already in the library');
     }
-    await store.addMove(path, hash, ext);
-    await _upsertLocal(store.relativeObjectPath(hash, ext), hash, 'store',
-        stat.size, stat.modified.millisecondsSinceEpoch);
-    final track = await repo.replaceTrackFile(trackId,
-        contentHash: hash,
-        fileExt: ext,
-        fileSize: stat.size,
-        durationMs: duration > 0 ? duration : null);
+    await store.addMove(path, newHash, ext);
+    // One transaction: no moment where the store has an index row that no
+    // track uses (FileSync.removeDeleted would take it for an old copy).
+    final track = await db.transaction(() async {
+      await _upsertLocal(store.relativeObjectPath(newHash, ext), newHash,
+          'store', stat.size, stat.modified.millisecondsSinceEpoch);
+      return repo.replaceTrackFile(trackId,
+          contentHash: newHash,
+          fileExt: ext,
+          fileSize: stat.size,
+          durationMs: duration > 0 ? duration : null);
+    });
     if (await repo.findLiveTrackByHash(old.contentHash) == null) {
       final stored = await (db.select(db.localFiles)
             ..where((f) =>
                 f.contentHash.equals(old.contentHash) & f.source.equals('store')))
           .get();
       for (final f in stored) {
-        await store.remove(old.contentHash, old.fileExt);
+        try {
+          await store.remove(old.contentHash, old.fileExt);
+        } on FileSystemException catch (e) {
+          _log.warning('old copy of $trackId not removed yet: $e');
+          continue;
+        }
         await (db.delete(db.localFiles)..where((l) => l.path.equals(f.path)))
             .go();
       }

@@ -93,6 +93,29 @@ void main() {
     final mb = MusicBrainz(_Text('<html>busy</html>'));
     await expectLater(mb.search(title: 'x'), throwsA(isA<MusicBrainzException>()));
   });
+
+  test('a malformed answer is a MusicBrainzException, never a TypeError',
+      () async {
+    for (final text in ['[1, 2]', '{"recordings": "none"}', '"text"']) {
+      await expectLater(MusicBrainz(_Text(text)).search(title: 'x'),
+          throwsA(isA<MusicBrainzException>()), reason: text);
+    }
+  });
+
+  test('malformed recordings are skipped, the good ones kept', () async {
+    const text = '{"recordings": ['
+        '7, {"title": "no id"}, {"id": 5},'
+        '{"id": "ok", "title": 3, "length": "long", "score": "high",'
+        ' "artist-credit": [1, {"name": 2, "joinphrase": null}],'
+        ' "releases": [{"id": 9, "media": "x", "release-group": []},'
+        '  {"title": "Album", "date": 2011, "media": [{"position": "1",'
+        '   "track": [{"number": "4"}]}]}]}]}';
+    final m = await MusicBrainz(_Text(text)).search(title: 'x');
+    expect(m.single.recordingId, 'ok');
+    expect(m.single.title, '');
+    expect(m.single.lengthMs, isNull);
+    expect(m.single.year, isNull);
+  });
 }
 
 class _Text implements Fetcher {

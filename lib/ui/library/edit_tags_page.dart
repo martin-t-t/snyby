@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -13,6 +15,8 @@ import '../../library/file_tag_writer.dart';
 import '../../library/musicbrainz.dart';
 import '../../providers.dart';
 import '../widgets/uv_widgets.dart';
+
+final _log = Logger('edit_tags');
 
 /// Opens the tag editor for [tracks] (one song, or several at once).
 /// Returns true when something was saved.
@@ -83,6 +87,15 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
   String? _pickedCover;
   Uri? _mbCover;
 
+  /// Why the song's file cannot take a cover on this device; null when it
+  /// can. Unknown (and the button off) until checked.
+  String? _coverBlocked = 'Checking the file…';
+
+  bool get _coverWritable => _coverBlocked == null;
+
+  FileTagWriter? get _writer =>
+      ref.read(servicesProvider).downloads?.fileTags;
+
   Future<void> _findOnMusicBrainz() async {
     final t = widget.tracks.single;
     setState(() {
@@ -99,10 +112,15 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
         _matches = m;
         _searching = false;
       });
-    } on MusicBrainzException catch (e) {
+    } on Object catch (e, st) {
+      if (e is! MusicBrainzException) {
+        _log.warning('MusicBrainz search failed', e, st);
+      }
       if (!mounted) return;
       setState(() {
-        _mbError = e.message;
+        _mbError = e is MusicBrainzException
+            ? e.message
+            : 'MusicBrainz search failed. Try again later.';
         _searching = false;
       });
     }
@@ -152,7 +170,8 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
         if (c.text.trim().isEmpty || replace) c.text = value;
       }
       _mbid = m.recordingId;
-      if (_pickedCover == null) _mbCover = m.coverUrl;
+      // Only a cover that can be saved here is offered.
+      if (_pickedCover == null && _coverWritable) _mbCover = m.coverUrl;
     });
   }
 
@@ -179,6 +198,9 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
       return f;
     } on FetchException catch (_) {
       return null;
+    } on FileSystemException catch (e) {
+      _log.warning('MusicBrainz cover not saved: $e');
+      return null;
     }
   }
 
@@ -196,6 +218,24 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
       });
       _controllers[f] = c;
     }
+    final writer = _writer;
+    if (writer == null) {
+      _coverBlocked = 'Change the cover on the PC.';
+    } else if (!_many) {
+      unawaited(_checkCover(writer));
+    }
+  }
+
+  Future<void> _checkCover(FileTagWriter writer) async {
+    String? why;
+    try {
+      final reason = await writer.whyNotWritable(widget.tracks.single.id);
+      if (reason != null) why = 'Cannot change it on this PC: $reason.';
+    } on Object catch (e, st) {
+      _log.warning('could not check the file', e, st);
+      why = 'Cannot change it on this PC.';
+    }
+    if (mounted) setState(() => _coverBlocked = why);
   }
 
   @override
@@ -207,8 +247,12 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
   }
 
   TagEdit _edit() {
-    bool changed(_F f) =>
-        _many ? _touched.contains(f) : _controllers[f]!.text != _initial[f];
+    // A "several values" field left empty stays as it is on every song,
+    // even after typing in it and clearing it again.
+    bool changed(_F f) => _many
+        ? _touched.contains(f) &&
+            !(_mixed.contains(f) && _controllers[f]!.text.trim().isEmpty)
+        : _controllers[f]!.text != _initial[f];
     Value<String> s(_F f) => _controllers.containsKey(f) && changed(f)
         ? Value(_controllers[f]!.text)
         : const Value.absent();
@@ -249,22 +293,39 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
       if (_mbid != null) await repo.setMbRecordingId(ids.single, _mbid);
       // On the PC the files get the new tags too (A1); a failure keeps the
       // library edit.
-      final writer = ref.read(servicesProvider).downloads?.fileTags;
+      final writer = _writer;
       String? failure;
       var failed = 0;
+      // Why a chosen cover did not go into the file, if it did not.
+      String? coverLost;
       if (writer != null) {
-        final tmp = await Directory.systemTemp.createTemp('snyby_cover');
+        // The library edit is saved: from here a failure is the file's.
+        Directory? tmp;
         try {
+          tmp = await Directory.systemTemp.createTemp('snyby_cover');
           final cover = _many ? null : await _coverFile(tmp);
+          if (!_many && cover == null && _pickedCover == null && _mbCover != null) {
+            coverLost = 'MusicBrainz has no cover for this release';
+          }
           for (final id in ids) {
             final r = await writer.writeTrack(id, cover: cover);
             if (r.outcome == FileTagOutcome.failed) {
               failed++;
               failure ??= r.reason;
+            } else if (cover != null &&
+                r.outcome != FileTagOutcome.written &&
+                r.outcome != FileTagOutcome.same) {
+              coverLost = r.reason ?? 'the file cannot be written on this PC';
             }
           }
+        } on Object catch (e, st) {
+          _log.warning('writing tags into files failed', e, st);
+          failed = ids.length;
+          failure ??= '$e';
         } finally {
-          await tmp.delete(recursive: true);
+          try {
+            await tmp?.delete(recursive: true);
+          } on FileSystemException catch (_) {}
         }
       }
       if (!mounted) return;
@@ -277,11 +338,22 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
                     '($failure).'
                 : 'Saved in the library; ${plural(failed, 'file')} could not '
                     'be updated ($failure).')));
+      } else if (coverLost != null) {
+        messenger?.showSnackBar(SnackBar(
+            content: Text('Tags saved. The cover was not saved: $coverLost.')));
       }
     } on TagEditException catch (e) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = e.message;
+      });
+    } on Object catch (e, st) {
+      _log.warning('saving tags failed', e, st);
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save: $e';
       });
     }
   }
@@ -301,9 +373,8 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
           style: const TextStyle(fontSize: 14),
           decoration: InputDecoration(
             isDense: true,
-            hintText: _mixed.contains(f) && !_touched.contains(f)
-                ? '(several values)'
-                : null,
+            // Shown while empty: left empty, the field stays as it is.
+            hintText: _mixed.contains(f) ? '(several values)' : null,
             hintStyle: const TextStyle(
                 fontFamily: Uv.bodyFont,
                 fontSize: 14,
@@ -328,7 +399,7 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
 
   Widget _coverRow() {
     final t = widget.tracks.single;
-    final canWrite = ref.read(servicesProvider).downloads?.fileTags != null;
+    final canWrite = _writer != null;
     final Widget preview = _pickedCover != null
         ? ClipRRect(
             borderRadius: BorderRadius.circular(10),
@@ -356,8 +427,8 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
               MutedText(
-                  !canWrite
-                      ? 'Change the cover on the PC.'
+                  _coverBlocked != null
+                      ? _coverBlocked!
                       : _pickedCover != null
                           ? 'New cover, written into the file on save.'
                           : _mbCover != null
@@ -374,7 +445,10 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
                     _mbCover = null;
                   }),
               child: const Text('Keep current')),
-        OutlinedButton(onPressed: _pickCover, child: const Text('Change…')),
+        // Off when the file cannot take a cover here (the reason is shown).
+        OutlinedButton(
+            onPressed: _coverWritable ? _pickCover : null,
+            child: const Text('Change…')),
       ],
     ]);
   }

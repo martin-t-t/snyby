@@ -117,6 +117,54 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  testWidgets('an unexpected MusicBrainz error ends the search with a message',
+      (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    final tracks = (await tester.runAsync(() => seed(s)))!;
+    await tester.pumpWidget(ProviderScope(overrides: [
+      servicesProvider.overrideWithValue(s),
+      musicBrainzProvider.overrideWithValue(MusicBrainz(_Broken())),
+    ], child: MaterialApp(home: EditTagsPage(tracks: [tracks.first]))));
+    await settle(tester);
+    await tester.ensureVisible(find.text('Find on MusicBrainz'));
+    await tester.tap(find.text('Find on MusicBrainz'));
+    await settle(tester);
+    expect(find.text('MusicBrainz search failed. Try again later.'),
+        findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a "several values" field typed in then cleared stays as it is',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    final tracks = (await tester.runAsync(() => seed(s)))!;
+    await tester.pumpWidget(
+        scoped(s, MaterialApp(home: EditTagsPage(tracks: tracks))));
+    await settle(tester);
+
+    // Album, album artist, artist, year…
+    final year = find.byType(TextField).at(3);
+    expect(find.descendant(of: year, matching: find.text('(several values)')),
+        findsOneWidget);
+    await tester.enterText(year, '1999');
+    await tester.enterText(year, '');
+    expect(find.text('(several values)'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Discovry'), 'Discovery');
+    await tester.tap(find.text('Save 2 songs'));
+    await settle(tester);
+
+    final after = (await tester.runAsync(() async => [
+          for (final t in tracks) (await s.repo.trackById(t.id))!
+        ]))!;
+    expect(after.map((t) => t.album), ['Discovery', 'Discovery']);
+    expect(after.map((t) => t.year), [2001, 2000]);
+    await disposeTestServices(tester, s);
+  });
+
   for (final (name, size) in [('PC', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
     testWidgets('edits an album at once, leaving mixed fields ($name)', (tester) async {
       tester.view.physicalSize = size;
@@ -154,6 +202,15 @@ class _FakeMb implements Fetcher {
   Future<String> download(Uri uri, File into,
           {void Function(int received, int? total)? onProgress}) =>
       throw FetchException('offline');
+}
+
+class _Broken implements Fetcher {
+  @override
+  Future<String> getText(Uri uri) => throw StateError('unexpected');
+  @override
+  Future<String> download(Uri uri, File into,
+          {void Function(int received, int? total)? onProgress}) =>
+      throw StateError('unexpected');
 }
 
 class _Offline implements Fetcher {

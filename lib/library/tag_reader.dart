@@ -18,7 +18,12 @@ class TrackTags {
     this.year,
     this.genre = '',
     this.durationMs = 0,
+    this.readable = true,
   });
+
+  /// False for the file-name fallback of a file whose tags could not be
+  /// read: its fields say nothing about the file's tags.
+  final bool readable;
 
   final String title;
   final String artist;
@@ -42,7 +47,8 @@ abstract class TagReader {
 class MetadataTagReader implements TagReader {
   @override
   Future<TrackTags> read(String path) async {
-    final fallback = TrackTags(title: p.basenameWithoutExtension(path));
+    final fallback =
+        TrackTags(title: p.basenameWithoutExtension(path), readable: false);
     try {
       final m = amr.readMetadata(File(path));
       String s(String? v) => v?.trim() ?? '';
