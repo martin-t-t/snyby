@@ -114,9 +114,22 @@ void main() {
       expect(t.consume(t.value), isFalse);
     });
 
-    test('is voided by the first wrong attempt', () {
+    test('a wrong attempt is refused but leaves it usable', () {
       final t = PairingToken();
-      expect(t.consume('A' * 26), isFalse);
+      for (var i = 0; i < kPairingMaxWrongAttempts - 1; i++) {
+        expect(t.consume('A' * 26), isFalse);
+      }
+      expect(t.isUsable, isTrue);
+      expect(t.consume(t.value), isTrue);
+      expect(t.consume(t.value), isFalse);
+    });
+
+    test('is voided by too many wrong attempts', () {
+      final t = PairingToken();
+      for (var i = 0; i < kPairingMaxWrongAttempts; i++) {
+        expect(t.consume('A' * 26), isFalse);
+      }
+      expect(t.isUsable, isFalse);
       expect(t.consume(t.value), isFalse);
     });
 
@@ -185,7 +198,8 @@ void main() {
       expect(b.server.isListening, isTrue);
     });
 
-    test('a wrong token is refused and closes the window', () async {
+    test('a wrong token is refused; the real device can still pair',
+        () async {
       final payload = await host.open(advertisedHost: '127.0.0.1');
       final wrong = PairingPayload(
           deviceId: payload.deviceId,
@@ -194,6 +208,24 @@ void main() {
           port: payload.port,
           token: 'A' * 26);
       await expectLater(join(wrong), throwsA(isA<PairingException>()));
+      expect(host.isOpen, isTrue);
+      final got = await join(payload);
+      expect(got.deviceId, 'dev-a');
+      expect((await host.result)!.deviceId, 'dev-b');
+      expect(host.isOpen, isFalse);
+    });
+
+    test('too many wrong tokens close the window', () async {
+      final payload = await host.open(advertisedHost: '127.0.0.1');
+      final wrong = PairingPayload(
+          deviceId: payload.deviceId,
+          fingerprint: payload.fingerprint,
+          host: payload.host,
+          port: payload.port,
+          token: 'A' * 26);
+      for (var i = 0; i < kPairingMaxWrongAttempts; i++) {
+        await expectLater(join(wrong), throwsA(isA<PairingException>()));
+      }
       expect(await host.result, isNull);
       expect(host.isOpen, isFalse);
       // The real token is useless now.

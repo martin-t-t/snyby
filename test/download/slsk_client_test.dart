@@ -435,4 +435,28 @@ void main() {
     expect(r.ip().address, '1.2.3.4');
     expect(() => r.u8(), throwsFormatException);
   });
+
+  test('a compressed message may not inflate past the limit', () {
+    // 1 MiB of zeros compresses to about 1 KiB.
+    final z = ZLibCodec().encode(Uint8List(1024 * 1024));
+    expect(z.length, lessThan(16 * 1024));
+    expect(() => inflate(SlskReader(Uint8List.fromList(z)), limit: 64 * 1024),
+        throwsFormatException);
+    // Under the limit it inflates as before.
+    expect(inflate(SlskReader(Uint8List.fromList(z))).remaining, 1024 * 1024);
+  });
+
+  test('peer file names are made safe for the job folder', () {
+    expect(safeLocalName('01 Song.flac'), '01 Song.flac');
+    expect(safeLocalName(''), 'download');
+    expect(safeLocalName('.'), 'download');
+    expect(safeLocalName('..'), 'download');
+    expect(safeLocalName(' .. '), 'download');
+    expect(safeLocalName('a\u0000b\nc.mp3'), 'abc.mp3');
+    expect(safeLocalName('what?.mp3'), 'what.mp3');
+    expect(safeLocalName('x' * 300).length, 200);
+    // A remote path ending with a separator has an empty last part.
+    const f = SoulseekFile(filename: r'Music\Album\', size: 1);
+    expect(safeLocalName(f.name), 'download');
+  });
 }

@@ -120,8 +120,13 @@ class PairedDevice {
   late final String fingerprint = DeviceCredentials.fingerprintOf(certDer);
 }
 
+/// Wrong codes a pairing window takes before it closes. Enough that another
+/// device on the Wi-Fi cannot close the window for the real one with a
+/// single junk request; far too few to guess 128 bits.
+const kPairingMaxWrongAttempts = 5;
+
 /// Single-use pairing token: expires after [kPairingWindow] and is voided by
-/// the first wrong attempt.
+/// [kPairingMaxWrongAttempts] wrong attempts.
 class PairingToken {
   PairingToken({DateTime Function()? clock, String? value})
       : _clock = clock ?? DateTime.now,
@@ -133,15 +138,21 @@ class PairingToken {
   final DateTime Function() _clock;
   late final DateTime _expires;
   bool _spent = false;
+  int _wrong = 0;
 
   bool get isUsable => !_spent && _clock().isBefore(_expires);
 
-  /// True once, for the right token within the window. Any other call spends
-  /// the token.
+  /// True once, for the right token within the window. A wrong token is
+  /// always refused, and the [kPairingMaxWrongAttempts]th one spends the
+  /// token.
   bool consume(String candidate) {
     if (!isUsable) return false;
-    _spent = true;
-    return _equal(candidate, value);
+    if (_equal(candidate, value)) {
+      _spent = true;
+      return true;
+    }
+    if (++_wrong >= kPairingMaxWrongAttempts) _spent = true;
+    return false;
   }
 
   static String _random() {
@@ -161,7 +172,8 @@ class PairingToken {
 
 /// The host side: a short-lived TLS listener that does not ask for a client
 /// certificate. The joiner proves itself with the token, and sends its
-/// certificate in the request body. Closes after one attempt, right or wrong.
+/// certificate in the request body. Closes once paired, after
+/// [kPairingMaxWrongAttempts] wrong codes, or when the window runs out.
 class PairingHost {
   PairingHost({
     required this.credentials,
@@ -267,8 +279,10 @@ class PairingHost {
       res.statusCode = HttpStatus.badRequest;
     }
     await res.close();
-    // One attempt per window, whatever its outcome.
-    if (req.uri.path == '/pair') {
+    // The window closes once the code has been used, or wrongly tried too
+    // often; a wrong attempt before that leaves it open for the real device.
+    final current = _token;
+    if (paired != null || (current != null && !current.isUsable)) {
       final d = _done;
       if (d != null && !d.isCompleted) d.complete(paired);
       unawaited(close());

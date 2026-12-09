@@ -56,7 +56,7 @@ const _get = NewWanted(
     artist: 'Daft Punk',
     album: 'Random Access Memories',
     durationMs: 369000,
-    coverUrl: 'https://lh3.example/cover.jpg');
+    coverUrl: 'https://lh3.googleusercontent.com/cover.jpg');
 
 NewTrack _file(String hash, String title) => NewTrack(
     contentHash: hash * 64,
@@ -390,9 +390,10 @@ void main() {
           RejectReason.badPayload);
     });
 
-    test('a cover that is not https is refused', () {
-      expect(reason(decode(payload({'coverUrl': 'file:///etc/passwd'}))),
-          RejectReason.badPayload);
+    test('a cover that is not https is dropped, the song kept', () {
+      final r = decode(payload({'coverUrl': 'file:///etc/passwd'}));
+      expect(r, isA<ChangeRow>());
+      expect((r as ChangeRow).payload['coverUrl'], isNull);
     });
 
     test('a pending item must use its wanted id as track id', () {

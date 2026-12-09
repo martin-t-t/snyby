@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/cover_url.dart';
 import '../core/hashing.dart';
 import '../core/hlc.dart';
 import '../core/ids.dart';
@@ -278,10 +279,10 @@ abstract final class ChangeCodec {
     if (!WantedState.all.contains(p['state'])) {
       return (RejectReason.badPayload, 'state');
     }
+    // A cover from anywhere but the catalog's image hosts is dropped, the
+    // rest of the row kept: it would be fetched by every device.
     final cover = p['coverUrl'] as String?;
-    if (cover != null && !cover.startsWith('https://')) {
-      return (RejectReason.badPayload, 'coverUrl');
-    }
+    if (cover != null && !isAllowedCoverUrl(cover)) p['coverUrl'] = null;
     return null;
   }
 
