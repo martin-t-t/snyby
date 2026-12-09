@@ -1,8 +1,14 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/fetcher.dart';
+import 'package:snyby/library/musicbrainz.dart';
+import 'package:snyby/providers.dart';
 import 'package:snyby/ui/library/edit_tags_page.dart';
 
 import 'test_services.dart';
@@ -50,6 +56,67 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  testWidgets('MusicBrainz: Apply fills empty fields, asks before replacing',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    final t = (await tester.runAsync(() => s.repo.createTrack(NewTrack(
+        contentHash: '7' * 64,
+        title: 'Midnight City',
+        artist: 'M83',
+        album: 'Hurry Up',
+        durationMs: 244000,
+        fileExt: 'mp3',
+        fileSize: 1000))))!;
+    await tester.pumpWidget(ProviderScope(overrides: [
+      servicesProvider.overrideWithValue(s),
+      musicBrainzProvider.overrideWithValue(
+          MusicBrainz(_FakeMb(), sleep: (_) async {})),
+    ], child: MaterialApp(home: EditTagsPage(tracks: [t]))));
+    await settle(tester);
+
+    await tester.tap(find.text('Find on MusicBrainz'));
+    await settle(tester);
+    expect(find.text('98%'), findsOneWidget);
+
+    // Album differs: asked. "Only empty fields" keeps it.
+    await tester.tap(find.text('Apply').first);
+    await settle(tester);
+    expect(find.text('Replace filled fields?'), findsOneWidget);
+    await tester.tap(find.text('Only empty fields'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Hurry Up'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '2011'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'M83'), findsWidgets); // album artist
+
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    final after = (await tester.runAsync(() => s.repo.trackById(t.id)))!;
+    expect(after.album, 'Hurry Up');
+    expect(after.year, 2011);
+    expect(after.trackNo, 2);
+    expect(after.albumArtist, 'M83');
+    expect(after.mbRecordingId, 'rec-album');
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('MusicBrainz offline says so', (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    final tracks = (await tester.runAsync(() => seed(s)))!;
+    await tester.pumpWidget(ProviderScope(overrides: [
+      servicesProvider.overrideWithValue(s),
+      musicBrainzProvider.overrideWithValue(MusicBrainz(_Offline())),
+    ], child: MaterialApp(home: EditTagsPage(tracks: [tracks.first]))));
+    await settle(tester);
+    await tester.ensureVisible(find.text('Find on MusicBrainz'));
+    await tester.tap(find.text('Find on MusicBrainz'));
+    await settle(tester);
+    expect(find.text('MusicBrainz is not reachable'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
   for (final (name, size) in [('PC', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
     testWidgets('edits an album at once, leaving mixed fields ($name)', (tester) async {
       tester.view.physicalSize = size;
@@ -77,4 +144,23 @@ void main() {
       await disposeTestServices(tester, s);
     });
   }
+}
+
+class _FakeMb implements Fetcher {
+  @override
+  Future<String> getText(Uri uri) async =>
+      File('test/fixtures/musicbrainz/recording_search.json').readAsStringSync();
+  @override
+  Future<String> download(Uri uri, File into,
+          {void Function(int received, int? total)? onProgress}) =>
+      throw FetchException('offline');
+}
+
+class _Offline implements Fetcher {
+  @override
+  Future<String> getText(Uri uri) => throw FetchException('network error');
+  @override
+  Future<String> download(Uri uri, File into,
+          {void Function(int received, int? total)? onProgress}) =>
+      throw FetchException('network error');
 }

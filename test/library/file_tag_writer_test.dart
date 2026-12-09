@@ -86,6 +86,29 @@ void main() {
     expect(mp3, isNot(contains('-metadata:s:a:0')));
   });
 
+  test('a cover replaces the pictures, as a JPEG of at most 1200 px', () {
+    final t = Track(
+        id: 'x', hlc: 'h', deleted: false, contentHash: 'c', mediaKind: 'audio',
+        fileExt: 'mp3', fileSize: 1, addedAt: 0, durationMs: 0, tagsHlc: 'h',
+        title: 'T', artist: '', album: '', albumArtist: '', genre: '');
+    final a = FileTagWriter.arguments('in.mp3', 'out.mp3', t, cover: 'c.png');
+    expect(a, containsAllInOrder(['-i', 'in.mp3', '-i', 'c.png', '-map', '0:a',
+        '-map', '1:v:0', '-disposition:v:0', 'attached_pic']));
+    expect(a, isNot(containsAllInOrder(['-map', '0', '-map_metadata'])));
+    expect(a, containsAllInOrder(['-c', 'copy', '-c:v', 'mjpeg']));
+    expect(a.join(' '), contains("scale='min(1200,iw)':'min(1200,ih)'"));
+    expect(a.last, 'out.mp3');
+  });
+
+  test('a cover is written even when the tags already match', () async {
+    final t = await imported();
+    final cover = File(p.join(tmp.path, 'c.jpg'))..writeAsBytesSync([0xFF, 0xD8, 0xFF]);
+    runner.script.add(ffmpegWrites());
+    final r = await writer.writeTrack(t.id, cover: cover);
+    expect(r.outcome, FileTagOutcome.written);
+    expect(runner.calls.single.arguments, contains(cover.path));
+  });
+
   test('a store file gets the tags and keeps the song, playlists and favorite',
       () async {
     final before = await imported();

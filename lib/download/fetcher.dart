@@ -21,7 +21,10 @@ abstract interface class Fetcher {
 }
 
 class IoFetcher implements Fetcher {
-  IoFetcher({HttpClient? client, this.timeout = const Duration(seconds: 30)})
+  IoFetcher(
+      {HttpClient? client,
+      this.timeout = const Duration(seconds: 30),
+      this.userAgent = 'SnyBy'})
       : _client = client ?? HttpClient();
 
   final HttpClient _client;
@@ -29,14 +32,15 @@ class IoFetcher implements Fetcher {
   /// Longest wait between two chunks.
   final Duration timeout;
 
-  static const _userAgent = 'SnyBy';
+  /// Sent with every request (MusicBrainz asks for a contact URL).
+  final String userAgent;
 
   void close() => _client.close(force: true);
 
   Future<HttpClientResponse> _get(Uri uri) async {
     try {
       final req = await _client.getUrl(uri).timeout(timeout);
-      req.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      req.headers.set(HttpHeaders.userAgentHeader, userAgent);
       final res = await req.close().timeout(timeout);
       if (res.statusCode != 200) {
         await res.drain<void>();

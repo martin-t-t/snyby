@@ -8,10 +8,12 @@ import 'data/repo/library_repository.dart';
 import 'data/repo/stats_repository.dart';
 import 'download/download_queue.dart';
 import 'download/downloads.dart';
+import 'download/fetcher.dart';
 import 'download/soulseek.dart';
 import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
 import 'import/sources.dart';
+import 'library/musicbrainz.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
 import 'sync/merger.dart';
@@ -198,3 +200,7 @@ final keepInTrayProvider = FutureProvider.autoDispose<bool>(
 final importSourceProvider = FutureProvider.autoDispose
     .family<ImportSite?, String>((ref, playlistId) async =>
         ref.watch(downloadsProvider)?.imports.sourceOf(playlistId));
+
+/// MusicBrainz lookups (D8), one client so its 1 request/second holds.
+final musicBrainzProvider = Provider<MusicBrainz>(
+    (ref) => MusicBrainz(IoFetcher(userAgent: musicBrainzUserAgent)));
