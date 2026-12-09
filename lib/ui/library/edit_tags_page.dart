@@ -544,6 +544,13 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
             child: ListView(padding: pagePadding(context), children: [
               head,
               const SizedBox(height: 20),
+              // Next to Save, where it is seen.
+              if (_error != null) ...[
+                Text(_error!,
+                    style: const TextStyle(
+                        fontSize: 13, color: Colors.redAccent)),
+                const SizedBox(height: 12),
+              ],
               if (sub != null && !_many) ...[sub, const SizedBox(height: 14)],
               ...form,
               if (!_many) ...[
@@ -551,12 +558,6 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
                 const SizedBox(height: 14),
                 _musicBrainz(),
                 const SizedBox(height: 14),
-              ],
-              if (_error != null) ...[
-                Text(_error!,
-                    style: const TextStyle(
-                        fontSize: 13, color: Colors.redAccent)),
-                const SizedBox(height: 10),
               ],
               note,
             ]),
