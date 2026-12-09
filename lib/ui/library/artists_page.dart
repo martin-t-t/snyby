@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../providers.dart';
+import '../widgets/h_strip.dart';
 import '../widgets/track_list.dart';
 import '../widgets/uv_widgets.dart';
 
@@ -110,12 +111,11 @@ class ArtistDetailPage extends ConsumerWidget {
             const SizedBox(height: 28),
             const SectionTitle('Albums'),
             const SizedBox(height: 12),
-            SizedBox(
-              height: (wide ? 140 : 120) + 52,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
+            HStrip(
+                height: coverTileStripHeight(context, wide ? 140 : 120),
+                arrowCenter: (wide ? 140 : 120) / 2,
+                gap: 18,
                 itemCount: albums.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 18),
                 itemBuilder: (context, i) {
                   final name = albums.keys.elementAt(i);
                   final size = wide ? 140.0 : 120.0;
@@ -134,7 +134,6 @@ class ArtistDetailPage extends ConsumerWidget {
                     ),
                   );
                 },
-              ),
             ),
           ],
           const SizedBox(height: 28),

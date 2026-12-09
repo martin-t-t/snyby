@@ -365,7 +365,12 @@ class ArtistAvatar extends StatelessWidget {
 }
 
 /// Grid/row tile: square cover, title, muted subtitle.
-class CoverTile extends StatelessWidget {
+///
+/// The hover and press feedback is drawn on the cover itself (it darkens,
+/// following its rounded or round shape, and sinks when pressed): an ink
+/// highlight would be painted under the opaque cover and show only as a
+/// grey box around the text.
+class CoverTile extends StatefulWidget {
   const CoverTile(
       {super.key,
       required this.cover,
@@ -381,30 +386,69 @@ class CoverTile extends StatelessWidget {
   final Widget? trailing;
 
   @override
+  State<CoverTile> createState() => _CoverTileState();
+}
+
+class _CoverTileState extends State<CoverTile> {
+  var _hover = false;
+  var _focus = false;
+  var _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final lit = _hover || _focus;
+    final shade = _pressed ? 0x59 : (lit ? 0x33 : 0);
+    // Pressed, the cover sinks a little (never grows: a strip clips it).
+    final scale = _pressed ? 0.97 : 1.0;
     return InkWell(
-      borderRadius: BorderRadius.circular(Uv.radiusCard),
-      onTap: onTap,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        cover,
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
-                  if (subtitle.isNotEmpty)
-                    MutedText(subtitle, size: 12, maxLines: 1),
-                ]),
-          ),
-          ?trailing,
-        ]),
-      ]),
+      onTap: widget.onTap,
+      onHover: (v) => setState(() => _hover = v),
+      onFocusChange: (v) => setState(() => _focus = v),
+      onHighlightChanged: (v) => setState(() => _pressed = v),
+      mouseCursor: SystemMouseCursors.click,
+      // No ink: the feedback is on the cover (see above).
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      splashFactory: NoSplash.splashFactory,
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedScale(
+              scale: scale,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOut,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: shade / 255),
+                duration: const Duration(milliseconds: 140),
+                builder: (context, a, child) => a == 0
+                    ? child!
+                    : ColorFiltered(
+                        // Only where the cover is opaque: keeps its corners.
+                        colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: a),
+                            BlendMode.srcATop),
+                        child: child),
+                child: widget.cover,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                      if (widget.subtitle.isNotEmpty)
+                        MutedText(widget.subtitle, size: 12, maxLines: 1),
+                    ]),
+              ),
+              ?widget.trailing,
+            ]),
+          ]),
     );
   }
 }
