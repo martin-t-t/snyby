@@ -3,17 +3,24 @@
 $ErrorActionPreference = 'Stop'
 
 $InnoVersion = '6.7.4'
-$InnoSha256 = 'unknown'  # pinned after the first CI run, cross-checked
+# GitHub's digest of the release asset (jrsoftware/issrc, tag is-6_7_4).
+$InnoSha256 = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
 
 $root = Resolve-Path "$PSScriptRoot\..\.."
 $version = (Select-String -Path "$root\pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
 $tmp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 
 $setup = Join-Path $tmp "innosetup-$InnoVersion.exe"
-Invoke-WebRequest "https://files.jrsoftware.org/is/6/innosetup-$InnoVersion.exe" -OutFile $setup
+$tag = "is-" + $InnoVersion.Replace('.', '_')
+Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$InnoVersion.exe" -OutFile $setup
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($hash -ne $InnoSha256) {
   throw "Inno Setup $InnoVersion has SHA-256 $hash, expected $InnoSha256"
+}
+# And signed by its publisher.
+$sig = Get-AuthenticodeSignature $setup
+if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Pyrsys') {
+  throw "Inno Setup signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
 }
 
 $inno = Join-Path $tmp 'inno'
