@@ -157,7 +157,7 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
   }
 
   Future<void> _pickCover() async {
-    final r = await FilePicker.platform.pickFiles(
+    final r = await FilePicker.pickFiles(
         type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png']);
     final path = r?.files.single.path;
     if (path == null || !mounted) return;
