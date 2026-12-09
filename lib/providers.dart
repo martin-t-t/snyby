@@ -14,6 +14,7 @@ import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
 import 'import/sources.dart';
 import 'library/musicbrainz.dart';
+import 'player/crossfade.dart';
 import 'player/equalizer.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
@@ -212,4 +213,12 @@ final eqStateProvider = StreamProvider.autoDispose<EqState>((ref) async* {
   if (eq == null) return;
   yield eq.state;
   yield* eq.changes;
+});
+
+/// Crossfade settings (M4), as they change.
+final crossfadeProvider = StreamProvider.autoDispose<CrossfadeSettings>((ref) async* {
+  final s = ref.watch(servicesProvider).crossfade;
+  if (s == null) return;
+  yield s;
+  yield* s.changes;
 });
