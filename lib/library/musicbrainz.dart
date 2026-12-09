@@ -85,18 +85,23 @@ class MusicBrainz {
       'fmt': 'json',
       'limit': '15',
     });
-    final Map<String, dynamic> json;
+    const unexpected =
+        MusicBrainzException('MusicBrainz sent an unexpected answer');
+    final Object? json;
     try {
-      json = jsonDecode(await _get(uri)) as Map<String, dynamic>;
+      json = jsonDecode(await _get(uri));
     } on FetchException {
       throw const MusicBrainzException('MusicBrainz is not reachable');
     } on FormatException {
-      throw const MusicBrainzException('MusicBrainz sent an unexpected answer');
+      throw unexpected;
     }
-    final recordings = (json['recordings'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
+    if (json is! Map<String, dynamic>) throw unexpected;
+    final recordings = json['recordings'];
+    if (recordings != null && recordings is! List<dynamic>) throw unexpected;
+    // A malformed recording is skipped, not the whole answer.
     final matches = [
-      for (final r in recordings) _match(r, durationMs),
+      for (final r in _maps(recordings))
+        ?_match(r, durationMs),
     ]..sort((a, b) => b.score.compareTo(a.score));
     final seen = <String>{};
     return [
@@ -123,9 +128,16 @@ class MusicBrainz {
   static String _esc(String s) =>
       s.trim().replaceAllMapped(RegExp(r'[\\"]'), (m) => '\\${m[0]}');
 
-  static String _credit(List<dynamic>? credit) => [
-        for (final c in (credit ?? const []).cast<Map<String, dynamic>>())
-          '${c['name'] ?? ''}${c['joinphrase'] ?? ''}',
+  // Readers that never throw on a value of the wrong type.
+  static List<Map<String, dynamic>> _maps(Object? v) =>
+      v is List<dynamic> ? v.whereType<Map<String, dynamic>>().toList() : const [];
+  static String _str(Object? v) => v is String ? v.trim() : '';
+  static String? _strN(Object? v) => v is String ? v : null;
+  static int? _int(Object? v) => v is num ? v.toInt() : null;
+
+  static String _credit(Object? credit) => [
+        for (final c in _maps(credit))
+          '${_strN(c['name']) ?? ''}${_strN(c['joinphrase']) ?? ''}',
       ].join().trim();
 
   /// Scores a recording: MusicBrainz's own text score (0–100) counts 40%,
@@ -142,36 +154,35 @@ class MusicBrainz {
     return (0.4 * mbScore.clamp(0, 100) + 60 * fit).round();
   }
 
-  static MbMatch _match(Map<String, dynamic> r, int? durationMs) {
-    final releases = (r['releases'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
-    final release = _bestRelease(releases);
-    final length = r['length'] as int?;
+  /// The match for recording [r], or null when it has no id.
+  static MbMatch? _match(Map<String, dynamic> r, int? durationMs) {
+    final id = _strN(r['id']);
+    if (id == null || id.isEmpty) return null;
+    final release = _bestRelease(_maps(r['releases']));
+    final length = _int(r['length']);
     int? trackNo, discNo;
-    final media = (release?['media'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
+    final media = _maps(release?['media']);
     if (media.isNotEmpty) {
-      discNo = media.first['position'] as int?;
-      final tracks = (media.first['track'] as List<dynamic>? ?? const [])
-          .cast<Map<String, dynamic>>();
+      discNo = _int(media.first['position']);
+      final tracks = _maps(media.first['track']);
       if (tracks.isNotEmpty) {
-        trackNo = tracks.first['position'] as int? ??
+        trackNo = _int(tracks.first['position']) ??
             int.tryParse('${tracks.first['number']}');
       }
     }
-    final date = release?['date'] as String? ?? r['first-release-date'] as String?;
+    final date = _strN(release?['date']) ?? _strN(r['first-release-date']);
     return MbMatch(
-      recordingId: r['id'] as String,
-      title: (r['title'] as String? ?? '').trim(),
-      artist: _credit(r['artist-credit'] as List<dynamic>?),
-      album: (release?['title'] as String? ?? '').trim(),
-      albumArtist: _credit(release?['artist-credit'] as List<dynamic>?),
-      releaseId: release?['id'] as String?,
+      recordingId: id,
+      title: _str(r['title']),
+      artist: _credit(r['artist-credit']),
+      album: _str(release?['title']),
+      albumArtist: _credit(release?['artist-credit']),
+      releaseId: _strN(release?['id']),
       trackNo: trackNo,
       discNo: discNo,
       year: date == null || date.length < 4 ? null : int.tryParse(date.substring(0, 4)),
       lengthMs: length,
-      score: score((r['score'] as num?)?.toInt() ?? 0, length, durationMs),
+      score: score(_int(r['score']) ?? 0, length, durationMs),
     );
   }
 
@@ -179,20 +190,23 @@ class MusicBrainz {
   static Map<String, dynamic>? _bestRelease(List<Map<String, dynamic>> rs) {
     if (rs.isEmpty) return null;
     int rank(Map<String, dynamic> r) {
-      final group = r['release-group'] as Map<String, dynamic>?;
+      final g = r['release-group'];
+      final group = g is Map<String, dynamic> ? g : null;
       final album = group?['primary-type'] == 'Album';
-      final secondary =
-          (group?['secondary-types'] as List<dynamic>? ?? const []).isNotEmpty;
-      final official = (r['status'] as String? ?? 'Official') == 'Official';
+      final types = group?['secondary-types'];
+      final secondary = types is List<dynamic> && types.isNotEmpty;
+      final official = (_strN(r['status']) ?? 'Official') == 'Official';
       return (album && !secondary ? 0 : 2) + (official ? 0 : 1);
+    }
+
+    String date(Map<String, dynamic> r) {
+      final d = _strN(r['date']) ?? '';
+      return d.isEmpty ? '9999' : d;
     }
 
     final sorted = [...rs]..sort((a, b) {
         final c = rank(a).compareTo(rank(b));
-        if (c != 0) return c;
-        final da = a['date'] as String? ?? '9999';
-        final db = b['date'] as String? ?? '9999';
-        return (da.isEmpty ? '9999' : da).compareTo(db.isEmpty ? '9999' : db);
+        return c != 0 ? c : date(a).compareTo(date(b));
       });
     return sorted.first;
   }

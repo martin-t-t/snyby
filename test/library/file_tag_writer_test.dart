@@ -10,6 +10,7 @@ import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/file_tag_writer.dart';
 import 'package:snyby/library/importer.dart';
 import 'package:snyby/library/tag_reader.dart';
+import 'package:snyby/sync/file_sync.dart';
 
 import '../download/fake_runner.dart';
 
@@ -68,9 +69,11 @@ void main() {
         title: 'Title = 1; #2', artist: 'A', album: '', albumArtist: '',
         genre: 'Jazz', trackNo: 3, year: 2001);
     final a = FileTagWriter.arguments('in.opus', 'out.opus', t);
-    expect(a.sublist(0, 12), [
+    // Ogg cannot hold a picture stream: audio only.
+    expect(a.sublist(0, 14), [
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', 'in.opus', '-map', '0', '-map_metadata', '0', '-metadata',
+      '-protocol_whitelist', 'file,pipe', '-i', 'in.opus',
+      '-map', '0:a', '-map_metadata', '0', '-metadata',
     ]);
     expect(a, containsAllInOrder(['-metadata', 'TITLE=Title = 1; #2',
         '-metadata:s:a:0', 'TITLE=Title = 1; #2']));
@@ -84,6 +87,52 @@ void main() {
     expect(mp3, containsAllInOrder(['-metadata', 'album_artist=']));
     expect(mp3, containsAllInOrder(['-id3v2_version', '3']));
     expect(mp3, isNot(contains('-metadata:s:a:0')));
+    expect(mp3, containsAllInOrder(['-i', 'in.mp3', '-map', '0', '-map_metadata']));
+  });
+
+  /// Every `-i` is preceded by its own `-protocol_whitelist file,pipe`.
+  void expectLocalInputs(List<String> args) {
+    var inputs = 0;
+    for (var i = 0; i < args.length; i++) {
+      if (args[i] != '-i') continue;
+      inputs++;
+      final at = args.lastIndexOf('-protocol_whitelist', i);
+      expect(at, greaterThanOrEqualTo(0), reason: args.join(' '));
+      expect(args[at + 1], 'file,pipe');
+      expect(args.sublist(at + 2, i), isNot(contains('-i')));
+    }
+    expect(inputs, greaterThan(0));
+  }
+
+  test('every FFmpeg input reads local files only', () {
+    final t = Track(
+        id: 'x', hlc: 'h', deleted: false, contentHash: 'c', mediaKind: 'audio',
+        fileExt: 'mp3', fileSize: 1, addedAt: 0, durationMs: 0, tagsHlc: 'h',
+        title: 'T', artist: '', album: '', albumArtist: '', genre: '');
+    expectLocalInputs(FileTagWriter.arguments('in.mp3', 'out.mp3', t));
+    expectLocalInputs(
+        FileTagWriter.arguments('in.mp3', 'out.mp3', t, cover: 'c.png'));
+    expectLocalInputs(FileTagWriter.arguments('in.opus', 'out.opus', t,
+        pictureMeta: 'p.ffmeta'));
+    expectLocalInputs(FileTagWriter.coverArguments('c.png', 'c.jpg'));
+    expectLocalInputs(FileTagWriter.pictureArguments('in.opus', 'p.img'));
+  });
+
+  test('Ogg/Opus: the picture goes back as a comment, other tags kept', () {
+    final t = Track(
+        id: 'x', hlc: 'h', deleted: false, contentHash: 'c', mediaKind: 'audio',
+        fileExt: 'opus', fileSize: 1, addedAt: 0, durationMs: 0, tagsHlc: 'h',
+        title: 'T', artist: '', album: '', albumArtist: '', genre: '');
+    final a = FileTagWriter.arguments('in.opus', 'out.opus', t,
+        pictureMeta: 'p.ffmeta');
+    expect(a, containsAllInOrder(['-i', 'in.opus', '-f', 'ffmetadata',
+        '-protocol_whitelist', 'file,pipe', '-i', 'p.ffmeta', '-map', '0:a',
+        '-map_metadata', '0', '-map_metadata:s:a:0', '0:s:a:0',
+        '-map_metadata:s:a:0', '1:g', '-metadata', 'TITLE=T']));
+    expect(a, isNot(contains('attached_pic')));
+    expect(a, isNot(contains('-map_metadata:s:v:0')));
+    expect(() => FileTagWriter.arguments('in.opus', 'out.opus', t, cover: 'c.png'),
+        throwsArgumentError);
   });
 
   test('a cover replaces the pictures, as a JPEG of at most 1200 px', () {
@@ -204,5 +253,174 @@ void main() {
     expect(progress.last.written, 1);
     expect(runner.calls, hasLength(1));
     expect((await repo.trackById(a.id))!.contentHash, a.contentHash);
+  });
+
+  /// A store song from [name] with [bytes] (not real audio: its tags
+  /// cannot be read).
+  Future<Track> importedBytes(String name, List<int> bytes) async {
+    final path = p.join(music, name);
+    File(path).writeAsBytesSync(bytes);
+    final r = await importer.importFile(path);
+    return (await repo.trackById(r.trackId!))!;
+  }
+
+  test('Opus: the current picture is kept as a METADATA_BLOCK_PICTURE',
+      () async {
+    final t = await importedBytes('s.opus', List.generate(300, (i) => i % 256));
+    await repo.editTags([t.id], const TagEdit(title: Value('New')));
+    String? meta;
+    runner.script
+      ..add(FakeRun(effect: (args) async {
+        // The picture FFmpeg finds in the file.
+        File(args.last).writeAsBytesSync([0xFF, 0xD8, 0xFF, 1, 2]);
+      }))
+      ..add(FakeRun(effect: (args) async {
+        meta = File(args[args.indexOf('ffmetadata') + 4]).readAsStringSync();
+        await ffmpegWrites().effect!(args);
+      }));
+    final r = await writer.writeTrack(t.id);
+    expect(r.outcome, FileTagOutcome.written, reason: r.reason);
+    expect(runner.calls.first.arguments,
+        containsAllInOrder(['-map', '0:v:0', '-c', 'copy']));
+    final write = runner.calls.last.arguments;
+    expect(write, containsAllInOrder(['-map', '0:a', '-map_metadata:s:a:0', '1:g']));
+    expect(write, isNot(contains('attached_pic')));
+    expect(meta, contains('METADATA_BLOCK_PICTURE='));
+  });
+
+  test('Opus with no picture and a picked cover', () async {
+    final t = await importedBytes('s.opus', List.generate(300, (i) => i % 256));
+    // No picture: the extraction fails, the tags are written without one.
+    runner.script
+      ..add(FakeRun(exitCode: 1, stderr: ['matches no streams']))
+      ..add(ffmpegWrites());
+    await repo.editTags([t.id], const TagEdit(title: Value('New')));
+    expect((await writer.writeTrack(t.id)).outcome, FileTagOutcome.written);
+    expect(runner.calls.last.arguments, isNot(contains('ffmetadata')));
+
+    // A picked cover is made a JPEG first, then goes in as a comment.
+    runner.calls.clear();
+    final cover = File(p.join(tmp.path, 'c.png'))..writeAsBytesSync([0x89, 0x50]);
+    runner.script
+      ..add(FakeRun(effect: (args) async {
+        File(args.last).writeAsBytesSync([0xFF, 0xD8, 0xFF, 9]);
+      }))
+      ..add(ffmpegWrites());
+    expect((await writer.writeTrack(t.id, cover: cover)).outcome,
+        FileTagOutcome.written);
+    expect(runner.calls.first.arguments,
+        containsAllInOrder(['-i', cover.path, '-c:v', 'mjpeg']));
+    expect(runner.calls.last.arguments, contains('ffmetadata'));
+  });
+
+  test('formats that cannot hold the tags are left alone, even in a batch',
+      () async {
+    final wav = await importedBytes('w.wav', List.generate(300, (i) => i % 7));
+    await imported(); // tone.mp3, already tagged
+    await repo.editTags([wav.id], const TagEdit(title: Value('New')));
+    final r = await writer.writeTrack(wav.id);
+    expect(r.outcome, FileTagOutcome.unsupported);
+    expect(r.reason, contains('.wav'));
+    expect(await writer.whyNotWritable(wav.id), contains('.wav'));
+    final progress = await writer.writeAll().toList();
+    expect(progress.last.total, 1); // only the mp3
+    expect(runner.calls, isEmpty);
+    expect(FileTagWriter.writableFormats, isNot(contains('aac')));
+  });
+
+  test('a batch skips files whose tags cannot be read', () async {
+    final t = await importedBytes('s.opus', List.generate(300, (i) => i % 256));
+    await repo.editTags([t.id], const TagEdit(title: Value('New')));
+    expect((await writer.writeTrack(t.id, batch: true)).outcome,
+        FileTagOutcome.unsupported);
+    final progress = await writer.writeAll().toList();
+    expect(progress.last.done, 1);
+    expect(progress.last.written + progress.last.failed, 0);
+    expect(runner.calls, isEmpty);
+  });
+
+  test('FFmpeg writing the same bytes is "same", not a failure', () async {
+    final t = await imported();
+    await repo.editTags([t.id], const TagEdit(title: Value('Other')));
+    runner.script.add(FakeRun(effect: (args) async {
+      await File(args[args.indexOf('-i') + 1]).copy(args.last);
+    }));
+    final r = await writer.writeTrack(t.id);
+    expect(r.outcome, FileTagOutcome.same);
+    expect((await repo.trackById(t.id))!.contentHash, t.contentHash);
+    expect(Directory(p.join(tmp.path, 'jobs')).listSync(), isEmpty);
+  });
+
+  test('a folder file that cannot be replaced: nothing changes, no .part left',
+      () async {
+    final t = await imported(mode: ImportMode.reference);
+    final path = p.join(music, 'a.mp3');
+    await writer.setWriteFolderFiles(true);
+    await repo.editTags([t.id], const TagEdit(album: Value('Tests')));
+    final before = (await db.select(db.localFiles).get()).single;
+    runner.script.add(FakeRun(effect: (args) async {
+      await ffmpegWrites().effect!(args);
+      // Stands for a file Windows will not let go of: the rename fails.
+      File(path).deleteSync();
+      Directory(path).createSync();
+      File(p.join(path, 'x')).writeAsStringSync('x');
+    }));
+    final r = await writer.writeTrack(t.id);
+    expect(r.outcome, FileTagOutcome.failed);
+    expect(r.reason, FileTagWriter.busyMessage);
+    expect(File('$path.part').existsSync(), isFalse);
+    final row = (await db.select(db.localFiles).get()).single;
+    expect(row.contentHash, before.contentHash);
+    expect(row.size, before.size);
+    final after = (await repo.trackById(t.id))!;
+    expect(after.contentHash, t.contentHash);
+    expect(after.originalHash, isNull);
+  });
+
+  test("an old store copy that can't be deleted yet: success, removed later",
+      () async {
+    final t = await imported();
+    final old = File(store.objectPath(t.contentHash, 'mp3'));
+    await repo.editTags([t.id], const TagEdit(title: Value('Locked')));
+    Process.runSync('chmod', ['555', old.parent.path]);
+    addTearDown(() => Process.runSync('chmod', ['755', old.parent.path]));
+    runner.script.add(ffmpegWrites());
+    final r = await writer.writeTrack(t.id);
+    expect(r.outcome, FileTagOutcome.written, reason: r.reason);
+    final after = (await repo.trackById(t.id))!;
+    expect(after.contentHash, isNot(t.contentHash));
+    expect(old.existsSync(), isTrue);
+
+    Process.runSync('chmod', ['755', old.parent.path]);
+    expect(await FileSync(db: db, store: store).removeDeleted(), 1);
+    expect(old.existsSync(), isFalse);
+    expect(File(store.objectPath(after.contentHash, 'mp3')).existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'chmod' : false);
+
+  test('why a song cannot be written here', () async {
+    final stored = await imported();
+    expect(await writer.whyNotWritable(stored.id), isNull);
+    await db.delete(db.localFiles).go();
+    expect(await writer.whyNotWritable(stored.id), contains('another device'));
+
+    File('test/fixtures/audio/tone.mp3').copySync(p.join(music, 'b.mp3'));
+    await File(p.join(music, 'b.mp3')).writeAsBytes([7], mode: FileMode.append);
+    final r = await importer.importFile(p.join(music, 'b.mp3'),
+        mode: ImportMode.reference);
+    expect(await writer.whyNotWritable(r.trackId!), contains('folders'));
+  });
+
+  test('the batch belongs to the writer and reports its progress', () async {
+    final a = await imported();
+    await repo.editTags([a.id], const TagEdit(genre: Value('Batch')));
+    runner.script.add(ffmpegWrites());
+    final first = writer.startWriteAll();
+    expect(identical(writer.startWriteAll(), first), isTrue);
+    expect(writer.batchRunning, isNotNull);
+    final p = await first;
+    expect(p.finished, isTrue);
+    expect(p.written, 1);
+    expect(writer.batchProgress.value!.finished, isTrue);
+    expect(writer.batchRunning, isNull);
   });
 }

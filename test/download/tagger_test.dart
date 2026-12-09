@@ -74,6 +74,14 @@ void main() {
     expect(r.calls.single.executable, '/tools/ffmpeg.exe');
     expect(args, containsAllInOrder(['-c', 'copy']));
     expect(args, containsAllInOrder(['-map_metadata:s:a:0', '1:g']));
+    // Every input reads local files only.
+    for (var i = 0; i < args.length; i++) {
+      if (args[i] != '-i') continue;
+      final at = args.lastIndexOf('-protocol_whitelist', i);
+      expect(at, greaterThanOrEqualTo(0));
+      expect(args[at + 1], 'file,pipe');
+      expect(args.sublist(at + 2, i), isNot(contains('-i')));
+    }
     expect(args, isNot(contains('attached_pic')));
     final meta = File(p.join(job.path, 'tags.ffmeta')).readAsStringSync();
     expect(meta, startsWith(';FFMETADATA1\n'));

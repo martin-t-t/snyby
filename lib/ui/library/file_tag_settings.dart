@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,8 +18,6 @@ class FileTagSettings extends ConsumerStatefulWidget {
 
 class _FileTagSettingsState extends ConsumerState<FileTagSettings> {
   bool? _folders;
-  FileTagProgress? _progress;
-  bool _running = false;
 
   @override
   void initState() {
@@ -25,17 +25,19 @@ class _FileTagSettingsState extends ConsumerState<FileTagSettings> {
     widget.writer.writeFolderFiles().then((v) {
       if (mounted) setState(() => _folders = v);
     });
+    // Reopened while a batch runs: say when it is done.
+    final running = widget.writer.batchRunning;
+    if (running != null) unawaited(_reportWhenDone(running));
   }
 
-  Future<void> _writeAll() async {
-    setState(() => _running = true);
-    await for (final p in widget.writer.writeAll()) {
-      if (!mounted) return;
-      setState(() => _progress = p);
-    }
+  /// The batch belongs to the writer, not to this page: leaving Settings
+  /// does not stop it, and its progress shows again on return.
+  Future<void> _writeAll() =>
+      _reportWhenDone(widget.writer.startWriteAll());
+
+  Future<void> _reportWhenDone(Future<FileTagProgress> batch) async {
+    final p = await batch;
     if (!mounted) return;
-    setState(() => _running = false);
-    final p = _progress!;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(p.failed == 0
             ? '${plural(p.written, 'file')} updated.'
@@ -44,8 +46,12 @@ class _FileTagSettingsState extends ConsumerState<FileTagSettings> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final p = _progress;
+  Widget build(BuildContext context) => ValueListenableBuilder<FileTagProgress?>(
+      valueListenable: widget.writer.batchProgress,
+      builder: (context, p, _) => _rows(p));
+
+  Widget _rows(FileTagProgress? p) {
+    final running = p != null && !p.finished;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       CardRow(
         label: 'Also write tags into files in my folders',
@@ -63,7 +69,7 @@ class _FileTagSettingsState extends ConsumerState<FileTagSettings> {
       ),
       CardRow(
         label: 'Write library tags into files',
-        sub: _running && p != null
+        sub: p != null && !p.finished
             ? 'Checking ${p.done} of ${p.total} songs · ${p.written} updated'
             : 'Updates the files whose tags differ from the library, such as '
                 'songs edited on the iPhone.',
@@ -71,8 +77,8 @@ class _FileTagSettingsState extends ConsumerState<FileTagSettings> {
           style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 36),
               padding: const EdgeInsets.symmetric(horizontal: 14)),
-          onPressed: _running ? null : _writeAll,
-          child: Text(_running ? 'Writing…' : 'Write'),
+          onPressed: running ? null : _writeAll,
+          child: Text(running ? 'Writing…' : 'Write'),
         ),
       ),
     ]);

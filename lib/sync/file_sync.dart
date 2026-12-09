@@ -164,8 +164,12 @@ class FileSync {
 
   /// For tracks that are tombstoned and whose content no live track uses:
   /// deletes the store copy and its row, and marks external copies
-  /// `excluded` (files outside the store are never deleted). Returns the
-  /// number of store files removed.
+  /// `excluded` (files outside the store are never deleted). Also deletes
+  /// store copies no track uses any more: the old files of a song whose file
+  /// was rewritten (tags written into it, a quality upgrade), here or on
+  /// another device, however many times. Returns the number of store files
+  /// removed. A file that cannot be deleted now (Windows: open in another
+  /// app) keeps its row and is tried again next time.
   Future<int> removeDeleted() async {
     final rows = await db.customSelect(
       'SELECT f.path, f.source, t.content_hash, t.file_ext FROM local_files f '
@@ -176,29 +180,41 @@ class FileSync {
       readsFrom: {db.tracks, db.localFiles},
     ).get();
     var removed = 0;
-    // Store copies whose content no track uses any more: the old file of a
-    // track that was upgraded (here or on another device).
+    // Store copies whose content no track uses: store files are content-
+    // addressed, so nothing plays them any more (a song's older files, or
+    // the losing file when two PCs rewrote it at once). A song's first file
+    // waits until its current one is here: if that download failed, the first
+    // copy is all this device has of the song until a later sync brings it.
     final superseded = await db.customSelect(
       "SELECT f.path FROM local_files f WHERE f.source = 'store' "
-      // Only once the new file is here: if its download failed, the old one
-      // keeps the song playable until a later sync brings it.
-      'AND EXISTS (SELECT 1 FROM tracks o WHERE o.original_hash = f.content_hash '
-      'AND EXISTS (SELECT 1 FROM local_files n WHERE n.content_hash = '
-      'o.content_hash AND n.excluded = 0 AND n.missing = 0)) '
-      'AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.content_hash = f.content_hash)',
+      'AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.content_hash = f.content_hash) '
+      'AND NOT EXISTS (SELECT 1 FROM tracks o WHERE o.original_hash = f.content_hash '
+      'AND o.deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files n '
+      'WHERE n.content_hash = o.content_hash AND n.excluded = 0 AND n.missing = 0))',
       readsFrom: {db.tracks, db.localFiles},
     ).get();
     for (final r in superseded) {
       final path = r.read<String>('path');
-      final file = File(store.resolveRelative(path));
-      if (await file.exists()) await file.delete();
+      try {
+        final file = File(store.resolveRelative(path));
+        if (await file.exists()) await file.delete();
+      } on Object catch (e) {
+        _log.warning('could not remove old store file $path: $e');
+        continue;
+      }
       await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
       removed++;
     }
     for (final r in rows) {
       final path = r.read<String>('path');
       if (r.read<String>('source') == 'store') {
-        await store.remove(r.read<String>('content_hash'), r.read<String>('file_ext'));
+        try {
+          await store.remove(
+              r.read<String>('content_hash'), r.read<String>('file_ext'));
+        } on FileSystemException catch (e) {
+          _log.warning('could not remove store file $path: $e');
+          continue;
+        }
         await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
         removed++;
       } else {

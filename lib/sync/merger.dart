@@ -57,7 +57,12 @@ class _BulkDelete implements Exception {
 /// column. An incoming group replaces the local one only when its HLC is
 /// strictly newer (a null HLC is older than any value). `deleted` belongs to
 /// the core group, so a newer tombstone deletes and a newer revival by a user
-/// import un-deletes (decision D1). When a row changed, this device's own
+/// import un-deletes (decision D1). Only a revival may undo a deletion: a
+/// newer change to a track's file (tags written into it, a quality upgrade)
+/// shares the core group but loses to a tombstone of the same song (see
+/// [_keepTombstones]). When a merge overrides plain last-writer-wins like
+/// that, the kept side gets a fresh HLC so devices still on plain LWW (0.5.0)
+/// converge to it too. When a row changed, this device's own
 /// `changes` row is replaced (new local `seq`, merged HLCs kept) so the change
 /// relays to further peers; when nothing changed it is left alone, which stops
 /// two peers from bouncing the same change back and forth.
@@ -266,13 +271,19 @@ class Merger {
       var changed = false;
       for (final MapEntry(key: hlcField, value: fields)
           in entity.groups.entries) {
-        final take = entity.prefer?.call(hlcField, local, incoming) ??
+        final lww =
             _newer(incoming[hlcField] as String?, local[hlcField] as String?);
+        final take = entity.prefer?.call(hlcField, local, incoming) ?? lww;
         if (take) {
           merged[hlcField] = incoming[hlcField];
           for (final f in fields) {
             merged[f] = incoming[f];
           }
+          changed = true;
+        }
+        if (take != lww && entity.restampOverrides) {
+          // The kept side must also win on devices that only compare HLCs.
+          merged[hlcField] = clock.send().toString();
           changed = true;
         }
       }
@@ -335,6 +346,7 @@ class _Entity {
     required this.save,
     this.countsTombstones = false,
     this.prefer,
+    this.restampOverrides = false,
   });
 
   /// HLC field → the fields it stamps. Key fields belong to no group.
@@ -348,6 +360,39 @@ class _Entity {
   /// group, false keeps the local one, null falls back to the newer HLC.
   final bool? Function(String hlcField, Map<String, dynamic> local,
       Map<String, dynamic> incoming)? prefer;
+
+  /// When [prefer] overrides last-writer-wins, the group gets a fresh HLC
+  /// from this device, so the outcome relays and wins everywhere.
+  final bool restampOverrides;
+}
+
+/// Tracks: a tombstone beats a newer change that does not revive the song.
+///
+/// Writing tags into a file or upgrading it rewrites the core group
+/// (`contentHash`, ...) with `deleted` still false. If another device deleted the
+/// song meanwhile, plain LWW would bring it back everywhere; only a user
+/// import may do that (D1). A revival (`createTrack`) gives the song a new
+/// `addedAt`, so the live side is a revival when it was added after the
+/// deleted side was, or after the deletion itself (a tombstone stamped
+/// before the song was added belongs to an earlier life of the song).
+/// Otherwise the deletion wins whatever the HLCs.
+bool? _keepTombstones(String group, Map<String, dynamic> local,
+    Map<String, dynamic> incoming) {
+  if (group != 'hlc') return null;
+  final localDead = local['deleted'] == true;
+  if (localDead == (incoming['deleted'] == true)) return null;
+  final dead = localDead ? local : incoming;
+  final live = localDead ? incoming : local;
+  final liveAdded = (live['addedAt'] as num?) ?? 0;
+  final deadAdded = (dead['addedAt'] as num?) ?? 0;
+  final int deletedAt;
+  try {
+    deletedAt = Hlc.parse(dead['hlc'] as String).millis;
+  } on Object {
+    return null;
+  }
+  if (liveAdded > deadAdded || liveAdded > deletedAt) return null;
+  return !localDead; // take the incoming side only when it is the deletion
 }
 
 final Map<String, _Entity> _entities = {
@@ -383,6 +428,8 @@ final Map<String, _Entity> _entities = {
         db.into(db.tracks).insertOnConflictUpdate(
             Track.fromJson(r).toCompanion(false)),
     countsTombstones: true,
+    prefer: _keepTombstones,
+    restampOverrides: true,
   ),
   SyncEntity.playlists: _Entity(
     groups: const {
