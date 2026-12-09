@@ -16,7 +16,8 @@ class _Broken extends FakeGitHub {
   _Broken() : super(release('v0.5.1'));
 
   @override
-  Future<String> getText(Uri uri) async => throw StateError('odd');
+  Future<String> getText(Uri uri, {int? maxBytes}) async =>
+      throw StateError('odd');
 }
 
 void main() {
