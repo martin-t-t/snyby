@@ -10,6 +10,7 @@ import '../app/theme.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
 import 'downloads/download_settings.dart';
+import 'library/file_tag_settings.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -43,6 +44,7 @@ class SettingsPage extends ConsumerWidget {
       CardRow(
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
+      if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
     ]);
     final clock = ref.watch(clockStateProvider).value;
     final syncCard = s.sync == null
