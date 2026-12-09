@@ -96,9 +96,17 @@ String newApiKey([Random? random]) {
   return base64Url.encode([for (var i = 0; i < 32; i++) r.nextInt(256)]);
 }
 
-/// slskd's YAML config. Strings are double-quoted and escaped.
+/// The Soulseek account, handed to slskd in its environment
+/// (`SLSKD_SLSK_USERNAME`, `SLSKD_SLSK_PASSWORD`) rather than written to
+/// its config file. The YAML file must not set them: it would win.
+Map<String, String> slskdEnvironment(SoulseekCredentials account) => {
+      'SLSKD_SLSK_USERNAME': account.username,
+      'SLSKD_SLSK_PASSWORD': account.password,
+    };
+
+/// slskd's YAML config. Strings are double-quoted and escaped. Holds no
+/// Soulseek password ([slskdEnvironment]).
 String slskdConfig({
-  required SoulseekCredentials account,
   required String apiKey,
   required String downloads,
   required String incomplete,
@@ -135,8 +143,6 @@ web:
         role: readwrite
         cidr: 127.0.0.1/32,::1/128
 soulseek:
-  username: ${q(account.username)}
-  password: ${q(account.password)}
   description: ""
   listen_port: $listenPort
 ''';
@@ -350,11 +356,14 @@ class SlskdClient {
 
 // --------------------------------------------------------------- service
 
-/// Starts slskd as a long-running child process.
-typedef Launcher = Future<Process> Function(String exe, List<String> args);
+/// Starts slskd as a long-running child process, with [environment] added
+/// to this process's own.
+typedef Launcher = Future<Process> Function(
+    String exe, List<String> args, Map<String, String> environment);
 
-Future<Process> _launch(String exe, List<String> args) =>
-    Process.start(exe, args, runInShell: false);
+Future<Process> _launch(
+        String exe, List<String> args, Map<String, String> environment) =>
+    Process.start(exe, args, runInShell: false, environment: environment);
 
 /// Runs slskd with SnyBy's config and logs in, creating the account the
 /// first time and picking a new name when the generated one is taken.
@@ -390,12 +399,13 @@ class SoulseekService {
   String get downloadsDir => p.join(appDir.path, 'downloads');
   File get _configFile => File(p.join(appDir.path, 'slskd.yml'));
 
-  Future<void> _writeConfig(SoulseekCredentials c) async {
+  /// Rewritten on every launch, which also clears the password an older
+  /// SnyBy wrote into it.
+  Future<void> _writeConfig() async {
     await appDir.create(recursive: true);
     final tmp = File('${_configFile.path}.tmp');
     await tmp.writeAsString(
         slskdConfig(
-          account: c,
           apiKey: _apiKey,
           downloads: downloadsDir,
           incomplete: p.join(appDir.path, 'incomplete'),
@@ -410,22 +420,7 @@ class SoulseekService {
   /// account whose name is taken is replaced, up to three times.
   Future<SoulseekCredentials> start() async {
     var creds = await account.ensure();
-    if (_process == null) {
-      _apiKey = newApiKey();
-      await _writeConfig(creds);
-      final exe = await slskd();
-      _process = await _launcher(exe, [
-        '--app-dir', appDir.path,
-        '--config', _configFile.path,
-        '--no-logo',
-      ]);
-      _client = _clientFactory(
-          Uri.parse('http://127.0.0.1:$webPort/'), _apiKey);
-      unawaited(_process!.exitCode.then((code) {
-        _log.info('slskd exited ($code)');
-        _process = null;
-      }));
-    }
+    if (_process == null) await _launchSlskd(creds);
     for (var attempt = 0;; attempt++) {
       if (await _waitLoggedIn()) {
         _log.info('logged in to Soulseek as ${creds.username}');
@@ -438,8 +433,43 @@ class SoulseekService {
       }
       _log.info('Soulseek name ${creds.username} refused, trying another');
       creds = await account.regenerate();
-      await _writeConfig(creds); // slskd reloads its config file
+      // The account is in slskd's environment: a new one needs a restart.
+      await _relaunch(creds);
     }
+  }
+
+  Future<void> _launchSlskd(SoulseekCredentials creds) async {
+    _apiKey = newApiKey();
+    await _writeConfig();
+    final exe = await slskd();
+    final process = await _launcher(
+        exe,
+        [
+          '--app-dir', appDir.path,
+          '--config', _configFile.path,
+          '--no-logo',
+        ],
+        slskdEnvironment(creds));
+    _process = process;
+    _client?.close();
+    _client = _clientFactory(Uri.parse('http://127.0.0.1:$webPort/'), _apiKey);
+    unawaited(process.exitCode.then((code) {
+      _log.info('slskd exited ($code)');
+      if (identical(_process, process)) _process = null;
+    }));
+  }
+
+  /// Stops slskd (waiting for it to let go of its ports) and starts it again
+  /// with [creds].
+  Future<void> _relaunch(SoulseekCredentials creds) async {
+    final old = _process;
+    _process = null;
+    if (old != null) {
+      old.kill();
+      await old.exitCode
+          .timeout(const Duration(seconds: 10), onTimeout: () => -1);
+    }
+    await _launchSlskd(creds);
   }
 
   Future<bool> _waitLoggedIn() async {
@@ -456,12 +486,12 @@ class SoulseekService {
     return false;
   }
 
-  /// "Use my own account": stored, then slskd reloads.
+  /// "Use my own account": stored, then slskd restarts with it.
   Future<SoulseekCredentials> useOwnAccount(
       String username, String password) async {
     await account.useOwn(username, password);
     final c = (await account.current())!;
-    if (_process != null) await _writeConfig(c);
+    if (_process != null) await _relaunch(c);
     return start();
   }
 

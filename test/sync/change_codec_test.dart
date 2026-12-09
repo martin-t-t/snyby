@@ -85,6 +85,37 @@ void main() {
     expect((d as ChangeRow).payload.containsKey('colour'), isFalse);
   });
 
+  test('a wanted song keeps only covers from the catalog image hosts', () {
+    String? coverAfter(Object? url) {
+      final d = decodeEdited(row('wanted_songs'),
+          (j) => (j['payload'] as Map)['coverUrl'] = url);
+      expect(d, isA<ChangeRow>()); // the row itself is kept
+      return (d as ChangeRow).payload['coverUrl'] as String?;
+    }
+
+    for (final ok in [
+      'https://lh3.googleusercontent.com/abc=w544-h544',
+      'https://yt3.ggpht.com/abc=s544',
+      'https://i.ytimg.com/vi/abc/hqdefault.jpg',
+      'https://coverartarchive.org/release/x/front-500',
+    ]) {
+      expect(coverAfter(ok), ok);
+    }
+    for (final bad in [
+      'http://lh3.googleusercontent.com/abc',
+      'https://192.168.1.1/admin',
+      'https://localhost/x',
+      'https://googleusercontent.com.evil.example/x',
+      'https://evilgoogleusercontent.com/x',
+      'https://user@lh3.googleusercontent.com/x',
+      'https://lh3.googleusercontent.com:8443/x',
+      'file:///etc/passwd',
+    ]) {
+      expect(coverAfter(bad), isNull, reason: bad);
+    }
+    expect(coverAfter(null), isNull);
+  });
+
   group('rejects individually', () {
     test('unknown entity', () {
       expect(reasonOf(decodeEdited(row('playlists'), (j) => j['entity'] = 'users')),

@@ -148,19 +148,19 @@ void main() {
 
 class _FakeMb implements Fetcher {
   @override
-  Future<String> getText(Uri uri) async =>
+  Future<String> getText(Uri uri, {int? maxBytes}) async =>
       File('test/fixtures/musicbrainz/recording_search.json').readAsStringSync();
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
+          {void Function(int received, int? total)? onProgress, int? maxBytes}) =>
       throw FetchException('offline');
 }
 
 class _Offline implements Fetcher {
   @override
-  Future<String> getText(Uri uri) => throw FetchException('network error');
+  Future<String> getText(Uri uri, {int? maxBytes}) => throw FetchException('network error');
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
+          {void Function(int received, int? total)? onProgress, int? maxBytes}) =>
       throw FetchException('network error');
 }

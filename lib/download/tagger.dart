@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/cover_url.dart';
 import 'fetcher.dart';
 import 'process_runner.dart';
 
@@ -111,11 +112,13 @@ class CatalogTagger {
 
   Future<File?> _cover(String? url, Directory jobDir) async {
     if (url == null) return null;
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https') return null;
+    // Only https links to the catalog's image hosts (the URL may have come
+    // from another device), and a bounded size.
+    if (!isAllowedCoverUrl(url)) return null;
+    final uri = Uri.parse(url);
     final f = File(p.join(jobDir.path, 'cover.jpg'));
     try {
-      await fetcher.download(uri, f);
+      await fetcher.download(uri, f, maxBytes: kMaxCoverBytes);
       return await f.length() > 0 ? f : null;
     } on FetchException catch (e) {
       // A missing cover is not worth failing the song for.

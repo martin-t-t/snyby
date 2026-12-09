@@ -418,7 +418,7 @@ class SoulseekClient implements SoulseekSource {
     }
 
     await into.create(recursive: true);
-    final dest = File(p.join(into.path, file.name));
+    final dest = File(p.join(into.path, safeLocalName(file.name)));
     final part = File('${dest.path}.part');
 
     // Listen before asking, so a quick answer is not missed.
@@ -562,3 +562,16 @@ class _PeerEvent {
 }
 
 Duration _shorter(Duration a, Duration b) => a < b ? a : b;
+
+/// A peer-chosen file name made safe to create in a job folder: control
+/// characters and path or Windows-reserved characters are dropped, and an
+/// empty, `.` or `..` name (a remote path ending with a separator) becomes
+/// [fallback], so the file always lands inside the folder.
+String safeLocalName(String name, {String fallback = 'download'}) {
+  var s = name.replaceAll(RegExp(r'[\x00-\x1f\x7f<>:"/\\|?*]'), '');
+  // Windows ignores trailing dots and spaces.
+  s = s.trim().replaceFirst(RegExp(r'[. ]+$'), '');
+  if (s.length > 200) s = s.substring(s.length - 200);
+  if (s.isEmpty || s == '.' || s == '..') return fallback;
+  return s;
+}

@@ -71,7 +71,8 @@ class _BulkDelete implements Exception {
 /// Trust sets (spec §4.4): `trusted_devices` and `revoked_devices` are
 /// add-only. Entries are accepted only from a peer this device currently
 /// trusts, an existing entry is never changed, and a revocation made by a
-/// device that is itself revoked is ignored. Revoked always beats trusted.
+/// device that is not trusted here, or is itself revoked, is ignored.
+/// Revoked always beats trusted.
 /// When a paired peer is revoked its `peers` row is marked and [onRevoked]
 /// fires so the server drops its certificate.
 class Merger {
@@ -195,8 +196,11 @@ class Merger {
         result.unchanged++;
         return;
       }
-      if (await _revokedRow(p['revokedBy'] as String) != null) {
-        result.skipped++; // a revoked device cannot revoke others
+      // Only a device of the group revokes: one this device trusts and that
+      // is not itself revoked. (Revocations are relayed, so the author need
+      // not be the peer sending it.)
+      if (!await _isActiveTrusted(p['revokedBy'] as String)) {
+        result.skipped++;
         return;
       }
       await db.into(db.revokedDevices).insert(RevokedDevice.fromJson(p));

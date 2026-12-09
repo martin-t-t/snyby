@@ -18,7 +18,7 @@ class FakeFetcher implements Fetcher {
   final asked = <String>[];
 
   @override
-  Future<String> getText(Uri uri) async {
+  Future<String> getText(Uri uri, {int? maxBytes}) async {
     asked.add('$uri');
     final page = pages['$uri'];
     if (page == null) throw FetchException('${uri.host} answered 404');
@@ -27,7 +27,7 @@ class FakeFetcher implements Fetcher {
 
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
+          {void Function(int received, int? total)? onProgress, int? maxBytes}) =>
       throw UnimplementedError();
 }
 

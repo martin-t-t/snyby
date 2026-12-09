@@ -39,8 +39,8 @@ class FakeProcess implements Process {
   Stream<List<int>> get stderr => const Stream.empty();
 }
 
-/// A fake slskd: logs in unless the configured name is in [taken]; answers
-/// searches and transfers; checks the API key on every call.
+/// A fake slskd: logs in unless the name it was started with is in [taken];
+/// answers searches and transfers; checks the API key on every call.
 class FakeSlskd {
   FakeSlskd(this.configFile);
   final File configFile;
@@ -50,12 +50,8 @@ class FakeSlskd {
   final enqueued = <Map<String, dynamic>>[];
   String? keyFromConfig;
 
-  /// A field of the `soulseek:` section.
-  String? _configured(String field) {
-    final yml = configFile.readAsStringSync();
-    final section = yml.substring(yml.indexOf('\nsoulseek:'));
-    return RegExp('$field: "([^"]*)"').firstMatch(section)?.group(1);
-  }
+  /// The Soulseek name from the environment slskd was started with.
+  String? username;
 
   Future<void> start() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -73,7 +69,7 @@ class FakeSlskd {
       final body = await utf8.decoder.bind(req).join();
       Object? out;
       if (path == '/api/v0/server') {
-        final name = _configured('username');
+        final name = username;
         final ok = name != null && !taken.contains(name);
         out = {
           'isConnected': ok,
@@ -146,6 +142,7 @@ void main() {
   late MemorySecrets secrets;
   late FakeSlskd fake;
   late List<List<String>> launches;
+  late List<Map<String, String>> envs;
   late FakeProcess process;
   final logs = <String>[];
   late StreamSubscription<LogRecord> logSub;
@@ -156,6 +153,7 @@ void main() {
     fake = FakeSlskd(File(p.join(tmp.path, 'slskd', 'slskd.yml')));
     await fake.start();
     launches = [];
+    envs = [];
     process = FakeProcess();
     logs.clear();
     Logger.root.level = Level.ALL;
@@ -171,9 +169,11 @@ void main() {
         account: SoulseekAccount(secrets, random: Random(7)),
         slskd: () async => '/tools/slskd.exe',
         appDir: Directory(p.join(tmp.path, 'slskd')),
-        launcher: (exe, args) async {
+        launcher: (exe, args, env) async {
           launches.add([exe, ...args]);
-          return process;
+          envs.add(env);
+          fake.username = env['SLSKD_SLSK_USERNAME'];
+          return process = FakeProcess();
         },
         loginTimeout: const Duration(milliseconds: 300),
         pollEvery: const Duration(milliseconds: 20),
@@ -210,6 +210,22 @@ void main() {
     expect(yml, contains('remote_configuration: false'));
   });
 
+  test('the password goes in the environment, never in the config file',
+      () async {
+    // A config file from an older SnyBy, password included.
+    await fake.configFile.parent.create(recursive: true);
+    fake.configFile.writeAsStringSync(
+        'soulseek:\n  username: "old"\n  password: "old secret"\n');
+    final creds = await service().start();
+    final yml = fake.configFile.readAsStringSync();
+    expect(yml, isNot(contains(creds.password)));
+    expect(yml, isNot(contains('old secret')));
+    expect(yml, isNot(contains('password: "old')));
+    expect(yml, isNot(contains(creds.username)));
+    expect(envs.single['SLSKD_SLSK_USERNAME'], creds.username);
+    expect(envs.single['SLSKD_SLSK_PASSWORD'], creds.password);
+  });
+
   test('a taken name is replaced by a new one', () async {
     final first =
         await SoulseekAccount(secrets, random: Random(1)).ensure();
@@ -217,6 +233,9 @@ void main() {
     final creds = await service().start();
     expect(creds.username, isNot(first.username));
     expect(await secrets.read('soulseek_username'), creds.username);
+    // slskd was restarted with the new account.
+    expect(launches, hasLength(2));
+    expect(envs.last['SLSKD_SLSK_USERNAME'], creds.username);
   });
 
   test('"use my own account" is never replaced', () async {

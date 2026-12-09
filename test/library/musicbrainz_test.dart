@@ -99,9 +99,9 @@ class _Text implements Fetcher {
   _Text(this.text);
   final String text;
   @override
-  Future<String> getText(Uri uri) async => text;
+  Future<String> getText(Uri uri, {int? maxBytes}) async => text;
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
+          {void Function(int received, int? total)? onProgress, int? maxBytes}) =>
       throw UnimplementedError();
 }

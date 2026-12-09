@@ -27,7 +27,7 @@ void main() {
 
   /// Fake peer: serves content by hash, resuming like the real client.
   final served = <String, List<int>>{};
-  Future<void> fetch(String hash, File dest) async {
+  Future<void> fetch(String hash, File dest, {int? maxBytes}) async {
     final have = await dest.exists() ? await dest.length() : 0;
     await dest.writeAsBytes(served[hash]!.sublist(have),
         mode: have > 0 ? FileMode.append : FileMode.write);
@@ -92,7 +92,7 @@ void main() {
       await track(i);
     }
     var running = 0, peak = 0;
-    final r = await sync.download((hash, dest) async {
+    final r = await sync.download((hash, dest, {maxBytes}) async {
       running++;
       peak = running > peak ? running : peak;
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -109,7 +109,7 @@ void main() {
     final part = File(p.join(sync.partialDir, '${hashOf(0)}.part'));
     await part.writeAsBytes(content(0).sublist(0, 700));
     final asked = <int>[];
-    final r = await sync.download((hash, dest) async {
+    final r = await sync.download((hash, dest, {maxBytes}) async {
       asked.add(await dest.length());
       await fetch(hash, dest);
     });
@@ -121,7 +121,7 @@ void main() {
 
   test('a failed download keeps its partial file for next time', () async {
     await track(0);
-    final r = await sync.download((hash, dest) async {
+    final r = await sync.download((hash, dest, {maxBytes}) async {
       await dest.writeAsBytes(content(0).sublist(0, 500));
       throw const SocketException('connection lost');
     });
@@ -140,6 +140,21 @@ void main() {
     expect(await File(store.objectPath(hashOf(0), 'mp3')).exists(), isFalse);
     expect(Directory(sync.partialDir).listSync(), isEmpty);
     expect(await db.select(db.localFiles).get(), isEmpty);
+  });
+
+  test('a download is bounded by the track size; too long is discarded',
+      () async {
+    await track(0);
+    final limits = <int?>[];
+    final r = await sync.download((hash, dest, {maxBytes}) async {
+      limits.add(maxBytes);
+      // A peer that ignores the limit (or a resumed file that grew).
+      await dest.writeAsBytes(List.filled(3000, 0));
+      throw const SocketException('too long');
+    });
+    expect(limits, [2000]);
+    expect(r.failed, 1);
+    expect(Directory(sync.partialDir).listSync(), isEmpty);
   });
 
   test('deleted tracks: store copy removed, external copy only excluded',
@@ -202,7 +217,7 @@ void main() {
     await track(2);
     var calls = 0;
     final gate = Completer<void>();
-    Future<void> slow(String hash, File dest) async {
+    Future<void> slow(String hash, File dest, {int? maxBytes}) async {
       calls++;
       await gate.future;
       await fetch(hash, dest);

@@ -11,13 +11,17 @@ class FetchException implements Exception {
   String toString() => 'FetchException: $message';
 }
 
-/// Small HTTP(S) GET helper for tool downloads (follows redirects).
+/// Small HTTP(S) GET helper for tool downloads (follows redirects, never
+/// from https to plain http).
+///
+/// [maxBytes], when given, caps the body: a larger answer (by its
+/// Content-Length or by what actually arrives) fails with [FetchException].
 abstract interface class Fetcher {
-  Future<String> getText(Uri uri);
+  Future<String> getText(Uri uri, {int? maxBytes});
 
   /// Downloads [uri] to [into] and returns the file's SHA-256 (lowercase hex).
   Future<String> download(Uri uri, File into,
-      {void Function(int received, int? total)? onProgress});
+      {void Function(int received, int? total)? onProgress, int? maxBytes});
 }
 
 class IoFetcher implements Fetcher {
@@ -35,18 +39,46 @@ class IoFetcher implements Fetcher {
   /// Sent with every request (MusicBrainz asks for a contact URL).
   final String userAgent;
 
+  static const maxRedirects = 5;
+
   void close() => _client.close(force: true);
 
-  Future<HttpClientResponse> _get(Uri uri) async {
+  Future<HttpClientResponse> _get(Uri uri, int? maxBytes) async {
     try {
-      final req = await _client.getUrl(uri).timeout(timeout);
-      req.headers.set(HttpHeaders.userAgentHeader, userAgent);
-      final res = await req.close().timeout(timeout);
-      if (res.statusCode != 200) {
-        await res.drain<void>();
-        throw FetchException('${uri.host} answered ${res.statusCode}');
+      var current = uri;
+      for (var hops = 0;; hops++) {
+        final req = await _client.getUrl(current).timeout(timeout);
+        req
+          ..followRedirects = false
+          ..headers.set(HttpHeaders.userAgentHeader, userAgent);
+        final res = await req.close().timeout(timeout);
+        if (res.isRedirect) {
+          await _discard(res);
+          final location = res.headers.value(HttpHeaders.locationHeader);
+          if (location == null || hops >= maxRedirects) {
+            throw FetchException('${current.host}: too many redirects');
+          }
+          final next = current.resolve(location);
+          // Never from https down to http (a plain http start, as in
+          // tests on localhost, may go either way).
+          if (next.scheme != 'https' &&
+              (uri.scheme == 'https' || next.scheme != 'http')) {
+            throw FetchException(
+                '${current.host} redirected to a non-https address');
+          }
+          current = next;
+          continue;
+        }
+        if (res.statusCode != 200) {
+          await _discard(res);
+          throw FetchException('${current.host} answered ${res.statusCode}');
+        }
+        if (maxBytes != null && res.contentLength > maxBytes) {
+          await _discard(res);
+          throw FetchException('${current.host} sent too much');
+        }
+        return res;
       }
-      return res;
     } on TimeoutException {
       throw FetchException('${uri.host} did not answer in time');
     } on IOException catch (e) {
@@ -54,30 +86,61 @@ class IoFetcher implements Fetcher {
     }
   }
 
-  @override
-  Future<String> getText(Uri uri) async {
-    final res = await _get(uri);
+  /// Drops a response without reading it (closes the connection).
+  static Future<void> _discard(HttpClientResponse res) async {
     try {
-      return await res.transform(utf8.decoder).join().timeout(timeout);
+      await res.listen(null).cancel();
+    } on Object {
+      // already gone
+    }
+  }
+
+  /// [s], failing once more than [maxBytes] have come.
+  static Stream<List<int>> _capped(
+      Stream<List<int>> s, int? maxBytes, Uri uri) async* {
+    var received = 0;
+    await for (final chunk in s) {
+      received += chunk.length;
+      if (maxBytes != null && received > maxBytes) {
+        throw FetchException('${uri.host} sent too much');
+      }
+      yield chunk;
+    }
+  }
+
+  @override
+  Future<String> getText(Uri uri, {int? maxBytes}) async {
+    final res = await _get(uri, maxBytes);
+    try {
+      return await utf8
+          .decodeStream(_capped(res.timeout(timeout), maxBytes, uri));
     } on TimeoutException {
       throw FetchException('${uri.host} stopped sending');
+    } on IOException catch (e) {
+      throw FetchException('network error: $e');
     }
   }
 
   @override
   Future<String> download(Uri uri, File into,
-      {void Function(int received, int? total)? onProgress}) async {
-    final res = await _get(uri);
+      {void Function(int received, int? total)? onProgress,
+      int? maxBytes}) async {
+    final res = await _get(uri, maxBytes);
     final total = res.contentLength >= 0 ? res.contentLength : null;
     final sink = into.openWrite();
     final digest = _DigestSink();
     final hasher = sha256.startChunkedConversion(digest);
     var received = 0;
+    var tooLarge = false;
     try {
       await for (final chunk in res.timeout(timeout)) {
+        received += chunk.length;
+        if (maxBytes != null && received > maxBytes) {
+          tooLarge = true;
+          throw FetchException('${uri.host} sent too much');
+        }
         hasher.add(chunk);
         sink.add(chunk);
-        received += chunk.length;
         onProgress?.call(received, total);
       }
     } on TimeoutException {
@@ -86,6 +149,7 @@ class IoFetcher implements Fetcher {
       throw FetchException('network error: $e');
     } finally {
       await sink.close();
+      if (tooLarge && await into.exists()) await into.delete();
     }
     if (total != null && received != total) {
       throw FetchException('incomplete download');

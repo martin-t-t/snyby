@@ -1,0 +1,83 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/sync/credentials.dart';
+import 'package:snyby/sync/peer_client.dart';
+
+/// A paired device that sends more than it should.
+void main() {
+  late DeviceCredentials serverCreds;
+  late DeviceCredentials clientCreds;
+
+  setUpAll(() {
+    serverCreds = DeviceCredentials.generate('dev-s');
+    clientCreds = DeviceCredentials.generate('dev-c');
+  });
+
+  late HttpServer server;
+  late PeerClient client;
+  late Directory tmp;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('snyby_pc_');
+    server = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4, 0, serverCreds.securityContext());
+    server.listen((req) async {
+      final res = req.response;
+      final path = req.uri.path;
+      if (path == '/changes') {
+        res.write('{"changes": [], "nextAfter": 0, "more": false}'
+            '${' ' * 5000}');
+      } else if (path == '/files/declared') {
+        res.contentLength = 2000;
+        res.add(List.filled(2000, 1));
+      } else if (path.startsWith('/files/')) {
+        // No Content-Length: only counting the bytes can stop it.
+        res.add(List.filled(2000, 1));
+      } else {
+        res.statusCode = HttpStatus.notFound;
+      }
+      await res.close();
+    });
+    client = PeerClient(
+        credentials: clientCreds,
+        host: '127.0.0.1',
+        port: server.port,
+        peerFingerprint: serverCreds.fingerprint,
+        maxPageBytes: 1000);
+  });
+  tearDown(() async {
+    client.close();
+    await server.close(force: true);
+    await tmp.delete(recursive: true);
+  });
+
+  test('a change page over the limit is refused', () async {
+    await expectLater(
+        client.fetchChanges(0), throwsA(isA<PeerException>()));
+  });
+
+  test('a file of the expected size is kept', () async {
+    final dest = File(p.join(tmp.path, 'a.part'));
+    await client.downloadFile('chunked', dest, maxBytes: 2000);
+    expect(dest.lengthSync(), 2000);
+  });
+
+  test('a file growing past its expected size is stopped and deleted',
+      () async {
+    for (final name in ['chunked', 'declared']) {
+      final dest = File(p.join(tmp.path, '$name.part'));
+      await expectLater(client.downloadFile(name, dest, maxBytes: 1500),
+          throwsA(isA<PeerException>()), reason: name);
+      expect(dest.existsSync(), isFalse, reason: name);
+    }
+  });
+
+  test('a partial file already past the limit starts over', () async {
+    final dest = File(p.join(tmp.path, 'b.part'))
+      ..writeAsBytesSync(List.filled(3000, 0));
+    await client.downloadFile('chunked', dest, maxBytes: 2000);
+    expect(dest.lengthSync(), 2000);
+  });
+}

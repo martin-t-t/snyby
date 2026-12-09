@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:snyby/core/cover_url.dart';
 import 'package:snyby/download/fetcher.dart';
 import 'package:snyby/download/tagger.dart';
 
@@ -15,14 +16,16 @@ void main() {
   late HttpServer server;
   late IoFetcher fetcher;
   var serveCover = true;
+  List<int> cover = _jpeg;
 
   setUp(() async {
     job = await Directory.systemTemp.createTemp('snyby_tag_');
     serveCover = true;
+    cover = _jpeg;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       if (serveCover) {
-        req.response.add(_jpeg);
+        req.response.add(cover);
       } else {
         req.response.statusCode = 404;
       }
@@ -93,7 +96,7 @@ void main() {
       final audio = File(p.join(job.path, 'abc.opus'))..writeAsStringSync('a');
       final r = FakeRunner([ffmpegOk()]);
       await coverTagger(r).tag(audio,
-          SongTags(title: 'X', coverUrl: 'https://lh3.example/c=w544'), job);
+          SongTags(title: 'X', coverUrl: 'https://lh3.googleusercontent.com/c=w544'), job);
       final meta = File(p.join(job.path, 'tags.ffmeta')).readAsStringSync();
       final line = meta
           .split('\n')
@@ -108,7 +111,7 @@ void main() {
       final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
       final r = FakeRunner([ffmpegOk()]);
       final out = await coverTagger(r).tag(audio,
-          SongTags(title: 'X', coverUrl: 'https://lh3.example/c=w544'), job);
+          SongTags(title: 'X', coverUrl: 'https://lh3.googleusercontent.com/c=w544'), job);
       expect(p.extension(out.path), '.m4a');
       final args = r.calls.single.arguments;
       expect(args, containsAllInOrder(['-i', p.join(job.path, 'cover.jpg')]));
@@ -121,8 +124,30 @@ void main() {
       final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
       final r = FakeRunner([ffmpegOk()]);
       await coverTagger(r).tag(audio,
-          SongTags(title: 'X', coverUrl: 'https://lh3.example/c'), job);
+          SongTags(title: 'X', coverUrl: 'https://lh3.googleusercontent.com/c'), job);
       expect(r.calls.single.arguments, isNot(contains('attached_pic')));
+    });
+
+    test('a cover from another host is never fetched', () async {
+      final redirect = _RedirectFetcher(fetcher, server.port);
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect).tag(
+          audio,
+          const SongTags(title: 'X', coverUrl: 'https://192.168.1.1/admin'),
+          job);
+      expect(redirect.asked, isEmpty);
+      expect(r.calls.single.arguments, isNot(contains('attached_pic')));
+    });
+
+    test('a cover over 5 MiB is skipped', () async {
+      cover = List.filled(kMaxCoverBytes + 1, 0);
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await coverTagger(r).tag(audio,
+          SongTags(title: 'X', coverUrl: 'https://lh3.googleusercontent.com/c'), job);
+      expect(r.calls.single.arguments, isNot(contains('attached_pic')));
+      expect(File(p.join(job.path, 'cover.jpg')).existsSync(), isFalse);
     });
   });
 
@@ -151,11 +176,19 @@ class _RedirectFetcher implements Fetcher {
   _RedirectFetcher(this.inner, this.port);
   final Fetcher inner;
   final int port;
-  Uri _local(Uri u) => Uri.parse('http://127.0.0.1:$port${u.path}');
+  final asked = <Uri>[];
+  Uri _local(Uri u) {
+    asked.add(u);
+    return Uri.parse('http://127.0.0.1:$port${u.path}');
+  }
+
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
-      inner.download(_local(uri), into, onProgress: onProgress);
+          {void Function(int received, int? total)? onProgress,
+          int? maxBytes}) =>
+      inner.download(_local(uri), into,
+          onProgress: onProgress, maxBytes: maxBytes);
   @override
-  Future<String> getText(Uri uri) => inner.getText(_local(uri));
+  Future<String> getText(Uri uri, {int? maxBytes}) =>
+      inner.getText(_local(uri), maxBytes: maxBytes);
 }

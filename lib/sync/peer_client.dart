@@ -11,10 +11,21 @@ class PeerException implements Exception {
   String toString() => 'PeerException: $message';
 }
 
+/// Largest change page accepted from a peer (a full page of 500 rows is
+/// well under 1 MiB).
+const kMaxChangePageBytes = 32 * 1024 * 1024;
+
+/// Largest file accepted from a peer when its size is not known.
+const kMaxPeerFileBytes = 4 * 1024 * 1024 * 1024;
+
 /// What [SyncService] needs from a connection to one peer (faked in tests).
 abstract class PeerLink {
   Future<ChangePage> fetchChanges(int after, {int? nowMillis});
-  Future<void> downloadFile(String hash, File dest);
+
+  /// Downloads (or resumes) the content [hash] into [dest]. A file growing
+  /// past [maxBytes] (default [kMaxPeerFileBytes]) is deleted and the
+  /// download fails.
+  Future<void> downloadFile(String hash, File dest, {int? maxBytes});
 
   /// Whether the peer has a copy of the content [hash].
   Future<bool> hasFile(String hash);
@@ -34,6 +45,7 @@ class PeerClient implements PeerLink {
     required this.peerFingerprint,
     this.connectTimeout = const Duration(seconds: 5),
     this.idleTimeout = const Duration(seconds: 30),
+    this.maxPageBytes = kMaxChangePageBytes,
   }) : _http = HttpClient(context: credentials.securityContext()) {
     _http
       ..connectionTimeout = connectTimeout
@@ -49,6 +61,9 @@ class PeerClient implements PeerLink {
 
   /// Longest wait for the next bytes of a response.
   final Duration idleTimeout;
+
+  /// Largest `GET /changes` body accepted.
+  final int maxPageBytes;
 
   final HttpClient _http;
 
@@ -71,10 +86,24 @@ class PeerClient implements PeerLink {
   Future<ChangePage> fetchChanges(int after, {int? nowMillis}) async {
     final req = await _http.getUrl(_uri('/changes', {'after': '$after'}));
     final res = await req.close().timeout(idleTimeout);
-    final body = await utf8.decodeStream(res.timeout(idleTimeout));
     if (res.statusCode != HttpStatus.ok) {
+      await res.drain<void>();
       throw PeerException('GET /changes: HTTP ${res.statusCode}');
     }
+    if (res.contentLength > maxPageBytes) {
+      await res.listen(null).cancel();
+      throw PeerException('GET /changes: page too large');
+    }
+    final chunks = <List<int>>[];
+    var size = 0;
+    await for (final chunk in res.timeout(idleTimeout)) {
+      size += chunk.length;
+      if (size > maxPageBytes) {
+        throw PeerException('GET /changes: page too large');
+      }
+      chunks.add(chunk);
+    }
+    final body = utf8.decode([for (final c in chunks) ...c]);
     return ChangeCodec.decodePage(body,
         nowMillis: nowMillis ?? DateTime.now().millisecondsSinceEpoch);
   }
@@ -82,8 +111,13 @@ class PeerClient implements PeerLink {
   /// Downloads the content [hash] into [dest]. If [dest] already holds the
   /// first bytes (an interrupted download), asks only for the rest.
   @override
-  Future<void> downloadFile(String hash, File dest) async {
-    final have = await dest.exists() ? await dest.length() : 0;
+  Future<void> downloadFile(String hash, File dest, {int? maxBytes}) async {
+    final limit = maxBytes ?? kMaxPeerFileBytes;
+    var have = await dest.exists() ? await dest.length() : 0;
+    if (have > limit) {
+      await dest.delete();
+      have = 0;
+    }
     final req = await _http.getUrl(_uri('/files/$hash'));
     if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
     final res = await req.close().timeout(idleTimeout);
@@ -102,11 +136,25 @@ class PeerClient implements PeerLink {
         await res.drain<void>();
         throw PeerException('GET /files/$hash: HTTP ${res.statusCode}');
     }
+    var size = mode == FileMode.append ? have : 0;
+    if (res.contentLength >= 0 && size + res.contentLength > limit) {
+      await res.listen(null).cancel();
+      throw PeerException('GET /files/$hash: larger than expected');
+    }
     final sink = dest.openWrite(mode: mode);
+    var tooLarge = false;
     try {
-      await sink.addStream(res.timeout(idleTimeout));
+      await for (final chunk in res.timeout(idleTimeout)) {
+        size += chunk.length;
+        if (size > limit) {
+          tooLarge = true;
+          throw PeerException('GET /files/$hash: larger than expected');
+        }
+        sink.add(chunk);
+      }
     } finally {
       await sink.close();
+      if (tooLarge) await dest.delete();
     }
   }
 

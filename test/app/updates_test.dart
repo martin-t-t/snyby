@@ -51,7 +51,7 @@ class FakeGitHub implements Fetcher {
   final requests = <Uri>[];
 
   @override
-  Future<String> getText(Uri uri) async {
+  Future<String> getText(Uri uri, {int? maxBytes}) async {
     requests.add(uri);
     if (offline) throw FetchException('network error');
     if (uri.path.endsWith('SHA256SUMS.txt')) return sums;
@@ -60,7 +60,7 @@ class FakeGitHub implements Fetcher {
 
   @override
   Future<String> download(Uri uri, File into,
-      {void Function(int received, int? total)? onProgress}) async {
+      {void Function(int received, int? total)? onProgress, int? maxBytes}) async {
     requests.add(uri);
     await into.writeAsBytes(_setupBytes);
     onProgress?.call(5, 5);
