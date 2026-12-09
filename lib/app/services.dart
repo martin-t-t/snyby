@@ -16,6 +16,7 @@ import '../library/content_store.dart';
 import '../library/importer.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
+import '../player/equalizer.dart';
 import '../player/player_service.dart';
 import '../sync/credentials.dart';
 import '../sync/discovery.dart';
@@ -37,6 +38,7 @@ class AppServices {
     required this.credentials,
     this.sync,
     this.downloads,
+    this.eq,
   });
 
   final PlatformPaths paths;
@@ -56,6 +58,9 @@ class AppServices {
 
   /// Search and downloads (M3); null in tests that don't need them.
   final Downloads? downloads;
+
+  /// The equalizer (M4); null in tests that don't need it.
+  final EqualizerService? eq;
   final AppLog log;
   final TagReader tags;
 
@@ -81,6 +86,8 @@ class AppServices {
     final library = LibraryService(db: db, repo: repo, store: store);
     final player = PlayerService(
         repo: repo, engine: engine, resolvePath: library.resolvePath);
+    final eq = EqualizerService(repo, engine);
+    await eq.load();
     final sync = SyncService(
       db: db,
       repo: repo,
@@ -117,6 +124,7 @@ class AppServices {
       credentials: credentials,
       sync: sync,
       downloads: downloads,
+      eq: eq,
     );
   }
 

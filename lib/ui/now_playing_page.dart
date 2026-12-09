@@ -9,6 +9,7 @@ import '../data/db/database.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
+import 'sound/equalizer_panel.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -117,7 +118,16 @@ class _DesktopNowPlaying extends ConsumerWidget {
                           const SizedBox(height: 16),
                           _Transport(state: state, spread: false),
                           const SizedBox(height: 16),
-                          _FavoriteButton(trackId: t.id, outlined: true),
+                          Row(children: [
+                            _FavoriteButton(trackId: t.id, outlined: true),
+                            const SizedBox(width: 10),
+                            IconButton(
+                              tooltip: 'Equalizer',
+                              style: uvOutlinedIconStyle,
+                              icon: const Icon(Icons.equalizer_rounded),
+                              onPressed: () => showEqSheet(context),
+                            ),
+                          ]),
                         ]),
                   ),
                 ]),
@@ -163,6 +173,11 @@ class _PhoneNowPlaying extends StatelessWidget {
               icon: const Icon(Icons.keyboard_arrow_down_rounded),
               onPressed: () => backTo(context, '/library')),
           const Expanded(child: Center(child: Eyebrow('Now playing'))),
+          IconButton(
+            tooltip: 'Equalizer',
+            icon: const Icon(Icons.equalizer_rounded),
+            onPressed: () => showEqSheet(context),
+          ),
           IconButton(
             tooltip: 'Queue',
             icon: const Icon(Icons.queue_music_rounded),
