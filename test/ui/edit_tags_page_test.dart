@@ -206,10 +206,12 @@ class _FakeMb implements Fetcher {
 
 class _Broken implements Fetcher {
   @override
-  Future<String> getText(Uri uri) => throw StateError('unexpected');
+  Future<String> getText(Uri uri, {int? maxBytes}) =>
+      throw StateError('unexpected');
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress}) =>
+          {void Function(int received, int? total)? onProgress,
+          int? maxBytes}) =>
       throw StateError('unexpected');
 }
 
