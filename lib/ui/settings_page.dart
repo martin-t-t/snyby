@@ -11,6 +11,7 @@ import '../core/library_location.dart';
 import '../providers.dart';
 import 'downloads/download_settings.dart';
 import 'library/file_tag_settings.dart';
+import 'sound/equalizer_panel.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -103,6 +104,12 @@ class SettingsPage extends ConsumerWidget {
           'download.',
           size: 12),
     ]);
+    final sound = s.eq == null
+        ? null
+        : const UvCard(gap: 10, children: [
+            SectionTitle('Sound'),
+            EqualizerPanel(),
+          ]);
     final d = s.downloads;
     final downloadsCard = d == null ? null : DownloadSettingsCard(downloads: d);
 
@@ -116,6 +123,7 @@ class SettingsPage extends ConsumerWidget {
               flex: 6,
               child: Column(children: [
                 library,
+                if (sound != null) ...[const SizedBox(height: 20), sound],
                 if (downloadsCard != null) ...[
                   const SizedBox(height: 20),
                   downloadsCard,
@@ -131,6 +139,7 @@ class SettingsPage extends ConsumerWidget {
           ])
         else ...[
           library,
+          if (sound != null) ...[const SizedBox(height: 16), sound],
           if (downloadsCard != null) ...[
             const SizedBox(height: 16),
             downloadsCard,

@@ -14,6 +14,7 @@ import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
 import 'import/sources.dart';
 import 'library/musicbrainz.dart';
+import 'player/equalizer.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
 import 'sync/merger.dart';
@@ -204,3 +205,11 @@ final importSourceProvider = FutureProvider.autoDispose
 /// MusicBrainz lookups (D8), one client so its 1 request/second holds.
 final musicBrainzProvider = Provider<MusicBrainz>(
     (ref) => MusicBrainz(IoFetcher(userAgent: musicBrainzUserAgent)));
+
+/// The equalizer's state (M4), as it changes.
+final eqStateProvider = StreamProvider.autoDispose<EqState>((ref) async* {
+  final eq = ref.watch(servicesProvider).eq;
+  if (eq == null) return;
+  yield eq.state;
+  yield* eq.changes;
+});
