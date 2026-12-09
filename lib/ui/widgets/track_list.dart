@@ -201,7 +201,7 @@ class _TableRow extends StatelessWidget {
               flex: 20,
               child: Row(children: [
                 if (showCover) ...[
-                  CoverPlaceholder(size: 36, radius: 8, seed: t.album),
+                  TrackCover(track: t, size: 36, radius: 8),
                   const SizedBox(width: 12),
                 ],
                 Expanded(
@@ -292,7 +292,7 @@ class _PhoneRow extends StatelessWidget {
           padding: const EdgeInsets.only(left: 6),
           child: Row(children: [
             if (showCover)
-              CoverPlaceholder(size: 44, radius: 10, seed: t.album)
+              TrackCover(track: t, size: 44, radius: 10)
             else
               SizedBox(width: 24, child: MutedText(number)),
             const SizedBox(width: 12),

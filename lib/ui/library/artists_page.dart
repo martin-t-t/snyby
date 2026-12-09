@@ -122,7 +122,11 @@ class ArtistDetailPage extends ConsumerWidget {
                   return SizedBox(
                     width: size,
                     child: CoverTile(
-                      cover: CoverPlaceholder(size: size, radius: 12, seed: name),
+                      cover: AlbumCover(
+                          album: name,
+                          albumArtist: albums[name]!,
+                          size: size,
+                          radius: 12),
                       title: name,
                       subtitle: '',
                       onTap: () => context.push(Uri(

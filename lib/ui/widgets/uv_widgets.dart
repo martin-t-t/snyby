@@ -1,11 +1,11 @@
-import 'dart:typed_data';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
-import '../../providers.dart';
+import 'cover_art.dart';
+
+export 'cover_art.dart';
 
 /// Breakpoint between the phone and desktop layouts.
 const double kWideLayout = 720;
@@ -293,23 +293,17 @@ class CoverPlaceholder extends StatelessWidget {
   }
 }
 
-/// Embedded cover art of a track, read from its file (null if none).
-final coverProvider =
-    FutureProvider.autoDispose.family<Uint8List?, String>((ref, contentHash) async {
-  final s = ref.watch(servicesProvider);
-  final path = await s.library.resolvePath(contentHash);
-  return path == null ? null : s.tags.readCover(path);
-});
-
-/// Real cover art for [contentHash] when the file has one, else a placeholder
-/// seeded with [seed]. Reads the file: use for single covers (player, album
-/// header), not for every row of a long list.
+/// Full-resolution cover art for [contentHash] (decoded at display size)
+/// when the file has one, else its thumbnail (its album's, by [albumKey]),
+/// else a placeholder seeded with [seed]. Reads the file: use for single
+/// covers (player, album header), not for every row of a long list.
 class Artwork extends ConsumerWidget {
   const Artwork(
       {super.key,
       required this.contentHash,
       required this.seed,
       required this.size,
+      this.albumKey,
       this.radius = 10});
 
   final String? contentHash;
@@ -317,12 +311,23 @@ class Artwork extends ConsumerWidget {
   final double size;
   final double radius;
 
+  /// Songs sharing a cover (`CoverCache.albumKey`).
+  final String? albumKey;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hash = contentHash;
-    final bytes = hash == null ? null : ref.watch(coverProvider(hash)).value;
+    final bytes =
+        hash == null ? null : ref.watch(coverFullProvider(hash)).value;
     if (bytes == null) {
-      return CoverPlaceholder(size: size, radius: radius, seed: seed);
+      return hash == null
+          ? CoverPlaceholder(size: size, radius: radius, seed: seed)
+          : CoverThumb(
+              contentHash: hash,
+              albumKey: albumKey,
+              seed: seed,
+              size: size,
+              radius: radius);
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),

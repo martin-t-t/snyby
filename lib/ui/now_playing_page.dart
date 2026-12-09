@@ -94,6 +94,7 @@ class _DesktopNowPlaying extends ConsumerWidget {
                 child: Row(children: [
                   Artwork(
                       contentHash: t.contentHash,
+                      albumKey: trackAlbumKey(t),
                       seed: t.album,
                       size: coverSize,
                       radius: 24),
@@ -205,6 +206,7 @@ class _PhoneNowPlaying extends StatelessWidget {
             builder: (context, c) => Center(
               child: Artwork(
                   contentHash: t.contentHash,
+                  albumKey: trackAlbumKey(t),
                   seed: t.album,
                   size: math.min(c.maxWidth, c.maxHeight),
                   radius: 24),
@@ -406,7 +408,7 @@ class _QueueList extends ConsumerWidget {
                             color: Uv.muted, size: 18),
                       ),
                     ),
-                    CoverPlaceholder(size: 40, radius: 10, seed: t?.album ?? ''),
+                    TrackCover(track: t, size: 40, radius: 10),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

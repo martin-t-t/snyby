@@ -43,8 +43,11 @@ class AlbumsPage extends ConsumerWidget {
                   itemBuilder: (context, i, size) {
                     final a = albums[i];
                     return CoverTile(
-                      cover: CoverPlaceholder(
-                          size: size, radius: 12, seed: a.album),
+                      cover: AlbumCover(
+                          album: a.album,
+                          albumArtist: a.albumArtist,
+                          size: size,
+                          radius: 12),
                       title: _albumName(a.album),
                       subtitle: a.artist,
                       onTap: () => _openAlbum(context, a.album, a.albumArtist),
@@ -88,6 +91,7 @@ class AlbumDetailPage extends ConsumerWidget {
           DetailHero(
             cover: (size) => Artwork(
                 contentHash: list.isEmpty ? null : list.first.contentHash,
+                albumKey: list.isEmpty ? null : trackAlbumKey(list.first),
                 seed: album,
                 size: size,
                 radius: 16),
