@@ -1,9 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/app/updates.dart';
+import 'package:snyby/providers.dart';
 import 'package:snyby/ui/update/update_banner.dart';
 
 import '../app/updates_test.dart' show FakeGitHub, release;
@@ -18,8 +20,8 @@ class _Broken extends FakeGitHub {
 }
 
 void main() {
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 4; i++) {
+  Future<void> settle(WidgetTester tester, [int rounds = 4]) async {
+    for (var i = 0; i < rounds; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump();
@@ -74,10 +76,16 @@ void main() {
     await tester.pumpWidget(scoped(
         s, const MaterialApp(home: Scaffold(body: UpdateBanner()))));
     await settle(tester);
+    // As the start-up check finds it.
+    final u = await tester.runAsync(() => s.updates!.check());
+    ProviderScope.containerOf(tester.element(find.byType(UpdateBanner)))
+        .read(availableUpdateProvider.notifier)
+        .found(u);
+    await settle(tester);
     expect(find.text('SnyBy 0.5.1 is available'), findsOneWidget);
 
     await tester.tap(find.text('Install'));
-    await settle(tester);
+    await settle(tester, 12);
     expect(find.text('Install'), findsOneWidget);
     expect(find.textContaining('was not installed'), findsOneWidget);
     expect(s.updates!.tempRoot.listSync(), isEmpty);
