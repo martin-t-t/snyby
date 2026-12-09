@@ -235,6 +235,16 @@ class LibraryRepository {
         final existing = await trackById(id);
         if (existing != null && !existing.deleted) return existing;
         final h = clock.send().toString();
+        // A revival is told from other changes by an `addedAt` later than
+        // the song's and than its deletion (see the merger): even when this
+        // clock is behind.
+        final addedAt = existing == null
+            ? _now()
+            : [
+                _now(),
+                existing.addedAt + 1,
+                Hlc.parse(existing.hlc).millis + 1,
+              ].reduce((a, b) => a > b ? a : b);
         await db.into(db.tracks).insertOnConflictUpdate(TracksCompanion(
               id: Value(id),
               hlc: Value(h),
@@ -242,7 +252,7 @@ class LibraryRepository {
               contentHash: Value(t.contentHash),
               fileExt: Value(t.fileExt),
               fileSize: Value(t.fileSize),
-              addedAt: Value(_now()),
+              addedAt: Value(addedAt),
               durationMs: Value(t.durationMs),
               tagsHlc: Value(h),
               title: Value(t.title),

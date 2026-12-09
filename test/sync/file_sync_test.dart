@@ -198,6 +198,53 @@ void main() {
     expect(await old.exists(), isTrue);
   });
 
+  test('a song rewritten twice: the in-between copy goes too', () async {
+    // h0 → h1 → h2: this device had downloaded h1, h2 is here now.
+    final t = await track(0);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
+    await addLocal(1, 'store');
+    final middle = File(store.objectPath(hashOf(1), 'mp3'));
+    await middle.create(recursive: true);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(2), fileExt: 'mp3', fileSize: 2000);
+    await addLocal(2, 'store');
+    final current = File(store.objectPath(hashOf(2), 'mp3'));
+    await current.create(recursive: true);
+
+    expect(await sync.removeDeleted(), 1);
+    expect(await middle.exists(), isFalse);
+    expect(await current.exists(), isTrue);
+    expect((await db.select(db.localFiles).get()).single.contentHash,
+        hashOf(2));
+  });
+
+  test('two PCs rewrote a song at once: the losing file goes', () async {
+    final t = await track(0);
+    // This PC wrote h1; the other PC's h2 won the merge and is here.
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
+    await addLocal(1, 'store');
+    final mine = File(store.objectPath(hashOf(1), 'mp3'));
+    await mine.create(recursive: true);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(2), fileExt: 'mp3', fileSize: 2000);
+    expect(await sync.removeDeleted(), 1);
+    expect(await mine.exists(), isFalse);
+  });
+
+  test('files in my folders are never deleted, even when unused', () async {
+    final t = await track(0);
+    final ext = File(p.join(tmp.path, 'music', 'one.mp3'));
+    await ext.parent.create(recursive: true);
+    await ext.writeAsBytes(content(1));
+    await addLocal(1, 'external', path: ext.path);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(2), fileExt: 'mp3', fileSize: 2000);
+    expect(await sync.removeDeleted(), 0);
+    expect(await ext.exists(), isTrue);
+  });
+
   test('two peers wanting the same file download it once', () async {
     await track(2);
     var calls = 0;

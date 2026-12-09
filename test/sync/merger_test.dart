@@ -189,6 +189,64 @@ void main() {
     expect((await b.track(t2.id)).deleted, isFalse);
   });
 
+  test('a newer file rewrite does not bring a deleted song back (any order)',
+      () async {
+    for (final deleteFirst in [true, false]) {
+      final hash = deleteFirst ? 'c' * 64 : 'd' * 64;
+      final t = await a.repo.createTrack(_sample(hash));
+      await b.pull(a);
+      // The iPhone (B) deletes offline; later the PC (A) writes the tags
+      // into the file (or upgrades it): a newer core-group change.
+      b.now += 1000;
+      await b.repo.deleteTrack(t.id);
+      a.now += 2000;
+      final rewrite = (await a.repo.replaceTrackFile(t.id,
+              contentHash: 'e${deleteFirst ? 1 : 2}'.padRight(64, '0'),
+              fileExt: 'mp3',
+              fileSize: 11))
+          .hlc;
+      if (deleteFirst) {
+        await a.pull(b);
+        await b.pull(a);
+      } else {
+        await b.pull(a);
+        await a.pull(b);
+      }
+      await b.pull(a);
+      await a.pull(b);
+      for (final d in [a, b]) {
+        expect((await d.track(t.id)).deleted, isTrue,
+            reason: '${d.id}, deleteFirst: $deleteFirst');
+      }
+      // Both relay the same deletion, stamped after the rewrite: a device
+      // that only compares HLCs (0.5.0) deletes the song too.
+      final kept = await a.changeFor('tracks', t.id);
+      expect((await b.changeFor('tracks', t.id)).hlc, kept.hlc);
+      expect(kept.payload, contains('"deleted":true'));
+      expect(kept.hlc.compareTo(rewrite), greaterThan(0));
+    }
+  });
+
+  test('a stale deletion still loses to a revival after it', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    b.now = 2000;
+    await b.repo.deleteTrack(t.id);
+    await a.pull(b);
+    expect((await a.track(t.id)).deleted, isTrue);
+    a.now = 3000;
+    await a.repo.createTrack(_sample()); // re-imported on the PC
+    a.now = 4000;
+    await a.repo.replaceTrackFile(t.id,
+        contentHash: 'f' * 64, fileExt: 'mp3', fileSize: 11);
+    await b.pull(a);
+    await a.pull(b);
+    for (final d in [a, b]) {
+      expect((await d.track(t.id)).deleted, isFalse, reason: d.id);
+      expect((await d.track(t.id)).contentHash, 'f' * 64, reason: d.id);
+    }
+  });
+
   test('a revival by a user re-import propagates (D1)', () async {
     final t = await a.repo.createTrack(_sample());
     await b.pull(a);
