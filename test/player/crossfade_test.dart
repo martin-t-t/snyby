@@ -284,6 +284,7 @@ void main() {
     positions.clear();
     a.pos.add(const Duration(seconds: 198));
     b.pos.add(const Duration(seconds: 1));
+    await flush();
     expect(positions, [const Duration(seconds: 1)]);
   });
 
