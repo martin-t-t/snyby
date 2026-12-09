@@ -129,15 +129,17 @@ class AppServices {
             fetcher: IoFetcher(),
             tempRoot: Directory.systemTemp,
             installed: UpdateService.isInstalled(Platform.resolvedExecutable),
-            // The installer takes over: leave cleanly, queue saved.
+            // The installer takes over and may close SnyBy at any moment:
+            // the queue is saved first (player.dispose), then the rest. No
+            // step may hold the update up.
             quit: () async {
               for (final step in <Future<void> Function()>[
+                player.dispose,
                 downloads.dispose,
                 sync.stop,
-                player.dispose,
               ]) {
                 try {
-                  await step();
+                  await step().timeout(const Duration(seconds: 3));
                 } on Object catch (_) {}
               }
               exit(0);
