@@ -119,7 +119,13 @@ class _EqualizerPanelState extends ConsumerState<EqualizerPanel> {
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(s.preset ?? 'Custom', style: const TextStyle(fontSize: 14)),
+          // A long custom name is cut, not pushed off a phone screen.
+          Flexible(
+            child: Text(s.preset ?? 'Custom',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14)),
+          ),
           const SizedBox(width: 4),
           const Icon(Icons.expand_more_rounded, size: 18, color: Uv.muted),
         ]),
@@ -131,14 +137,15 @@ class _EqualizerPanelState extends ConsumerState<EqualizerPanel> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: [
+          widget.title
+              ? const Text('Equalizer',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))
+              : const Text('Equalizer',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 12),
           Expanded(
-            child: widget.title
-                ? const Text('Equalizer',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))
-                : const Text('Equalizer',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            child: Align(alignment: Alignment.centerRight, child: presetMenu),
           ),
-          presetMenu,
           const SizedBox(width: 8),
           Switch(value: on, onChanged: eq.setEnabled),
         ]),

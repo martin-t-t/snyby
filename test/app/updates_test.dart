@@ -45,6 +45,9 @@ class FakeGitHub implements Fetcher {
   Map<String, Object> latest;
   String sums;
   bool offline = false;
+
+  /// Sent instead of [latest] when set: an odd answer.
+  String? body;
   final requests = <Uri>[];
 
   @override
@@ -52,7 +55,7 @@ class FakeGitHub implements Fetcher {
     requests.add(uri);
     if (offline) throw FetchException('network error');
     if (uri.path.endsWith('SHA256SUMS.txt')) return sums;
-    return jsonEncode(latest);
+    return body ?? jsonEncode(latest);
   }
 
   @override
@@ -88,15 +91,19 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  UpdateService service({bool installed = true, String current = '0.5.0+6'}) =>
+  UpdateService service(
+          {bool installed = true,
+          String current = '0.5.0+6',
+          Directory? tempRoot,
+          Launcher? launch}) =>
       UpdateService(
         repo: repo,
         fetcher: github,
-        tempRoot: tmp,
+        tempRoot: tempRoot ?? tmp,
         installed: installed,
         current: current,
         now: () => now,
-        launch: (exe, args) async => launched.add((exe, args)),
+        launch: launch ?? (exe, args) async => launched.add((exe, args)),
         quit: () async => quits++,
       );
 
@@ -171,6 +178,67 @@ void main() {
     expect(await service().checkIfDue(), isNull);
   });
 
+  test('a failed check is not "up to date" and does not use up the day',
+      () async {
+    github.offline = true;
+    final s = service();
+    await expectLater(s.check(), throwsA(isA<UpdateException>()));
+    // Again within the minute: the same error, GitHub asked once.
+    now = now.add(const Duration(seconds: 20));
+    await expectLater(s.check(), throwsA(isA<UpdateException>()));
+    expect(github.requests, hasLength(1));
+    // The start-up check failed: the next start tries again.
+    github.offline = false;
+    expect(await service().checkIfDue(), isNotNull);
+    // And after a minute, "Check now" asks again.
+    now = now.add(const Duration(minutes: 1));
+    expect(await s.check(), isNotNull);
+    expect(github.requests, hasLength(3));
+  });
+
+  test('an odd answer from GitHub is an error, not a crash', () async {
+    for (final body in [
+      '[1, 2]',
+      '"latest"',
+      '{"tag_name": 5}',
+      '{"tag_name": "v0.5.1", "assets": "none"}',
+      '{"tag_name": "v0.5.1", "assets": [1]}',
+      '{"tag_name": "v0.5.1", "assets": [{"name": 3}]}',
+      '{"tag_name": "v0.5.1", "html_url": 7}',
+      'not json',
+    ]) {
+      github.body = body;
+      await expectLater(service().check(), throwsA(isA<UpdateException>()),
+          reason: body);
+    }
+  });
+
+  test('only SnyBy pages on GitHub are opened', () async {
+    final fallback = UpdateService.releasesPage.toString();
+    String page(String s) => UpdateService.releasePage(Uri.parse(s)).toString();
+    const good = 'https://github.com/martin-t-t/snyby/releases/tag/v0.5.1';
+    expect(page(good), good);
+    for (final bad in [
+      'http://github.com/martin-t-t/snyby/releases/tag/v0.5.1',
+      'https://example.com/martin-t-t/snyby/releases',
+      'https://github.com.evil.com/martin-t-t/snyby/releases',
+      'https://user@github.com/martin-t-t/snyby/releases',
+      'https://github.com:8443/martin-t-t/snyby/releases',
+      'https://github.com/someone/snyby/releases',
+      'https://github.com/martin-t-t/snyby/../../evil',
+      'https://github.com/martin-t-t/snyby/releases?x=1',
+      'file:///C:/Windows/System32/calc.exe',
+      'calc.exe',
+    ]) {
+      expect(page(bad), fallback, reason: bad);
+    }
+    expect(UpdateService.releasePage(null).toString(), fallback);
+
+    final r = release('v0.5.1')..['html_url'] = 'file:///C:/x.exe';
+    github.latest = r;
+    expect((await service().check())!.pageUrl.toString(), fallback);
+  });
+
   test('install: checked against SHA256SUMS, started silently, then quits',
       () async {
     final s = service();
@@ -199,6 +267,44 @@ void main() {
       expect(launched, isEmpty);
       expect(quits, 0);
     }
+  });
+
+  test('an installer that cannot start: an error, nothing left behind',
+      () async {
+    final s = service(
+        launch: (exe, args) async =>
+            throw const ProcessException('setup.exe', [], 'quarantined', 5));
+    final u = (await s.check())!;
+    await expectLater(
+        s.install(u),
+        throwsA(isA<UpdateException>().having(
+            (e) => e.message, 'message', contains('could not start'))));
+    expect(tmp.listSync(), isEmpty);
+    expect(quits, 0);
+  });
+
+  test('no temp folder: an error, not a crash', () async {
+    final s = service(
+        tempRoot: Directory('${tmp.path}${Platform.pathSeparator}missing'));
+    final u = (await s.check())!;
+    await expectLater(s.install(u), throwsA(isA<UpdateException>()));
+    expect(launched, isEmpty);
+    expect(quits, 0);
+  });
+
+  test('the downloads of earlier updates are deleted after a day', () async {
+    final old = Directory('${tmp.path}${Platform.pathSeparator}snyby_update_1')
+      ..createSync();
+    final other = Directory('${tmp.path}${Platform.pathSeparator}other_1')
+      ..createSync();
+    await service().setAutoCheck(false);
+    now = DateTime.now();
+    await service().checkIfDue();
+    expect(old.existsSync(), isTrue, reason: 'an update may be running');
+    now = DateTime.now().add(const Duration(days: 2));
+    await service().checkIfDue();
+    expect(old.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
   });
 
   test('the portable zip does not install: it downloads', () async {

@@ -125,8 +125,17 @@ class UpdateService {
   /// GitHub's 60 anonymous requests an hour.
   static const minGap = Duration(minutes: 1);
 
+  /// Where SnyBy's releases are: the fallback for an odd release page URL.
+  static final releasesPage =
+      Uri.https('github.com', '/martin-t-t/snyby/releases');
+
+  /// The update downloads in the temp folder ("snyby_update_…").
+  static const tempPrefix = 'snyby_update_';
+
+  // The last answer from GitHub, or the last failure, within [minGap].
   DateTime? _lastManual;
   AvailableUpdate? _lastAnswer;
+  UpdateException? _lastError;
 
   Future<bool> autoCheck() async => await repo.pref(autoKey) != '0';
   Future<void> setAutoCheck(bool on) => repo.setPref(autoKey, on ? '1' : '0');
@@ -134,6 +143,7 @@ class UpdateService {
   /// The start-up check: only when the switch is on and the last check is a
   /// day old.
   Future<AvailableUpdate?> checkIfDue() async {
+    await cleanStaleDownloads();
     if (!await autoCheck()) return null;
     final last = int.tryParse(await repo.pref(lastKey) ?? '');
     if (last != null &&
@@ -142,28 +152,56 @@ class UpdateService {
     }
     try {
       return await check();
-    } on UpdateException catch (e) {
+    } on Object catch (e) {
+      // At start, silently nothing: "Check now" tells.
       _log.info('update check failed: $e');
       return null;
     }
   }
 
-  /// "Check now". Null when SnyBy is up to date.
+  /// "Check now". Null when SnyBy is up to date. Within [minGap] of the
+  /// last check, its answer again (or its error): GitHub is asked once.
+  /// Only an answer counts as the day's check.
   Future<AvailableUpdate?> check() async {
     final now = _now();
     final m = _lastManual;
-    if (m != null && now.difference(m) < minGap) return _lastAnswer;
-    _lastManual = now;
-    await repo.setPref(lastKey, '${now.millisecondsSinceEpoch}');
-    final Map<String, dynamic> json;
+    if (m != null && now.difference(m) < minGap) {
+      final e = _lastError;
+      if (e != null) throw e;
+      return _lastAnswer;
+    }
     try {
-      json = jsonDecode(await fetcher.getText(api)) as Map<String, dynamic>;
+      final u = await _ask();
+      _lastManual = now;
+      _lastAnswer = u;
+      _lastError = null;
+      await repo.setPref(lastKey, '${now.millisecondsSinceEpoch}');
+      return u;
+    } on UpdateException catch (e) {
+      _lastManual = now;
+      _lastAnswer = null;
+      _lastError = e;
+      rethrow;
+    }
+  }
+
+  Future<AvailableUpdate?> _ask() async {
+    final String body;
+    try {
+      body = await fetcher.getText(api);
     } on FetchException catch (e) {
       throw UpdateException('GitHub is not reachable (${e.message})');
+    }
+    try {
+      final json = jsonDecode(body);
+      if (json is! Map<String, dynamic>) throw const FormatException();
+      return _parse(json);
     } on FormatException {
       throw const UpdateException('GitHub sent an unexpected answer');
+    } on TypeError {
+      // A field of an unexpected type ("assets": "…", a number for a name).
+      throw const UpdateException('GitHub sent an unexpected answer');
     }
-    return _lastAnswer = _parse(json);
   }
 
   AvailableUpdate? _parse(Map<String, dynamic> j) {
@@ -171,7 +209,8 @@ class UpdateService {
     final v = AppVersion.tryParse(j['tag_name'] as String? ?? '');
     if (v == null || !(v > current)) return null;
     final assets = (j['assets'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
+        .cast<Map<String, dynamic>>()
+        .toList();
     Map<String, dynamic>? asset(bool Function(String) test) =>
         assets.where((a) => test(a['name'] as String? ?? '')).firstOrNull;
     final setup = asset((n) => RegExp(r'^SnyBy-setup-[\w.+-]+\.exe$').hasMatch(n));
@@ -179,15 +218,29 @@ class UpdateService {
     Uri? url(Map<String, dynamic>? a) => a == null
         ? null
         : Uri.tryParse(a['browser_download_url'] as String? ?? '');
-    final page = Uri.tryParse(j['html_url'] as String? ?? '') ??
-        Uri.https('github.com', '/martin-t-t/snyby/releases');
     return AvailableUpdate(
       version: v,
-      pageUrl: page,
+      pageUrl: releasePage(Uri.tryParse(j['html_url'] as String? ?? '')),
       setupUrl: _isGitHub(url(setup)) ? url(setup) : null,
       setupName: setup?['name'] as String?,
       sumsUrl: _isGitHub(url(sums)) ? url(sums) : null,
     );
+  }
+
+  /// [u] when it is a page of SnyBy on GitHub, else [releasesPage]: the
+  /// URL is opened by the shell, so nothing else gets through.
+  static Uri releasePage(Uri? u) {
+    final ok = u != null &&
+        u.scheme == 'https' &&
+        u.host == 'github.com' &&
+        !u.hasPort &&
+        u.userInfo.isEmpty &&
+        !u.hasQuery &&
+        !u.hasFragment &&
+        u.path.startsWith('/martin-t-t/snyby/') &&
+        !u.pathSegments.any((s) => s == '..' || s == '.') &&
+        RegExp(r'^[\w./%+-]+$').hasMatch(u.path);
+    return ok ? u : releasesPage;
   }
 
   /// Downloads only from GitHub over HTTPS.
@@ -204,7 +257,12 @@ class UpdateService {
     if (!u.installable || !installed) {
       throw const UpdateException('This copy of SnyBy updates by download.');
     }
-    final dir = await tempRoot.createTemp('snyby_update_');
+    final Directory dir;
+    try {
+      dir = await tempRoot.createTemp(tempPrefix);
+    } on FileSystemException catch (e) {
+      throw UpdateException('The download could not be saved (${e.message})');
+    }
     final setup = File(p.join(dir.path, u.setupName!));
     try {
       final sums = await fetcher.getText(u.sumsUrl!);
@@ -219,21 +277,43 @@ class UpdateService {
         throw const UpdateException(
             'The download does not match the release checksum.');
       }
+      await launch(setup.path, const [
+        '/SILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/RESTART=1',
+      ]);
     } on Object catch (e) {
+      // Nothing is left behind, whatever went wrong.
       await _delete(dir);
       if (e is UpdateException) rethrow;
-      if (e is FetchException) {
-        throw UpdateException('The download failed (${e.message})');
-      }
-      rethrow;
+      _log.warning('update failed: $e');
+      throw UpdateException(switch (e) {
+        FetchException(:final message) => 'The download failed ($message)',
+        FileSystemException(:final message) =>
+          'The download could not be saved ($message)',
+        ProcessException(:final message) =>
+          'The installer could not start ($message)',
+        _ => 'The update failed ($e)',
+      });
     }
-    await launch(setup.path, const [
-      '/SILENT',
-      '/SUPPRESSMSGBOXES',
-      '/NORESTART',
-      '/RESTART=1',
-    ]);
     await quit();
+  }
+
+  /// Deletes the downloads of earlier updates (the setup cannot delete its
+  /// own folder), once they are a day old: a running update is left alone.
+  Future<void> cleanStaleDownloads() async {
+    try {
+      await for (final e in tempRoot.list(followLinks: false)) {
+        if (e is! Directory || !p.basename(e.path).startsWith(tempPrefix)) {
+          continue;
+        }
+        final modified = (await e.stat()).modified;
+        if (_now().difference(modified) >= every) await _delete(e);
+      }
+    } on FileSystemException catch (e) {
+      _log.info('temp clean-up skipped: ${e.message}');
+    }
   }
 
   /// The SHA-256 `sha256sum` lists for [name], or null.

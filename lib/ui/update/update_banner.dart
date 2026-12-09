@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -10,12 +11,21 @@ import '../../core/version.dart';
 import '../../providers.dart';
 import '../widgets/uv_widgets.dart';
 
-/// Opens a release page in the browser.
+final _log = Logger('updates');
+
+/// Opens a release page in the browser: SnyBy's pages on GitHub only.
 Future<void> openReleasePage(Uri url) async {
-  if (Platform.isWindows) await Process.start('explorer.exe', [url.toString()]);
+  if (!Platform.isWindows) return;
+  try {
+    await Process.start(
+        'explorer.exe', [UpdateService.releasePage(url).toString()]);
+  } on Object catch (e) {
+    _log.warning('could not open the release page: $e');
+  }
 }
 
-/// Runs [UpdateService.install] and reports failures (banner and Settings).
+/// Runs [UpdateService.install] and reports failures (banner and Settings):
+/// whatever goes wrong ends in an [UpdateException], after a message.
 Future<void> installUpdate(BuildContext context, WidgetRef ref,
     AvailableUpdate u, void Function(int, int?) onProgress) async {
   final updates = ref.read(servicesProvider).updates!;
@@ -25,12 +35,17 @@ Future<void> installUpdate(BuildContext context, WidgetRef ref,
   }
   try {
     await updates.install(u, onProgress: onProgress);
-  } on UpdateException catch (e) {
+  } on Object catch (e) {
+    final error = e is UpdateException
+        ? e
+        : UpdateException('Something went wrong ($e)');
+    if (e is! UpdateException) _log.warning('update failed: $e');
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('SnyBy ${u.version} was not installed: ${e.message}')));
+          content:
+              Text('SnyBy ${u.version} was not installed: ${error.message}')));
     }
-    rethrow;
+    throw error;
   }
 }
 
@@ -127,7 +142,8 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                 await installUpdate(context, ref, u, (r, t) {
                   if (mounted) setState(() => _progress = (r, t));
                 });
-              } on UpdateException catch (_) {
+              } on Object catch (_) {
+                // Back to "Install": the message is shown already.
                 if (mounted) setState(() => _progress = null);
               }
             },
@@ -174,12 +190,15 @@ class _UpdateSettingsRowsState extends ConsumerState<UpdateSettingsRows> {
     String result;
     try {
       final u = await updates.check();
-      ref.read(availableUpdateProvider.notifier).found(u);
+      if (mounted) ref.read(availableUpdateProvider.notifier).found(u);
       result = u == null
           ? 'SnyBy is up to date.'
           : 'SnyBy ${u.version} is available.';
     } on UpdateException catch (e) {
       result = e.message;
+    } on Object catch (e) {
+      _log.warning('update check failed: $e');
+      result = 'The check failed ($e).';
     }
     if (mounted) {
       setState(() {

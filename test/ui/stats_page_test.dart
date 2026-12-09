@@ -78,6 +78,57 @@ void main() {
     });
   }
 
+  testWidgets('large text: the top albums fit; no link to an empty artist',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final (s, _) = (await tester.runAsync(() async {
+      final r = await buildTestServices();
+      final repo = r.$1.repo;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final (i, title, artist, albumArtist) in [
+        (1, 'Midnight City', 'M83', ''),
+        (2, 'One Hit', 'Someone', 'Various Artists'),
+      ]) {
+        final t = await repo.createTrack(NewTrack(
+            contentHash: '$i' * 64,
+            title: title,
+            artist: artist,
+            album: '$title album',
+            albumArtist: albumArtist,
+            fileExt: 'mp3',
+            fileSize: 1000));
+        await repo.incrementPlayCount(t.id);
+        await repo.recordPlay(t.id, playedAt: now - 60000, listenedMs: 200000);
+      }
+      return r;
+    }))!;
+
+    await tester.pumpWidget(scoped(
+        s,
+        MaterialApp(
+            builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2.5)),
+                child: child!),
+            home: const StatsPage())));
+    await settle(tester);
+
+    expect(find.text('Top albums'), findsOneWidget);
+    expect(find.text('Midnight City album'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    InkWell row(String name) => tester.widget<InkWell>(find
+        .ancestor(of: find.text(name), matching: find.byType(InkWell))
+        .first);
+    expect(row('M83').onTap, isNotNull);
+    expect(row('Various Artists').onTap, isNull);
+
+    await disposeTestServices(tester, s);
+  });
+
   testWidgets('nothing played yet', (tester) async {
     final (s, _) = (await tester.runAsync(buildTestServices))!;
     await tester.pumpWidget(scoped(s, const MaterialApp(home: StatsPage())));

@@ -155,6 +155,53 @@ void main() {
     expect(r[1].deviceId, 'me');
   });
 
+  test('top artists link to the library page only when it has their songs',
+      () async {
+    final a = await track('Solo', artist: 'Daft Punk', album: 'Discovery');
+    final b = await track('Duet',
+        artist: 'Daft Punk, Pharrell Williams', album: 'RAM');
+    final c = await track('Comp',
+        artist: 'Someone', album: 'Hits', albumArtist: 'Various Artists');
+    final d = await track('Band', artist: 'Singer', album: 'X',
+        albumArtist: 'The Band');
+    for (final t in [a, b, b, c, c, c, d]) {
+      await play(t, DateTime(2026, 12, 8));
+    }
+    final s = await stats.summary(StatsPeriod.week);
+    final pages = {for (final x in s.topArtists) x.name: x.page};
+    expect(pages, {
+      'Daft Punk': 'Daft Punk',
+      'Various Artists': null,
+      'The Band': null,
+    });
+  });
+
+  test('recently played: as many as the page shows', () async {
+    final t = await track('Loop');
+    for (var i = 0; i < 15; i++) {
+      await play(t, DateTime(2026, 12, 9, 1, i));
+    }
+    expect((await stats.summary(StatsPeriod.week)).recent,
+        hasLength(StatsRepository.recentCount));
+  });
+
+  test('a burst of writes gives one new summary', () async {
+    final t = await track('Burst', artist: 'A');
+    final got = <StatsSummary>[];
+    final sub = stats
+        .watch(StatsPeriod.week, debounce: const Duration(milliseconds: 250))
+        .listen(got.add);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(got, hasLength(1));
+    for (var i = 0; i < 10; i++) {
+      await play(t, DateTime(2026, 12, 9, 2, i));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(got, hasLength(2));
+    expect(got.last.plays, 10);
+    await sub.cancel();
+  });
+
   test('50,000 plays are summed quickly', () async {
     final tracks = [
       for (var i = 0; i < 500; i++)
