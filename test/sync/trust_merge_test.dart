@@ -108,6 +108,43 @@ void main() {
     expect(await b.repo.isRevoked('dev-a'), isFalse);
   });
 
+  test('a revocation credited to a device outside the group is ignored',
+      () async {
+    final forged = ChangeRow(
+      seq: 1,
+      entity: SyncEntity.revokedDevices,
+      entityId: 'dev-x',
+      hlc: Hlc(1500, 0, 'dev-a').toString(),
+      originDevice: 'dev-a',
+      payload: {
+        'deviceId': 'dev-x',
+        'revokedBy': 'dev-unknown',
+        'hlc': Hlc(1500, 0, 'dev-a').toString(),
+      },
+    );
+    final r = await b.merger.apply([forged], fromPeer: 'dev-a');
+    expect(r.skipped, 1);
+    expect(await b.repo.isRevoked('dev-x'), isFalse);
+
+    // Relayed from a group member it is accepted.
+    await a.trust('dev-c', fp: _fpC);
+    await b.pull(a);
+    final relayed = ChangeRow(
+      seq: 2,
+      entity: SyncEntity.revokedDevices,
+      entityId: 'dev-x',
+      hlc: Hlc(1600, 0, 'dev-c').toString(),
+      originDevice: 'dev-c',
+      payload: {
+        'deviceId': 'dev-x',
+        'revokedBy': 'dev-c',
+        'hlc': Hlc(1600, 0, 'dev-c').toString(),
+      },
+    );
+    expect((await b.merger.apply([relayed], fromPeer: 'dev-a')).applied, 1);
+    expect(await b.repo.isRevoked('dev-x'), isTrue);
+  });
+
   test('entries are accepted only from a currently trusted peer', () async {
     final stranger = Device('dev-z');
     addTearDown(stranger.db.close);
