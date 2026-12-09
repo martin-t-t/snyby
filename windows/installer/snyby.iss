@@ -30,8 +30,6 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=SnyBy-setup-{#AppVersion}
 SetupIconFile=..\runner\resources\app_icon.ico
-unner
-esourcespp_icon.ico
 UninstallDisplayIcon={app}\snyby.exe
 UninstallDisplayName=SnyBy
 WizardStyle=modern
