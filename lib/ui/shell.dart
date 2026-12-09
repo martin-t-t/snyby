@@ -11,6 +11,7 @@ import '../providers.dart';
 import '../sync/sync_service.dart';
 import 'sync/sync_format.dart';
 import 'sync/sync_prompts.dart';
+import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -71,7 +72,12 @@ class Shell extends StatelessWidget {
           Expanded(
             child: Row(children: [
               _Sidebar(index: _indexIn(tabs, location), onSelect: go),
-              Expanded(child: SyncPrompts(child: child)),
+              Expanded(
+                child: Column(children: [
+                  const UpdateBanner(),
+                  Expanded(child: SyncPrompts(child: child)),
+                ]),
+              ),
             ]),
           ),
           const PlayerBar(),
