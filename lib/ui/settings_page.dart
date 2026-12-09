@@ -12,6 +12,7 @@ import '../providers.dart';
 import 'downloads/download_settings.dart';
 import 'library/file_tag_settings.dart';
 import 'sound/crossfade_rows.dart';
+import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
@@ -97,6 +98,7 @@ class SettingsPage extends ConsumerWidget {
     ]);
     const about = UvCard(gap: 8, children: [
       SectionTitle('About'),
+      UpdateSettingsRows(),
       MutedText('SnyBy · free and open source · no account, no server'),
       MutedText(
           'Downloads use third-party tools (yt-dlp, FFmpeg, Deno, slskd). '

@@ -1,0 +1,257 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+
+import '../core/version.dart';
+import '../data/repo/library_repository.dart';
+import '../download/fetcher.dart';
+
+final _log = Logger('updates');
+
+/// A version as SnyBy numbers them: `x.y.z`, optionally `+build`.
+class AppVersion implements Comparable<AppVersion> {
+  const AppVersion(this.major, this.minor, this.patch, [this.build = 0]);
+
+  final int major, minor, patch, build;
+
+  /// Parses `0.5.1`, `v0.5.1` or `0.5.1+7`. Pre-releases (`0.5.1-beta`)
+  /// and anything else give null.
+  static AppVersion? tryParse(String s) {
+    final m = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?$').firstMatch(s.trim());
+    if (m == null) return null;
+    return AppVersion(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!),
+        m[4] == null ? 0 : int.parse(m[4]!));
+  }
+
+  @override
+  int compareTo(AppVersion o) {
+    for (final (a, b) in [
+      (major, o.major),
+      (minor, o.minor),
+      (patch, o.patch),
+      (build, o.build),
+    ]) {
+      if (a != b) return a.compareTo(b);
+    }
+    return 0;
+  }
+
+  bool operator >(AppVersion o) => compareTo(o) > 0;
+
+  @override
+  bool operator ==(Object o) => o is AppVersion && compareTo(o) == 0;
+  @override
+  int get hashCode => Object.hash(major, minor, patch, build);
+
+  @override
+  String toString() => '$major.$minor.$patch';
+}
+
+/// A newer SnyBy on GitHub.
+class AvailableUpdate {
+  const AvailableUpdate(
+      {required this.version,
+      required this.pageUrl,
+      this.setupUrl,
+      this.setupName,
+      this.sumsUrl});
+
+  final AppVersion version;
+
+  /// The release page ("What's new", and "Download" for the zip).
+  final Uri pageUrl;
+  final Uri? setupUrl;
+  final String? setupName;
+  final Uri? sumsUrl;
+
+  bool get installable => setupUrl != null && sumsUrl != null;
+}
+
+class UpdateException implements Exception {
+  const UpdateException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Starts a program and does not wait for it.
+typedef Launcher = Future<void> Function(String exe, List<String> args);
+
+Future<void> _launchDetached(String exe, List<String> args) async {
+  await Process.start(exe, args, mode: ProcessStartMode.detached);
+}
+
+/// Checks GitHub for a newer SnyBy and installs it (M4 Task 10, D10).
+/// No token and no personal data: one anonymous request to the public API,
+/// at start at most once a day, or on "Check now".
+class UpdateService {
+  UpdateService({
+    required this.repo,
+    required this.fetcher,
+    required this.tempRoot,
+    required this.installed,
+    required this.quit,
+    String current = appVersion,
+    Uri? api,
+    this.launch = _launchDetached,
+    DateTime Function()? now,
+  })  : current = AppVersion.tryParse(current) ?? const AppVersion(0, 0, 0),
+        api = api ?? Uri.https('api.github.com', '/repos/martin-t-t/snyby/releases/latest'),
+        _now = now ?? DateTime.now;
+
+  final LibraryRepository repo;
+  final Fetcher fetcher;
+  final Directory tempRoot;
+
+  /// Installed with the setup (not the portable zip): updates install in
+  /// one click. The zip gets "Download" instead.
+  final bool installed;
+
+  /// Quits SnyBy cleanly (downloads paused, sync stopped).
+  final Future<void> Function() quit;
+  final AppVersion current;
+  final Uri api;
+  final Launcher launch;
+  final DateTime Function() _now;
+
+  static const autoKey = 'update_check_auto';
+  static const lastKey = 'update_check_last';
+  static const every = Duration(days: 1);
+
+  /// Manual checks closer than this reuse the last answer, well inside
+  /// GitHub's 60 anonymous requests an hour.
+  static const minGap = Duration(minutes: 1);
+
+  DateTime? _lastManual;
+  AvailableUpdate? _lastAnswer;
+
+  Future<bool> autoCheck() async => await repo.pref(autoKey) != '0';
+  Future<void> setAutoCheck(bool on) => repo.setPref(autoKey, on ? '1' : '0');
+
+  /// The start-up check: only when the switch is on and the last check is a
+  /// day old.
+  Future<AvailableUpdate?> checkIfDue() async {
+    if (!await autoCheck()) return null;
+    final last = int.tryParse(await repo.pref(lastKey) ?? '');
+    if (last != null &&
+        _now().difference(DateTime.fromMillisecondsSinceEpoch(last)) < every) {
+      return null;
+    }
+    try {
+      return await check();
+    } on UpdateException catch (e) {
+      _log.info('update check failed: $e');
+      return null;
+    }
+  }
+
+  /// "Check now". Null when SnyBy is up to date.
+  Future<AvailableUpdate?> check() async {
+    final now = _now();
+    final m = _lastManual;
+    if (m != null && now.difference(m) < minGap) return _lastAnswer;
+    _lastManual = now;
+    await repo.setPref(lastKey, '${now.millisecondsSinceEpoch}');
+    final Map<String, dynamic> json;
+    try {
+      json = jsonDecode(await fetcher.getText(api)) as Map<String, dynamic>;
+    } on FetchException catch (e) {
+      throw UpdateException('GitHub is not reachable (${e.message})');
+    } on FormatException {
+      throw const UpdateException('GitHub sent an unexpected answer');
+    }
+    return _lastAnswer = _parse(json);
+  }
+
+  AvailableUpdate? _parse(Map<String, dynamic> j) {
+    if (j['draft'] == true || j['prerelease'] == true) return null;
+    final v = AppVersion.tryParse(j['tag_name'] as String? ?? '');
+    if (v == null || !(v > current)) return null;
+    final assets = (j['assets'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>();
+    Map<String, dynamic>? asset(bool Function(String) test) =>
+        assets.where((a) => test(a['name'] as String? ?? '')).firstOrNull;
+    final setup = asset((n) => RegExp(r'^SnyBy-setup-[\w.+-]+\.exe$').hasMatch(n));
+    final sums = asset((n) => n == 'SHA256SUMS.txt');
+    Uri? url(Map<String, dynamic>? a) => a == null
+        ? null
+        : Uri.tryParse(a['browser_download_url'] as String? ?? '');
+    final page = Uri.tryParse(j['html_url'] as String? ?? '') ??
+        Uri.https('github.com', '/martin-t-t/snyby/releases');
+    return AvailableUpdate(
+      version: v,
+      pageUrl: page,
+      setupUrl: _isGitHub(url(setup)) ? url(setup) : null,
+      setupName: setup?['name'] as String?,
+      sumsUrl: _isGitHub(url(sums)) ? url(sums) : null,
+    );
+  }
+
+  /// Downloads only from GitHub over HTTPS.
+  static bool _isGitHub(Uri? u) =>
+      u != null &&
+      u.scheme == 'https' &&
+      (u.host == 'github.com' || u.host.endsWith('.githubusercontent.com'));
+
+  /// Downloads the setup, checks it against the release's SHA-256 sums,
+  /// starts it silently and quits SnyBy. The installer closes what is left
+  /// and starts the new SnyBy.
+  Future<void> install(AvailableUpdate u,
+      {void Function(int received, int? total)? onProgress}) async {
+    if (!u.installable || !installed) {
+      throw const UpdateException('This copy of SnyBy updates by download.');
+    }
+    final dir = await tempRoot.createTemp('snyby_update_');
+    final setup = File(p.join(dir.path, u.setupName!));
+    try {
+      final sums = await fetcher.getText(u.sumsUrl!);
+      final hash = await fetcher.download(u.setupUrl!, setup,
+          onProgress: onProgress);
+      final expected = expectedHash(sums, u.setupName!);
+      if (expected == null) {
+        throw const UpdateException(
+            'The release has no checksum for the installer.');
+      }
+      if (expected != hash) {
+        throw const UpdateException(
+            'The download does not match the release checksum.');
+      }
+    } on Object catch (e) {
+      await _delete(dir);
+      if (e is UpdateException) rethrow;
+      if (e is FetchException) {
+        throw UpdateException('The download failed (${e.message})');
+      }
+      rethrow;
+    }
+    await launch(setup.path, const [
+      '/SILENT',
+      '/SUPPRESSMSGBOXES',
+      '/NORESTART',
+      '/RESTART=1',
+    ]);
+    await quit();
+  }
+
+  /// The SHA-256 `sha256sum` lists for [name], or null.
+  static String? expectedHash(String sums, String name) {
+    for (final line in const LineSplitter().convert(sums)) {
+      final m = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$').firstMatch(line);
+      if (m != null && m[2] == name) return m[1]!.toLowerCase();
+    }
+    return null;
+  }
+
+  static Future<void> _delete(Directory d) async {
+    try {
+      await d.delete(recursive: true);
+    } on FileSystemException catch (_) {}
+  }
+
+  /// Whether this SnyBy was installed by the setup: its uninstaller sits
+  /// next to it.
+  static bool isInstalled(String exePath) =>
+      File(p.join(p.dirname(exePath), 'unins000.exe')).existsSync();
+}

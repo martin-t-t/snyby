@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/services.dart';
+import 'app/updates.dart';
 import 'app/tray.dart';
 import 'catalog/ytmusic.dart';
 import 'data/db/database.dart';
@@ -222,3 +223,15 @@ final crossfadeProvider = StreamProvider.autoDispose<CrossfadeSettings>((ref) as
   yield s;
   yield* s.changes;
 });
+
+/// A newer SnyBy found by the update check (Windows, M4), or null.
+class AvailableUpdateNotifier extends Notifier<AvailableUpdate?> {
+  @override
+  AvailableUpdate? build() => null;
+
+  void found(AvailableUpdate? u) => state = u;
+}
+
+final availableUpdateProvider =
+    NotifierProvider<AvailableUpdateNotifier, AvailableUpdate?>(
+        AvailableUpdateNotifier.new);

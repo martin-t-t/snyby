@@ -12,6 +12,7 @@ import '../data/db/database.dart';
 import '../data/repo/device_identity.dart';
 import '../data/repo/library_repository.dart';
 import '../download/downloads.dart';
+import '../download/fetcher.dart';
 import '../library/content_store.dart';
 import '../library/importer.dart';
 import '../library/tag_reader.dart';
@@ -22,6 +23,7 @@ import '../player/player_service.dart';
 import '../sync/credentials.dart';
 import '../sync/discovery.dart';
 import '../sync/sync_service.dart';
+import 'updates.dart';
 
 /// Everything the UI needs, built once at startup (overridable in tests).
 class AppServices {
@@ -41,6 +43,7 @@ class AppServices {
     this.downloads,
     this.eq,
     this.crossfade,
+    this.updates,
   });
 
   final PlatformPaths paths;
@@ -66,6 +69,9 @@ class AppServices {
 
   /// Crossfade settings (M4); null in tests that don't need them.
   final CrossfadeSettings? crossfade;
+
+  /// Update check and install (Windows, M4); null elsewhere and in tests.
+  final UpdateService? updates;
   final AppLog log;
   final TagReader tags;
 
@@ -117,6 +123,27 @@ class AppServices {
                 optOut: sync.optOut)
             // Elsewhere: search and add; a PC downloads.
             : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
+    final updates = Platform.isWindows
+        ? UpdateService(
+            repo: repo,
+            fetcher: IoFetcher(),
+            tempRoot: Directory.systemTemp,
+            installed: UpdateService.isInstalled(Platform.resolvedExecutable),
+            // The installer takes over: leave cleanly, queue saved.
+            quit: () async {
+              for (final step in <Future<void> Function()>[
+                downloads.dispose,
+                sync.stop,
+                player.dispose,
+              ]) {
+                try {
+                  await step();
+                } on Object catch (_) {}
+              }
+              exit(0);
+            },
+          )
+        : null;
     return AppServices(
       paths: paths,
       db: db,
@@ -133,6 +160,7 @@ class AppServices {
       downloads: downloads,
       eq: eq,
       crossfade: crossfade,
+      updates: updates,
     );
   }
 
