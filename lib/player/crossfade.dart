@@ -70,6 +70,21 @@ class _Fade {
   final Voice to;
   final Duration length;
   Duration elapsed = Duration.zero;
+
+  /// The incoming file is open: the fade's clock runs from here, so a slow
+  /// load does not eat the fade.
+  bool started = false;
+}
+
+/// The next file, opened paused on the free voice before a transition
+/// without a fade, so that it starts at once when the current one ends.
+class _Preload {
+  _Preload(this.index, this.path, this.voice);
+  final int index;
+  final String path;
+  final Voice voice;
+  late final Future<void> ready;
+  Duration duration = Duration.zero;
 }
 
 /// Plays a playlist on two [Voice]s, fading from one track into the next
@@ -83,6 +98,7 @@ class CrossfadeEngine implements AudioEngine {
       DateTime Function()? now,
       Timer Function(Duration, void Function(Timer))? periodic})
       : _now = now ?? DateTime.now,
+        _periodic = periodic ?? Timer.periodic,
         _cur = _a {
     for (final v in [_a, _b]) {
       _subs.addAll([
@@ -96,23 +112,30 @@ class CrossfadeEngine implements AudioEngine {
           if (identical(v, _cur)) {
             _dur = d;
             _durationC.add(d);
+          } else if (identical(v, _preload?.voice)) {
+            _preload!.duration = d;
           }
         }),
         v.completed.listen((_) => unawaited(_onCompleted(v))),
       ]);
     }
-    _timer = (periodic ?? Timer.periodic)(tickEvery, (_) => tick());
   }
 
   final Voice _a;
   final Voice _b;
   final CrossfadeSettings settings;
   final DateTime Function() _now;
-  late final Timer _timer;
+  final Timer Function(Duration, void Function(Timer)) _periodic;
+
+  /// Runs only while playing.
+  Timer? _timer;
   final _subs = <StreamSubscription<Object?>>[];
 
   static const skipFade = Duration(milliseconds: 300);
   static const tickEvery = Duration(milliseconds: 50);
+
+  /// How long before the end the next file is opened when no fade comes.
+  static const preloadBefore = Duration(seconds: 2);
 
   final _positionC = StreamController<Duration>.broadcast();
   final _durationC = StreamController<Duration>.broadcast();
@@ -130,12 +153,18 @@ class CrossfadeEngine implements AudioEngine {
   Duration _pos = Duration.zero;
   Duration _dur = Duration.zero;
   _Fade? _fade;
+  _Preload? _preload;
   DateTime? _lastTick;
+
+  /// Bumped by every change of track: an older one, still waiting for a
+  /// file to open, gives up when it wakes (the latest request wins).
+  int _gen = 0;
 
   /// The voice now heard as the current track (tests).
   Voice get current => _cur;
   int get index => _index;
   bool get fading => _fade != null;
+  bool get ticking => _timer != null;
 
   @override
   Stream<Duration> get position => _positionC.stream;
@@ -154,6 +183,8 @@ class CrossfadeEngine implements AudioEngine {
     if (p == _playing) return;
     _playing = p;
     _lastTick = p ? _now() : null;
+    _timer?.cancel();
+    _timer = p ? _periodic(tickEvery, (_) => tick()) : null;
     _playingC.add(p);
   }
 
@@ -188,6 +219,7 @@ class CrossfadeEngine implements AudioEngine {
     final delta = now.difference(last);
     final f = _fade;
     if (f != null) {
+      if (!f.started) return;
       f.elapsed += delta;
       if (f.elapsed >= f.length) {
         unawaited(_finishFade());
@@ -200,9 +232,23 @@ class CrossfadeEngine implements AudioEngine {
     final next = _nextIndex();
     if (next == null) return;
     final len = _endFadeFor(next);
-    if (len > Duration.zero && _dur - _pos <= len) {
-      unawaited(_startFade(next, len));
+    final left = _dur - _pos;
+    if (len > Duration.zero) {
+      if (left <= len) unawaited(_startFade(next, len));
+    } else if (_repeat != RepeatMode.one && left <= preloadBefore) {
+      _preloadNext(next);
     }
+  }
+
+  /// No fade comes (gapless album, off, too short): the next file opens,
+  /// paused, on the free voice, and starts the moment this one ends.
+  void _preloadNext(int next) {
+    final path = _paths[next];
+    final p = _preload;
+    if (p != null && p.index == next && p.path == path) return;
+    final v = _other(_cur);
+    final n = _preload = _Preload(next, path, v);
+    n.ready = v.open(path);
   }
 
   Future<void> _applyFade(_Fade f) async {
@@ -215,8 +261,13 @@ class CrossfadeEngine implements AudioEngine {
   /// the player, the stats and the media session.
   Future<void> _startFade(int next, Duration length,
       {Duration start = Duration.zero}) async {
-    if (_fade != null) await _finishFade();
-    final from = _cur;
+    final g = ++_gen;
+    _preload = null;
+    final path = _paths[next];
+    final old = _fade;
+    // An incoming song not heard yet (its file still opening) is dropped:
+    // the fade starts from the song still heard.
+    final from = old != null && !old.started ? old.from : _cur;
     final to = _other(from);
     final f = _fade = _Fade(from, to, length);
     _cur = to;
@@ -224,9 +275,21 @@ class CrossfadeEngine implements AudioEngine {
     _pos = start;
     _dur = Duration.zero;
     _indexC.add(next);
+    if (old != null && old.started) {
+      // The previous fade ends at once.
+      await old.from.stop();
+      await from.setVolume(_volume);
+    }
+    if (g != _gen) return;
     await to.setVolume(0);
-    await to.open(_paths[next], start: start, play: _playing);
-    if (identical(_fade, f)) await _applyFade(f);
+    if (g != _gen) return;
+    // Opened paused: a pause during the load must hold.
+    await to.open(path, start: start);
+    if (g != _gen) return;
+    if (_playing) await to.play();
+    if (!identical(_fade, f)) return;
+    f.started = true;
+    await _applyFade(f);
   }
 
   Future<void> _finishFade() async {
@@ -253,12 +316,30 @@ class CrossfadeEngine implements AudioEngine {
       return;
     }
     // No fade (off, gapless album, too short): straight on.
+    final g = ++_gen;
+    final p = _preload;
+    _preload = null;
+    final path = _paths[next];
     _index = next;
     _pos = Duration.zero;
     _dur = Duration.zero;
+    if (p != null && p.index == next && p.path == path) {
+      // Opened ahead on the other voice: it starts now, no load gap.
+      _cur = p.voice;
+      _dur = p.duration;
+      _indexC.add(next);
+      if (_dur > Duration.zero) _durationC.add(_dur);
+      await p.ready;
+      if (g != _gen) return;
+      await p.voice.setVolume(_volume);
+      if (_playing) await p.voice.play();
+      return;
+    }
     _indexC.add(next);
-    await v.open(_paths[next], play: true);
+    await v.open(path);
+    if (g != _gen) return;
     await v.setVolume(_volume);
+    if (_playing) await v.play();
   }
 
   @override
@@ -274,15 +355,29 @@ class CrossfadeEngine implements AudioEngine {
       await _startFade(startIndex, skipFade, start: start);
       return;
     }
+    final g = ++_gen;
+    _preload = null;
+    final path = _paths[startIndex];
     await _finishFade();
     await _other(_cur).stop();
+    if (g != _gen) return;
     _index = startIndex;
     _pos = start;
     _dur = Duration.zero;
     _indexC.add(startIndex);
     await _cur.setVolume(_volume);
-    await _cur.open(_paths[startIndex], start: start, play: autoplay);
+    await _cur.open(path, start: start);
+    if (g != _gen) return;
     _setPlaying(autoplay);
+    if (autoplay) await _cur.play();
+  }
+
+  /// The song goes on untouched (its voice, a fade in progress); only
+  /// what comes next changes.
+  @override
+  Future<void> updatePlaylist(List<String> filePaths, int index) async {
+    _paths = List.of(filePaths);
+    _index = index;
   }
 
   /// Album of each playlist entry, for "Keep albums gapless".
@@ -306,6 +401,8 @@ class CrossfadeEngine implements AudioEngine {
 
   @override
   Future<void> stop() async {
+    _gen++;
+    _preload = null;
     await _finishFade();
     _index = -1;
     _setPlaying(false);
@@ -324,12 +421,16 @@ class CrossfadeEngine implements AudioEngine {
   Future<void> jump(int index) async {
     if (index < 0 || index >= _paths.length) return;
     if (_playing) return _startFade(index, skipFade);
+    final g = ++_gen;
+    _preload = null;
+    final path = _paths[index];
     await _finishFade();
+    if (g != _gen) return;
     _index = index;
     _pos = Duration.zero;
     _dur = Duration.zero;
     _indexC.add(index);
-    await _cur.open(_paths[index]);
+    await _cur.open(path);
   }
 
   @override
@@ -351,7 +452,8 @@ class CrossfadeEngine implements AudioEngine {
 
   @override
   Future<void> dispose() async {
-    _timer.cancel();
+    _timer?.cancel();
+    _timer = null;
     for (final s in _subs) {
       await s.cancel();
     }
@@ -374,7 +476,10 @@ class SwitchingEngine implements AudioEngine {
       _subs.addAll([
         e.position.listen((p) => _from(e, () => _positionC.add(p))),
         e.duration.listen((d) => _from(e, () => _durationC.add(d))),
-        e.playing.listen((p) => _from(e, () => _playingC.add(p))),
+        e.playing.listen((p) => _from(e, () {
+              _playing = p;
+              _playingC.add(p);
+            })),
         e.completed.listen((_) => _from(e, () => _completedC.add(null))),
         e.indexChanged.listen((i) => _from(e, () => _onIndex(e, i))),
       ]);
@@ -397,6 +502,7 @@ class SwitchingEngine implements AudioEngine {
   List<String?> _albums = const [];
   RepeatMode _repeat = RepeatMode.off;
   int? _lastIndex;
+  bool _playing = false;
 
   AudioEngine get active => _active;
   AudioEngine get _wanted => settings.on ? crossfade : gapless;
@@ -411,13 +517,16 @@ class SwitchingEngine implements AudioEngine {
     _lastIndex = i;
     final want = _wanted;
     if (identical(want, e)) return;
-    // The setting changed: the new track starts on the other engine.
+    // The setting changed: the new track starts on the other engine, once
+    // this one is silent, playing or paused as it was. Its events are
+    // ignored from now on, so the media session sees no stop.
+    final playing = _playing;
+    _active = want;
     unawaited(() async {
-      _active = want;
+      await e.stop();
       await want.setRepeat(_repeat);
       await want.setAlbumKeys(_albums);
-      await want.setPlaylist(_paths, startIndex: i);
-      await e.stop();
+      await want.setPlaylist(_paths, startIndex: i, autoplay: playing);
     }());
   }
 
@@ -449,6 +558,13 @@ class SwitchingEngine implements AudioEngine {
     }
     await _active.setPlaylist(filePaths,
         startIndex: startIndex, start: start, autoplay: autoplay);
+  }
+
+  @override
+  Future<void> updatePlaylist(List<String> filePaths, int index) async {
+    _paths = List.of(filePaths);
+    _lastIndex = index;
+    await _active.updatePlaylist(filePaths, index);
   }
 
   @override
