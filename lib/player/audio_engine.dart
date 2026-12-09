@@ -15,6 +15,11 @@ abstract class AudioEngine {
 
   Future<void> setPlaylist(List<String> filePaths,
       {int startIndex = 0, Duration start = Duration.zero, bool autoplay = true});
+
+  /// The queue changed around the track now playing (an edit, shuffle):
+  /// [filePaths] is the new playlist and the current track is at [index].
+  /// The track goes on as it is: no reload, no restart, no fade.
+  Future<void> updatePlaylist(List<String> filePaths, int index);
   Future<void> play();
   Future<void> pause();
 

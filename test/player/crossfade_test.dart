@@ -24,6 +24,10 @@ class FakeVoice implements Voice {
   String? filter;
   final seeks = <Duration>[];
 
+  /// When set, opening a file waits for it (a slow load).
+  Completer<void>? gate;
+  void Function(String path)? onOpen;
+
   @override
   Stream<Duration> get position => pos.stream;
   @override
@@ -34,8 +38,12 @@ class FakeVoice implements Voice {
   @override
   Future<void> open(String p,
       {Duration start = Duration.zero, bool play = false}) async {
+    onOpen?.call(p);
     path = p;
     stopped = false;
+    playing = false;
+    final g = gate;
+    if (g != null) await g.future;
     playing = play;
   }
 
@@ -70,6 +78,16 @@ class _NoTimer implements Timer {
   void cancel() {}
   @override
   bool get isActive => false;
+  @override
+  int get tick => 0;
+}
+
+class _CountingTimer implements Timer {
+  bool _active = true;
+  @override
+  void cancel() => _active = false;
+  @override
+  bool get isActive => _active;
   @override
   int get tick => 0;
 }
@@ -156,20 +174,35 @@ void main() {
       () async {
     await engine.setAlbumKeys(['live', 'live', 'other']);
     await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
-    a.at(199);
+    a.at(197);
     await advance(50);
     expect(engine.fading, isFalse);
+    expect(b.path, isNull);
+
+    // 2 s before the end the next song is opened, paused, on the other
+    // voice...
+    a.at(198, ms: 100);
+    await advance(50);
+    expect(engine.fading, isFalse);
+    expect(b.path, '2.mp3');
+    expect(b.playing, isFalse);
+    expect(indexes, [0]);
+    b.dur.add(const Duration(seconds: 180));
+
+    // ... and starts the moment the current one ends: no load gap.
     a.done.add(null);
     await flush();
     expect(indexes, [0, 1]);
-    expect(a.path, '2.mp3');
-    expect(a.playing, isTrue);
+    expect(engine.current, same(b));
+    expect(b.playing, isTrue);
+    expect(b.volume, 1);
+    expect(a.path, '1.mp3');
 
-    // Album to another album: a fade.
-    a.at(198);
+    // Album to another album: a fade (its length known from the preload).
+    b.pos.add(const Duration(seconds: 177));
     await advance(50);
     expect(engine.fading, isTrue);
-    expect(b.path, '3.mp3');
+    expect(a.path, '3.mp3');
 
     // With the switch off, albums fade too.
     await settings.setKeepAlbumsGapless(false);
@@ -312,19 +345,30 @@ void main() {
       final seen = <int>[];
       sw.indexChanged.listen(seen.add);
 
+      final playing = <bool>[];
+      sw.playing.listen(playing.add);
+
       await sw.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+      gapless.play_.add(true);
       expect(gapless.paths, ['1.mp3', '2.mp3', '3.mp3']);
       expect(sw.active, same(gapless));
       expect(a.path, isNull);
 
       await settings.setSeconds(5);
-      // The gapless player moves on to song 2: from there on, crossfade.
+      // The gapless player moves on to song 2: from there on, crossfade,
+      // once the gapless player is silent.
+      bool? gaplessStoppedFirst;
+      a.onOpen = (_) => gaplessStoppedFirst ??= gapless.stopped;
       gapless.idx.add(1);
       await flush();
       expect(seen, [1]);
       expect(sw.active, same(engine));
+      expect(gaplessStoppedFirst, isTrue);
       expect(a.path, '2.mp3');
+      expect(a.playing, isTrue);
       expect(engine.index, 1);
+      // The media session never saw a stop.
+      expect(playing, everyElement(isTrue));
 
       // Turned off again: the next song is gapless again.
       await settings.setSeconds(0);
@@ -333,7 +377,142 @@ void main() {
       await flush();
       expect(sw.active, same(gapless));
       expect(gapless.index, 2);
+      expect(gapless.autoplayed, isTrue);
     });
+
+    test('a switch while paused stays paused', () async {
+      settings.seconds = 0;
+      final gapless = FakeEngine();
+      final sw = SwitchingEngine(
+          gapless: gapless, crossfade: engine, settings: settings);
+      await sw.setPlaylist(['1.mp3', '2.mp3'], autoplay: false);
+      await settings.setSeconds(5);
+      // A pick in the queue while paused.
+      gapless.idx.add(1);
+      await flush();
+      expect(sw.active, same(engine));
+      expect(a.path, '2.mp3');
+      expect(a.playing, isFalse);
+      expect(engine.ticking, isFalse);
+    });
+
+    test('a queue edit reaches the active engine and moves nothing',
+        () async {
+      final gapless = FakeEngine();
+      final sw = SwitchingEngine(
+          gapless: gapless, crossfade: engine, settings: settings);
+      final seen = <int>[];
+      sw.indexChanged.listen(seen.add);
+      await sw.setPlaylist(['1.mp3', '2.mp3']);
+      await sw.updatePlaylist(['0.mp3', '1.mp3', '2.mp3'], 1);
+      expect(engine.index, 1);
+      expect(a.path, '1.mp3');
+      expect(seen, [0]);
+    });
+  });
+
+  test('a queue edit keeps the song (and a fade) going', () async {
+    await engine.setPlaylist(['1.mp3', '2.mp3']);
+    a.at(60);
+    await engine.updatePlaylist(['0.mp3', '1.mp3', '2.mp3'], 1);
+    await flush();
+    expect(engine.fading, isFalse);
+    expect(engine.current, same(a));
+    expect(a.path, '1.mp3');
+    expect(a.seeks, isEmpty);
+    expect(b.path, isNull);
+    expect(indexes, [0]);
+    expect(engine.index, 1);
+
+    // During a fade: nothing cut, the fade runs on.
+    a.at(197);
+    await advance(50);
+    expect(engine.fading, isTrue);
+    await advance(1000);
+    await engine.updatePlaylist(['0.mp3', '1.mp3', '9.mp3', '2.mp3'], 3);
+    await flush();
+    expect(engine.fading, isTrue);
+    expect(a.stopped, isFalse);
+    expect(b.path, '2.mp3');
+    expect(indexes, [0, 2]);
+    await advance(3000);
+    expect(engine.fading, isFalse);
+    expect(engine.index, 3);
+  });
+
+  test('a pause while the next file opens holds', () async {
+    await engine.setPlaylist(['1.mp3', '2.mp3']);
+    a.at(30);
+    b.gate = Completer<void>();
+    unawaited(engine.jump(1));
+    await flush();
+    await engine.pause();
+    b.gate!.complete();
+    await flush();
+    expect(b.path, '2.mp3');
+    expect(b.playing, isFalse);
+    expect(a.playing, isFalse);
+  });
+
+  test('the skip fade starts when the file is open, not before', () async {
+    await engine.setPlaylist(['1.mp3', '2.mp3']);
+    a.at(30);
+    b.gate = Completer<void>();
+    unawaited(engine.jump(1));
+    await flush();
+    await advance(1000); // a slow load
+    expect(engine.fading, isTrue);
+    expect(a.volume, 1);
+    b.gate!.complete();
+    await flush();
+    await advance(150);
+    expect(a.volume, closeTo(cosAt(0.5), 1e-9));
+    await advance(200);
+    expect(engine.fading, isFalse);
+  });
+
+  test('two quick jumps: the last one wins', () async {
+    await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+    a.at(30);
+    b.gate = Completer<void>();
+    unawaited(engine.jump(1));
+    await flush();
+    unawaited(engine.jump(2));
+    await flush();
+    b.gate!.complete();
+    await flush();
+    expect(indexes, [0, 1, 2]);
+    expect(engine.index, 2);
+    expect(engine.current, same(b));
+    expect(b.path, '3.mp3');
+    expect(b.playing, isTrue);
+    expect(a.playing, isTrue); // fading out
+    await advance(400);
+    expect(engine.fading, isFalse);
+    expect(a.stopped, isTrue);
+    expect(b.volume, 1);
+  });
+
+  test('the tick runs only while playing', () async {
+    final timers = <_CountingTimer>[];
+    final e = CrossfadeEngine(FakeVoice('x'), FakeVoice('y'),
+        settings: settings, periodic: (_, _) {
+      final t = _CountingTimer();
+      timers.add(t);
+      return t;
+    });
+    expect(timers, isEmpty);
+    await e.setPlaylist(['1.mp3'], autoplay: false);
+    expect(timers, isEmpty);
+    await e.play();
+    expect(timers.where((t) => t.isActive), hasLength(1));
+    await e.pause();
+    expect(timers.where((t) => t.isActive), isEmpty);
+    await e.play();
+    await e.stop();
+    expect(timers.where((t) => t.isActive), isEmpty);
+    expect(timers, hasLength(2));
+    await e.dispose();
   });
 
   test('settings are kept per device', () async {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
@@ -17,13 +19,31 @@ void main() {
     expect(lavfiFor(List.filled(10, 0)), isNull);
     expect(
         lavfiFor([6, 5, 4, 2, 0, 0, 0, 0, 0, -1.5]),
-        'volume=-6dB,'
+        'volume=-7.2dB,'
         'equalizer=f=31:t=o:w=1:g=6,equalizer=f=62:t=o:w=1:g=5,'
         'equalizer=f=125:t=o:w=1:g=4,equalizer=f=250:t=o:w=1:g=2,'
         'equalizer=f=16000:t=o:w=1:g=-1.5');
     // Cuts only: no preamp needed.
     expect(lavfiFor([-6, -5, 0, 0, 0, 0, 0, 0, 0, 0]),
         'equalizer=f=31:t=o:w=1:g=-6,equalizer=f=62:t=o:w=1:g=-5');
+  });
+
+  test('the preamp covers neighbouring boosts that add up', () {
+    double preamp(List<double> g) => double.parse(
+        RegExp(r'^volume=-([\d.]+)dB,').firstMatch(lavfiFor(g)!)!.group(1)!);
+    // One band alone: its own boost.
+    expect(preamp([0, 0, 0, 0, 6, 0, 0, 0, 0, 0]), 6);
+    // Two +12 dB bands an octave apart peak higher than 12 dB.
+    expect(preamp([0, 0, 0, 12, 12, 0, 0, 0, 0, 0]), 14.6);
+    // Every band at +6 dB: about +8.8 dB in between.
+    expect(preamp(List.filled(10, 6)), 8.9);
+    for (final p in builtInPresets.skip(1)) {
+      final g = p.gains;
+      final top = g.fold<double>(0, math.max);
+      if (top <= 0) continue;
+      expect(eqPeakGain(g), greaterThanOrEqualTo(top), reason: p.name);
+      expect(preamp(g), greaterThanOrEqualTo(eqPeakGain(g)), reason: p.name);
+    }
   });
 
   test('every built-in preset has 10 bands within ±12 dB', () {
@@ -62,13 +82,13 @@ void main() {
 
       await eq.choose('Bass boost');
       expect(eq.state.enabled, isTrue);
-      expect(engine.filters.last, startsWith('volume=-6dB,equalizer=f=31'));
+      expect(engine.filters.last, startsWith('volume=-7.2dB,equalizer=f=31'));
 
       await eq.setEnabled(false);
       expect(engine.filters.last, isNull);
       expect(eq.state.gains.first, 6);
       await eq.setEnabled(true);
-      expect(engine.filters.last, startsWith('volume=-6dB'));
+      expect(engine.filters.last, startsWith('volume=-7.2dB'));
 
       // Same filter again: not re-applied (no glitch).
       final n = engine.filters.length;
@@ -80,7 +100,7 @@ void main() {
       await again.load();
       expect(again.state.enabled, isTrue);
       expect(again.state.preset, 'Bass boost');
-      expect(engine.filters.last, startsWith('volume=-6dB'));
+      expect(engine.filters.last, startsWith('volume=-7.2dB'));
     });
 
     test('moving a band makes it custom; save, rename, delete', () async {
@@ -122,6 +142,28 @@ void main() {
       final again = await fresh();
       expect(again.state.enabled, isFalse);
       expect(again.state.lavfi, isNull);
+    });
+
+    test('a band being moved is applied once it rests, last value first',
+        () async {
+      final eq = EqualizerService(repo, engine);
+      await eq.load();
+      await eq.setEnabled(true);
+      final n = engine.filters.length;
+      final steps = [for (var i = 1; i <= 5; i++) eq.setGain(0, i.toDouble())];
+      expect(eq.state.gains.first, 5); // the panel follows at once
+      expect(engine.filters, hasLength(n)); // mpv is left alone meanwhile
+      await Future.wait(steps);
+      expect(engine.filters, hasLength(n + 1));
+      expect(engine.filters.last, contains('equalizer=f=31:t=o:w=1:g=5'));
+
+      // Closing right after a move still applies and saves it.
+      final last = eq.setGain(1, 3);
+      await eq.dispose();
+      await last;
+      expect(engine.filters.last, contains('equalizer=f=62:t=o:w=1:g=3'));
+      final again = await fresh();
+      expect(again.state.gains[1], 3);
     });
 
     test('the filter stays across track changes', () async {

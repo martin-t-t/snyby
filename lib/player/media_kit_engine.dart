@@ -11,9 +11,36 @@ import 'play_queue.dart';
 class MediaKitEngine implements AudioEngine {
   MediaKitEngine() : _player = mk.Player() {
     unawaited(_native?.setProperty('gapless-audio', 'yes'));
+    _sub = _player.stream.playlist.listen((p) => _onIndex(p.index));
   }
 
   final mk.Player _player;
+  late final StreamSubscription<mk.Playlist> _sub;
+  final _indexC = StreamController<int>.broadcast();
+  int? _lastIndex;
+
+  /// While [updatePlaylist] rebuilds the playlist around the current
+  /// track, mpv reports it at other places: those are not track changes.
+  /// The edit ends when the track reaches its new place.
+  int? _editTo;
+  Timer? _editTimeout;
+
+  void _onIndex(int i) {
+    final to = _editTo;
+    if (to != null) {
+      if (i == to) _endEdit();
+      return;
+    }
+    if (i == _lastIndex) return;
+    _lastIndex = i;
+    _indexC.add(i);
+  }
+
+  void _endEdit() {
+    _editTo = null;
+    _editTimeout?.cancel();
+    _editTimeout = null;
+  }
 
   mk.NativePlayer? get _native =>
       _player.platform is mk.NativePlayer ? _player.platform as mk.NativePlayer : null;
@@ -27,12 +54,12 @@ class MediaKitEngine implements AudioEngine {
   @override
   Stream<void> get completed => _player.stream.completed.where((c) => c);
   @override
-  Stream<int> get indexChanged =>
-      _player.stream.playlist.map((p) => p.index).distinct();
+  Stream<int> get indexChanged => _indexC.stream;
 
   @override
   Future<void> setPlaylist(List<String> filePaths,
       {int startIndex = 0, Duration start = Duration.zero, bool autoplay = true}) async {
+    _endEdit();
     await _player.open(
       mk.Playlist(filePaths.map(mk.Media.new).toList(), index: startIndex),
       play: false,
@@ -44,6 +71,38 @@ class MediaKitEngine implements AudioEngine {
       await _player.seek(start);
     }
     if (autoplay) await _player.play();
+  }
+
+  /// Rebuilds mpv's playlist with the current file kept loaded and
+  /// playing: `playlist-clear` keeps only it (index 0), the others are
+  /// appended in order, then it moves to its place. Its index goes
+  /// from -> 0 -> [index] meanwhile; [_onIndex] ignores that.
+  @override
+  Future<void> updatePlaylist(List<String> filePaths, int index) async {
+    final native = _native;
+    if (native == null || index < 0 || index >= filePaths.length) {
+      if (filePaths.isEmpty) return;
+      return setPlaylist(filePaths,
+          startIndex: index.clamp(0, filePaths.length - 1),
+          start: _player.state.position,
+          autoplay: _player.state.playing);
+    }
+    final from = _player.state.playlist.index;
+    _endEdit();
+    _lastIndex = index;
+    if (from != 0 || index != 0) _editTo = index;
+    await native.command(['playlist-clear']);
+    for (final (i, p) in filePaths.indexed) {
+      if (i != index) await native.command(['loadfile', p, 'append']);
+    }
+    if (index > 0) {
+      // Takes the place of entry index + 1, so it ends up at [index].
+      await native.command(['playlist-move', '0', '${index + 1}']);
+    }
+    // mpv may fold the moves into no change at all: do not wait forever.
+    if (_editTo != null) {
+      _editTimeout = Timer(const Duration(seconds: 2), _endEdit);
+    }
   }
 
   @override
@@ -76,7 +135,12 @@ class MediaKitEngine implements AudioEngine {
       _native?.setProperty('af', lavfi == null ? '' : 'lavfi=[$lavfi]');
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    _endEdit();
+    await _sub.cancel();
+    await _player.dispose();
+    await _indexC.close();
+  }
 }
 
 /// One media_kit player of one file: a crossfade voice (M4). Thin adapter,

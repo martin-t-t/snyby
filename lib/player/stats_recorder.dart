@@ -33,11 +33,16 @@ class StatsRecorder {
   /// The current track's play-history row, once counted.
   String? _playId;
 
+  /// Bumped by [startTrack]: a write still running for the previous
+  /// track must not touch the new one.
+  int _gen = 0;
+
   bool get counted => _counted;
 
   void startTrack(String trackId, Duration duration,
       {Duration from = Duration.zero}) {
     unawaited(_flushPlay());
+    _gen++;
     _playId = null;
     _startedAt = null;
     _trackId = trackId;
@@ -65,11 +70,15 @@ class StatsRecorder {
     _sinceSave += delta;
     if (!_counted && _reachedThreshold()) {
       _counted = true;
+      final gen = _gen;
+      final playedAt = _startedAt!;
+      final listened = _listened.inMilliseconds;
       await repo.incrementPlayCount(id);
       await repo.markPlayed(id, _now());
-      _playId = (await repo.recordPlay(id,
-              playedAt: _startedAt!, listenedMs: _listened.inMilliseconds))
-          .id;
+      final play =
+          await repo.recordPlay(id, playedAt: playedAt, listenedMs: listened);
+      if (gen != _gen) return; // another track started meanwhile
+      _playId = play.id;
       _sinceSave = Duration.zero;
       return;
     }

@@ -43,6 +43,14 @@ class FakeEngine implements AudioEngine {
     autoplayed = autoplay;
   }
 
+  int updates = 0;
+  @override
+  Future<void> updatePlaylist(List<String> filePaths, int i) async {
+    paths = filePaths;
+    index = i;
+    updates++;
+  }
+
   @override
   Future<void> jump(int i) async {
     index = i;
@@ -159,9 +167,66 @@ void main() {
     expect(player.state.shuffle, isTrue);
     expect(player.state.queue.current, ids[2]);
     expect(engine.paths[engine.index], '/music/C.mp3');
-    expect(engine.startedAt, const Duration(seconds: 42));
+    // Playing: the song goes on, only the playlist around it changes.
+    expect(engine.updates, 1);
+    // Paused: reloaded where it is.
+    engine.play_.add(false);
     await player.setShuffle(false);
     expect(player.state.queue.order, ids);
+    expect(engine.updates, 1);
+    expect(engine.startedAt, const Duration(seconds: 42));
+    expect(engine.autoplayed, isFalse);
+  });
+
+  test('a queue edit while playing does not reload the song', () async {
+    await player.playTracks([ids[0], ids[1]]);
+    engine.play_.add(true);
+    engine.startedAt = const Duration(seconds: -1);
+    engine.pos.add(const Duration(seconds: 42));
+    await player.append([ids[2]]);
+    await player.move(1, 2);
+    await player.removeAt(2);
+    expect(engine.updates, 3);
+    expect(engine.startedAt, const Duration(seconds: -1)); // never reloaded
+    expect(engine.paths, ['/music/A.mp3', '/music/C.mp3']);
+    expect(engine.index, 0);
+    expect(player.state.queue.order, [ids[0], ids[2]]);
+    expect(player.state.nowPlaying!.title, 'A');
+    expect(player.state.position, const Duration(seconds: 42));
+  });
+
+  Future<void> listen(int from, int to) async {
+    for (var s = from; s <= to; s++) {
+      engine.pos.add(Duration(seconds: s));
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+
+  test('repeat one: each time round is a new play', () async {
+    await player.playTracks([ids[0]]);
+    await player.setRepeat(RepeatMode.one);
+    engine.play_.add(true);
+    engine.dur.add(const Duration(seconds: 60));
+    await listen(0, 59);
+    expect(await repo.playCount(ids[0]), 1);
+    // The engine loops the file: no index change, back to 0.
+    await listen(0, 35);
+    expect(await repo.playCount(ids[0]), 2);
+    // A seek back in the middle is not a new play.
+    await listen(5, 40);
+    expect(await repo.playCount(ids[0]), 2);
+  });
+
+  test('previous restarting the song is a new play', () async {
+    await player.playTracks([ids[0], ids[1]]);
+    engine.play_.add(true);
+    engine.dur.add(const Duration(seconds: 60));
+    await listen(0, 40);
+    expect(await repo.playCount(ids[0]), 1);
+    await player.previous();
+    expect(engine.seeks.last, Duration.zero);
+    await listen(0, 31);
+    expect(await repo.playCount(ids[0]), 2);
   });
 
   test('Shuffle starts anywhere; Play plays in order; a tapped row keeps '

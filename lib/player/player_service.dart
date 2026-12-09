@@ -198,16 +198,21 @@ class PlayerService {
 
   /// Restarts the track if more than 3 s in, otherwise goes to the previous one.
   Future<void> previous() async {
-    if (_current.position > const Duration(seconds: 3)) {
-      await engine.seek(Duration.zero);
-      return;
-    }
+    if (_current.position > const Duration(seconds: 3)) return _restart();
     final q = _current.queue.previous();
     if (q.index != _current.queue.index) {
       await engine.jump(q.index);
     } else {
-      await engine.seek(Duration.zero);
+      await _restart();
     }
+  }
+
+  /// Back to the start of the song: a new play for the stats.
+  Future<void> _restart() async {
+    final id = _current.queue.current;
+    _emit(_current.copyWith(position: Duration.zero));
+    if (id != null) _replay(id);
+    await engine.seek(Duration.zero);
   }
 
   Future<void> jumpTo(int index) => engine.jump(index);
@@ -242,6 +247,17 @@ class PlayerService {
   /// Rebuilds the engine playlist keeping the current track and position.
   Future<void> _reload(PlayQueue q) async {
     final sameTrack = q.current == _current.queue.current;
+    if (sameTrack && q.current != null && _current.playing) {
+      // The song goes on as it is (no reload, no fade into itself, the
+      // same play for the stats): only the playlist around it changes.
+      _emit(_current.copyWith(queue: q));
+      await engine.setAlbumKeys(
+          [for (final id in q.order) albumKey(_tracks[id])]);
+      await engine.updatePlaylist(
+          [for (final id in q.order) _paths[id]!], q.index);
+      await _persist();
+      return;
+    }
     await _load(q,
         from: sameTrack ? _current.position : Duration.zero,
         autoplay: _current.playing);
@@ -300,8 +316,29 @@ class PlayerService {
   }
 
   void _onPosition(Duration p) {
+    final was = _current.position;
     _emit(_current.copyWith(position: p));
+    final id = _current.queue.current;
+    if (id != null && _looped(was, p)) _replay(id);
     unawaited(stats.onPosition(p));
+  }
+
+  /// A new play of the song already loaded: the engine will not report
+  /// its length again, so the stats keep the one it gave.
+  void _replay(String id) {
+    _startStats(id, Duration.zero);
+    if (_current.duration > Duration.zero) stats.setDuration(_current.duration);
+  }
+
+  /// Repeat one, repeat all on a one-song queue, a crossfade of a song into
+  /// itself: the same track jumps from its last seconds back to the start,
+  /// with no index change. That is a new play.
+  bool _looped(Duration was, Duration now) {
+    final d = _current.duration;
+    return d > Duration.zero &&
+        now < const Duration(seconds: 1) &&
+        was - now > const Duration(seconds: 2) &&
+        was >= d - const Duration(seconds: 15);
   }
 
   void _onDuration(Duration d) {

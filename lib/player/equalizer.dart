@@ -55,11 +55,39 @@ String _num(double v) {
   return r == r.roundToDouble() ? r.toInt().toString() : r.toString();
 }
 
+/// The largest gain (dB) of the whole curve at any frequency. The bands
+/// are one octave wide and one octave apart, so neighbours add up: two
+/// +12 dB bands side by side peak near +14.6 dB, not +12. Each band is the
+/// peaking filter `equalizer=t=o:w=1` (Q = 1 / (2 sinh(ln 2 / 2))), and
+/// the cascade is summed in dB on a 1/24-octave grid from 22 Hz to 22 kHz.
+double eqPeakGain(List<double> gains) {
+  final q = 1 / (2 * _sinh(math.ln2 / 2));
+  var peak = gains.fold<double>(0, math.max);
+  for (var k = -132; k <= 108; k++) {
+    final f = 1000 * math.pow(2, k / 24);
+    var db = 0.0;
+    for (final (i, g) in gains.indexed) {
+      if (g.abs() < 0.05) continue;
+      final a = math.pow(10, g / 40);
+      final w = f / eqBands[i];
+      final x = (1 - w * w) * (1 - w * w);
+      final up = x + math.pow(w * a / q, 2);
+      final down = x + math.pow(w / (a * q), 2);
+      db += 10 * math.log(up / down) / math.ln10;
+    }
+    peak = math.max(peak, db);
+  }
+  return peak;
+}
+
+double _sinh(double x) => (math.exp(x) - math.exp(-x)) / 2;
+
 /// The lavfi chain for [gains], or null when flat (no filter at all).
-/// The preamp is lowered by the largest boost so the EQ never clips.
+/// The preamp is lowered by the curve's peak ([eqPeakGain], rounded up to
+/// 0.1 dB) so the EQ never clips.
 String? lavfiFor(List<double> gains) {
   if (gains.every((g) => g.abs() < 0.05)) return null;
-  final boost = gains.fold<double>(0, math.max);
+  final boost = ((eqPeakGain(gains) - 1e-9) * 10).ceilToDouble() / 10;
   return [
     if (boost >= 0.05) 'volume=-${_num(boost)}dB',
     for (final (i, g) in gains.indexed)
@@ -157,11 +185,19 @@ class EqualizerService {
 
   Future<void> setEnabled(bool on) => _set(_state.copyWith(enabled: on));
 
-  /// Moves one band by hand: the curve is no longer a preset.
+  /// Moves one band by hand: the curve is no longer a preset. Saved and
+  /// applied once the band rests for [settle], so moving a slider re-inits
+  /// mpv's filter (on three players) once, not at every step; the
+  /// returned future completes when the latest curve is applied.
   Future<void> setGain(int band, double db) {
     final g = [..._state.gains]..[band] = db;
-    return _set(_state.copyWith(gains: _clean(g), preset: () => null));
+    return _set(_state.copyWith(gains: _clean(g), preset: () => null),
+        later: true);
   }
+
+  static const settle = Duration(milliseconds: 150);
+  Timer? _pending;
+  Completer<void>? _pendingDone;
 
   /// Picks a preset (built-in or custom) and turns the EQ on.
   Future<void> choose(String name) {
@@ -213,10 +249,36 @@ class EqualizerService {
     return n;
   }
 
-  Future<void> _set(EqState s, {bool force = false}) async {
+  Future<void> _set(EqState s, {bool force = false, bool later = false}) {
     _state = s;
     _changes.add(s);
-    if (!_loaded) return;
+    if (!_loaded) return Future.value();
+    if (later) {
+      _pending?.cancel();
+      final done = _pendingDone ??= Completer<void>();
+      _pending = Timer(settle, () => unawaited(_commitPending()));
+      return done.future;
+    }
+    return _commitPending(force: force);
+  }
+
+  /// Saves and applies the current state; whoever waits for an earlier,
+  /// pending change is done too (the current state includes it).
+  Future<void> _commitPending({bool force = false}) async {
+    _pending?.cancel();
+    _pending = null;
+    final done = _pendingDone;
+    _pendingDone = null;
+    try {
+      await _commit(_state, force: force);
+      done?.complete();
+    } catch (e, st) {
+      done?.completeError(e, st);
+      if (done == null) rethrow;
+    }
+  }
+
+  Future<void> _commit(EqState s, {bool force = false}) async {
     await repo.setPref(
         stateKey,
         jsonEncode(
@@ -230,5 +292,9 @@ class EqualizerService {
     }
   }
 
-  Future<void> dispose() => _changes.close();
+  Future<void> dispose() async {
+    // A band moved just before: its curve is kept and applied.
+    if (_pending != null) await _commitPending();
+    await _changes.close();
+  }
 }
