@@ -16,6 +16,7 @@ import '../library/content_store.dart';
 import '../library/importer.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
+import '../player/crossfade.dart';
 import '../player/equalizer.dart';
 import '../player/player_service.dart';
 import '../sync/credentials.dart';
@@ -39,6 +40,7 @@ class AppServices {
     this.sync,
     this.downloads,
     this.eq,
+    this.crossfade,
   });
 
   final PlatformPaths paths;
@@ -61,6 +63,9 @@ class AppServices {
 
   /// The equalizer (M4); null in tests that don't need it.
   final EqualizerService? eq;
+
+  /// Crossfade settings (M4); null in tests that don't need them.
+  final CrossfadeSettings? crossfade;
   final AppLog log;
   final TagReader tags;
 
@@ -68,6 +73,7 @@ class AppServices {
     required PlatformPaths paths,
     required AudioEngine engine,
     required AppLog log,
+    CrossfadeSettings? crossfade,
   }) async {
     final db = AppDatabase.file(File(p.join(paths.appSupport, 'snyby.db')));
     final identity = await DeviceIdentity.loadOrCreate(db);
@@ -86,6 +92,7 @@ class AppServices {
     final library = LibraryService(db: db, repo: repo, store: store);
     final player = PlayerService(
         repo: repo, engine: engine, resolvePath: library.resolvePath);
+    await crossfade?.load(repo);
     final eq = EqualizerService(repo, engine);
     await eq.load();
     final sync = SyncService(
@@ -125,6 +132,7 @@ class AppServices {
       sync: sync,
       downloads: downloads,
       eq: eq,
+      crossfade: crossfade,
     );
   }
 

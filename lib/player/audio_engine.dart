@@ -25,6 +25,10 @@ abstract class AudioEngine {
   Future<void> setRepeat(RepeatMode mode);
   Future<void> setVolume(double v); // 0..1
 
+  /// The album of each playlist entry (null: none), so a crossfade can
+  /// keep albums gapless (M4). Engines that never fade ignore it.
+  Future<void> setAlbumKeys(List<String?> keys);
+
   /// lavfi audio filter chain (equalizer, M4). `null` clears it.
   Future<void> setAudioFilter(String? lavfi);
   Future<void> dispose();
