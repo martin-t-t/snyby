@@ -12,6 +12,7 @@ import '../data/db/tables.dart';
 import '../data/repo/library_repository.dart';
 import '../import/import_service.dart';
 import '../import/sources.dart';
+import '../library/file_tag_writer.dart';
 import '../library/importer.dart';
 import '../sync/opt_out.dart';
 import 'dart_youtube.dart';
@@ -63,6 +64,7 @@ class Downloads {
     this.listReader,
     this.dartSoulseek,
     this.soulseekAccount,
+    this.fileTags,
     Fetcher? fetcher,
     this.mobile = false,
     Future<bool> Function()? onWifi,
@@ -75,6 +77,9 @@ class Downloads {
   final ToolManager? tools;
   final SoulseekService? soulseek;
   final UpgradeService? upgrade;
+
+  /// Writes library tags into the music files (PC only, M4 Task 5).
+  final FileTagWriter? fileTags;
 
   /// Fetches a chosen catalog song for "Pick another" (D7).
   final Future<void> Function(Track track, CatalogSong song)? replacer;
@@ -188,6 +193,15 @@ class Downloads {
       upgrade: upgrade,
       replacer: replace,
       listReader: YtDlpListReader(runner, () => tools.ensure(ToolId.ytDlp)),
+      fileTags: FileTagWriter(
+        db: importer.db,
+        repo: repo,
+        store: importer.store,
+        importer: importer,
+        runner: runner,
+        ffmpeg: () => tools.ensure(ToolId.ffmpeg),
+        jobsRoot: jobs,
+      ),
       fetcher: fetcher,
     );
   }

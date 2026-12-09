@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/library_repository.dart';
+import '../../library/file_tag_writer.dart';
 import '../../providers.dart';
 import '../widgets/uv_widgets.dart';
 
@@ -130,9 +131,33 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
       _error = null;
     });
     try {
-      await ref.read(repoProvider).editTags(
-          [for (final t in widget.tracks) t.id], _edit());
-      if (mounted) Navigator.of(context).pop(true);
+      final ids = [for (final t in widget.tracks) t.id];
+      await ref.read(repoProvider).editTags(ids, _edit());
+      // On the PC the files get the new tags too (A1); a failure keeps the
+      // library edit.
+      final writer = ref.read(servicesProvider).downloads?.fileTags;
+      String? failure;
+      var failed = 0;
+      if (writer != null) {
+        for (final id in ids) {
+          final r = await writer.writeTrack(id);
+          if (r.outcome == FileTagOutcome.failed) {
+            failed++;
+            failure ??= r.reason;
+          }
+        }
+      }
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop(true);
+      if (failed > 0) {
+        messenger?.showSnackBar(SnackBar(
+            content: Text(ids.length == 1
+                ? 'Saved in the library; the file could not be updated '
+                    '($failure).'
+                : 'Saved in the library; ${plural(failed, 'file')} could not '
+                    'be updated ($failure).')));
+      }
     } on TagEditException catch (e) {
       setState(() {
         _saving = false;
@@ -227,14 +252,19 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
             ? 'Fields showing “several values” stay as they are unless you '
                 'type in them. Titles and track numbers are edited one song '
                 'at a time. Changes sync to your other devices.'
-            : 'Saved in your library and synced to your other devices.',
+            : 'Saved in your library and synced to your other devices.'
+                ' On the PC the music file gets the new tags too.',
         size: 12);
     final cancel = TextButton(
         onPressed: _saving ? null : () => Navigator.of(context).pop(false),
         child: const Text('Cancel'));
     final save = FilledButton(
         onPressed: _saving ? null : _save,
-        child: Text(_many ? 'Save ${widget.tracks.length} songs' : 'Save'));
+        child: Text(_saving
+            ? 'Saving…'
+            : _many
+                ? 'Save ${widget.tracks.length} songs'
+                : 'Save'));
 
     final head = wide
         ? Row(children: [
