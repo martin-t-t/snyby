@@ -184,8 +184,38 @@ Uint8List zlibMessage(int code, void Function(SlskWriter w) body) {
   return message(code, (w) => w.bytes(z));
 }
 
-SlskReader inflate(SlskReader r) =>
-    SlskReader(Uint8List.fromList(ZLibCodec().decode(r.rest())));
+/// Largest payload a compressed message may inflate to. Compressed frames
+/// are capped at [maxMessageBytes], but zlib can expand them a thousandfold.
+const maxInflatedBytes = 32 * 1024 * 1024;
+
+/// Inflates the rest of [r], refusing ([FormatException]) output beyond
+/// [limit] bytes. Stops as soon as the limit is passed, so a small "zlib
+/// bomb" never gets fully expanded in memory.
+SlskReader inflate(SlskReader r, {int limit = maxInflatedBytes}) {
+  final out = _CappedBytes(limit);
+  final input = ZLibDecoder().startChunkedConversion(out);
+  input
+    ..add(r.rest())
+    ..close();
+  return SlskReader(out.bytes.takeBytes());
+}
+
+class _CappedBytes implements Sink<List<int>> {
+  _CappedBytes(this.limit);
+  final int limit;
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > limit) {
+      throw const FormatException('compressed message inflates too far');
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
+}
 
 // ------------------------------------------------------------ messages
 
