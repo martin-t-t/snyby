@@ -19,12 +19,21 @@ Moving from the zip to the installer keeps everything: both use the same library
 
 ## Where your data lives
 
+On first start SnyBy asks for your **music folder** (default `%USERPROFILE%\Music`). It is used exactly as you pick it.
+
 | What | Location |
 |---|---|
-| Music copied into the library | `%USERPROFILE%\Music\SnyBy\objects\…` |
+| Your own music | Anywhere in the music folder and its subfolders: SnyBy plays it where it is, with its tags and cover pictures |
+| Songs SnyBy saves (copied in, downloaded, received from your other devices) | In the music folder, as `Artist\Album\01 Title.ext` |
 | Database, logs, settings | `%APPDATA%\snyby` (Flutter application support folder) |
 
-Folders you add with **Add folder (keep files in place)** are only referenced: SnyBy never moves or deletes those files. If you delete a track that lives in a referenced folder, SnyBy only hides it. Use **Rescan** after adding files to the folder.
+SnyBy scans the music folder at each start and on **Import › Music folder › Rescan**: new, changed and removed files are picked up. It never moves, renames or deletes your own files there; deleting such a song in SnyBy only hides it. Files SnyBy saved itself are its own: it writes tags into them, and deletes them (and the folders this empties) when you delete the song. It never writes over a file that is already there (it adds " (2)" to its file's name instead).
+
+**Settings › Library › Library folder › Change…** picks another music folder. SnyBy restarts and moves the songs it saved into the new folder (sorted by artist and album); your own files stay where they are. If the move is interrupted, it carries on at the next start.
+
+Libraries set up with an earlier version (`%USERPROFILE%\Music\SnyBy\objects\…`) keep working as they are until you pick a music folder.
+
+Folders you add with **Add folder (keep files in place)** are only referenced, like your own files in the music folder: SnyBy never moves or deletes those files. Use **Rescan** after adding files to the folder.
 
 ## Syncing with your other devices
 

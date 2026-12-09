@@ -8,18 +8,22 @@ import 'package:pool/pool.dart';
 import '../core/hashing.dart';
 import '../data/db/database.dart';
 import '../library/content_store.dart';
+import '../library/store_names.dart';
 import 'opt_out.dart';
 
 final _log = Logger('sync.files');
 
 /// A file this device should fetch from a peer.
 class WantedFile {
-  const WantedFile(this.hash, this.ext, [this.size]);
+  const WantedFile(this.hash, this.ext, [this.size, this.name]);
   final String hash;
   final String ext;
 
   /// The size the track row gives, if known: a download may not exceed it.
   final int? size;
+
+  /// What the file is named after in a readable store (the track's tags).
+  final StoreName? name;
 }
 
 /// Downloads the content [hash] into [dest], failing (and deleting [dest])
@@ -60,7 +64,7 @@ class FileSync {
   final OptOut? optOut;
 
   /// Interrupted downloads, kept between syncs so they can resume.
-  String get partialDir => p.join(store.root, 'partial');
+  String get partialDir => p.join(store.workDir, 'partial');
 
   /// Live tracks with no local copy. A file on an unplugged drive still counts
   /// as a copy (`missing` rows are kept), so reconnecting a drive does not
@@ -69,7 +73,8 @@ class FileSync {
   Future<List<WantedFile>> wanted() async {
     final unwanted = await optOut?.unwantedTrackIds() ?? const <String>{};
     final rows = await db.customSelect(
-      'SELECT id, content_hash, file_ext, file_size FROM tracks t '
+      'SELECT id, content_hash, file_ext, file_size, title, artist, '
+      'album_artist, album, track_no, disc_no FROM tracks t '
       'WHERE deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files f '
       'WHERE f.content_hash = t.content_hash AND f.excluded = 0)',
       readsFrom: {db.tracks, db.localFiles},
@@ -77,8 +82,17 @@ class FileSync {
     return [
       for (final r in rows)
         if (!unwanted.contains(r.read<String>('id')))
-          WantedFile(r.read<String>('content_hash'), r.read<String>('file_ext'),
-              r.read<int>('file_size')),
+          WantedFile(
+              r.read<String>('content_hash'),
+              r.read<String>('file_ext'),
+              r.read<int>('file_size'),
+              StoreName(
+                  title: r.read<String>('title'),
+                  artist: r.read<String>('artist'),
+                  albumArtist: r.read<String>('album_artist'),
+                  album: r.read<String>('album'),
+                  trackNo: r.readNullable<int>('track_no'),
+                  discNo: r.readNullable<int>('disc_no'))),
     ];
   }
 
@@ -149,9 +163,11 @@ class FileSync {
       return;
     }
     final size = await part.length();
-    final dest = await store.addMove(part.path, f.hash, f.ext);
+    final placed = await store.put(part.path, f.hash, f.ext,
+        name: f.name, move: true);
+    final dest = store.resolveRelative(placed.path);
     await db.into(db.localFiles).insertOnConflictUpdate(LocalFilesCompanion.insert(
-          path: store.relativeObjectPath(f.hash, f.ext),
+          path: placed.path,
           contentHash: f.hash,
           source: 'store',
           size: size,
@@ -172,7 +188,7 @@ class FileSync {
   /// app) keeps its row and is tried again next time.
   Future<int> removeDeleted() async {
     final rows = await db.customSelect(
-      'SELECT f.path, f.source, t.content_hash, t.file_ext FROM local_files f '
+      'SELECT DISTINCT f.path, f.source FROM local_files f '
       'JOIN tracks t ON t.content_hash = f.content_hash '
       'WHERE t.deleted = 1 AND f.excluded = 0 AND NOT EXISTS '
       '(SELECT 1 FROM tracks l WHERE l.content_hash = t.content_hash '
@@ -196,8 +212,7 @@ class FileSync {
     for (final r in superseded) {
       final path = r.read<String>('path');
       try {
-        final file = File(store.resolveRelative(path));
-        if (await file.exists()) await file.delete();
+        await store.removeRelative(path);
       } on Object catch (e) {
         _log.warning('could not remove old store file $path: $e');
         continue;
@@ -209,9 +224,8 @@ class FileSync {
       final path = r.read<String>('path');
       if (r.read<String>('source') == 'store') {
         try {
-          await store.remove(
-              r.read<String>('content_hash'), r.read<String>('file_ext'));
-        } on FileSystemException catch (e) {
+          await store.removeRelative(path);
+        } on Object catch (e) {
           _log.warning('could not remove store file $path: $e');
           continue;
         }

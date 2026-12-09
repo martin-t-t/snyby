@@ -32,9 +32,19 @@ void main() {
     expect((await LibraryLocation(support.path).read()).chosen, isFalse);
   });
 
-  test('a picked folder gets a SnyBy folder inside', () {
-    expect(libraryFolderIn(p.join('D', 'Music')), p.join('D', 'Music', 'SnyBy'));
-    expect(libraryFolderIn(p.join('D', 'snyby')), p.join('D', 'snyby'));
+  test('a music folder is saved as such; older choices are not one',
+      () async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    await loc.write(const LibrarySetting(root: r'D:\Music', musicFolder: true));
+    final s = await loc.read();
+    expect(s.root, r'D:\Music');
+    expect(s.musicFolder, isTrue);
+    // A file written before the music folder existed.
+    File(p.join(tmp.path, 'support', 'library_location.json'))
+        .writeAsStringSync(r'{"root": "D:\\Music\\SnyBy"}');
+    final old = await loc.read();
+    expect(old.root, r'D:\Music\SnyBy');
+    expect(old.musicFolder, isFalse);
   });
 
   test('folder checks', () async {
@@ -42,6 +52,10 @@ void main() {
     expect(await checkLibraryFolder(from, from: from), contains('already'));
     expect(await checkLibraryFolder(p.join(from, 'objects', 'x'), from: from),
         contains('outside'));
+    expect(await checkLibraryFolder(p.join(from, '.snyby', 'x'), from: from),
+        contains('outside'));
+    // The music folder may hold the old library folder, and the other way.
+    expect(await checkLibraryFolder(tmp.path, from: from), isNull);
     expect(await checkLibraryFolder(p.join(tmp.path, 'new'), from: from), isNull);
     expect(Directory(p.join(tmp.path, 'new')).existsSync(), isTrue);
   });

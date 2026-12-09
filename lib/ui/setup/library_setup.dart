@@ -7,15 +7,39 @@ import 'package:path/path.dart' as p;
 
 import '../../app/theme.dart';
 import '../../core/library_location.dart';
+import '../../data/db/database.dart';
+import '../../library/library_move.dart';
 import '../widgets/uv_widgets.dart';
 
-/// Windows, before the library opens: asks where to keep the music the
-/// first time, and moves the files when the folder changed (Settings ›
+/// Moves SnyBy's files from one folder to the music folder (progress:
+/// files done, total).
+typedef LibraryMover = Future<void> Function(
+    String from, String to, void Function(int done, int total) onProgress);
+
+/// Windows, before the library opens: asks for the music folder the first
+/// time, and moves SnyBy's files when the folder changed (Settings ›
 /// Library folder). Returns when the library can open.
 Future<void> runLibrarySetupIfNeeded(String appSupport) async {
   final location = LibraryLocation(appSupport);
   final setting = await location.read();
   if (setting.chosen && setting.moveFrom == null) return;
+  // The move needs the index (names come from the tracks): the database
+  // opens for it alone, before the app does.
+  Future<void> mover(String from, String to,
+      void Function(int done, int total) onProgress) async {
+    final db = AppDatabase.file(File(p.join(appSupport, 'snyby.db')));
+    try {
+      await moveLibrary(
+          db: db,
+          from: from,
+          to: to,
+          journal: File(p.join(appSupport, 'library_move.journal')),
+          onProgress: onProgress);
+    } finally {
+      await db.close();
+    }
+  }
+
   final done = Completer<void>();
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -26,6 +50,7 @@ Future<void> runLibrarySetupIfNeeded(String appSupport) async {
       location: location,
       initial: setting,
       onDone: done.complete,
+      moveToMusicFolder: mover,
     ),
   ));
   await done.future;
@@ -38,6 +63,7 @@ class LibrarySetupPage extends StatefulWidget {
     required this.initial,
     required this.onDone,
     this.pickFolder,
+    this.moveToMusicFolder,
   });
 
   final LibraryLocation location;
@@ -47,12 +73,17 @@ class LibrarySetupPage extends StatefulWidget {
   /// The folder picker (a fake in tests).
   final Future<String?> Function()? pickFolder;
 
+  /// Moves SnyBy's files into a music folder ([LibrarySetting.musicFolder])
+  /// using the index. Without it (and for folders chosen before the music
+  /// folder existed) the `objects` folder moves as is ([moveStore]).
+  final LibraryMover? moveToMusicFolder;
+
   @override
   State<LibrarySetupPage> createState() => _LibrarySetupPageState();
 }
 
 class _LibrarySetupPageState extends State<LibrarySetupPage> {
-  late String _folder = LibraryLocation.defaultRoot();
+  late String _folder = LibraryLocation.defaultMusicFolder();
   String? _error;
   bool _moving = false;
   int _done = 0;
@@ -65,18 +96,19 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
     final from = widget.initial.moveFrom;
     final root = widget.initial.root;
     if (from != null && root != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _move(from, root));
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _move(from, root, musicFolder: widget.initial.musicFolder));
     }
   }
 
   Future<void> _choose() async {
     final picked = await (widget.pickFolder ??
         () async => (await FilePicker.pickDirectory(
-                dialogTitle: 'Where should SnyBy keep your music?'))
+                dialogTitle: 'Choose your music folder'))
             ?.toFilePath())();
     if (picked == null || !mounted) return;
     setState(() {
-      _folder = libraryFolderIn(picked);
+      _folder = picked;
       _error = null;
     });
   }
@@ -92,30 +124,38 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
     final old = LibraryLocation.defaultRoot();
     final hasOld = !p.equals(p.normalize(old), p.normalize(_folder)) &&
         await Directory(p.join(old, 'objects')).exists();
-    await widget.location
-        .write(LibrarySetting(root: _folder, moveFrom: hasOld ? old : null));
+    await widget.location.write(LibrarySetting(
+        root: _folder, moveFrom: hasOld ? old : null, musicFolder: true));
     if (hasOld) {
-      await _move(old, _folder);
+      await _move(old, _folder, musicFolder: true);
     } else {
       widget.onDone();
     }
   }
 
-  Future<void> _move(String from, String to) async {
+  Future<void> _move(String from, String to, {required bool musicFolder}) async {
     setState(() {
       _moving = true;
       _error = null;
     });
+    void progress(int done, int total) {
+      if (mounted) {
+        setState(() {
+          _done = done;
+          _total = total;
+        });
+      }
+    }
+
     try {
-      await moveStore(from, to, onProgress: (done, total) {
-        if (mounted) {
-          setState(() {
-            _done = done;
-            _total = total;
-          });
-        }
-      });
-      await widget.location.write(LibrarySetting(root: to));
+      final mover = widget.moveToMusicFolder;
+      if (musicFolder && mover != null) {
+        await mover(from, to, progress);
+      } else {
+        await moveStore(from, to, onProgress: progress);
+      }
+      await widget.location
+          .write(LibrarySetting(root: to, musicFolder: musicFolder));
       widget.onDone();
     } on Object catch (e) {
       // Nothing is lost: the move resumes at the next start or on retry.
@@ -138,7 +178,7 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: UvCard(gap: 12, children: [
-              const SectionTitle('Where should SnyBy keep your music?', size: 20),
+              const SectionTitle('Where is your music?', size: 20),
               if (_moving) ...[
                 MutedText(
                     _total == 0
@@ -152,8 +192,11 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                     size: 12),
               ] else ...[
                 const MutedText(
-                    'Songs you import or download are stored in this folder. '
-                    'You can change it later in Settings › Library folder.',
+                    'SnyBy plays the songs in this folder and all its '
+                    'subfolders, where they are. Songs you import, download '
+                    'or get from your other devices are saved here too, '
+                    'sorted by artist and album. You can change it later in '
+                    'Settings › Library folder.',
                     size: 14),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -177,7 +220,8 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                   FilledButton(
                     onPressed: from == null
                         ? _confirm
-                        : () => _move(from, widget.initial.root!),
+                        : () => _move(from, widget.initial.root!,
+                            musicFolder: widget.initial.musicFolder),
                     child: Text(from == null ? 'Use this folder' : 'Try again'),
                   ),
                 ]),

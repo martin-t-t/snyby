@@ -7,10 +7,19 @@ import 'library_location.dart';
 
 /// Where SnyBy keeps its files on the current platform.
 class PlatformPaths {
-  PlatformPaths({required this.libraryRoot, required this.appSupport});
+  PlatformPaths(
+      {required this.libraryRoot,
+      required this.appSupport,
+      this.musicFolder = false});
 
-  /// Content store root (`objects/`, `Inbox/` on iOS).
+  /// Content store root (`objects/`, `Inbox/` on iOS), or the user's music
+  /// folder ([musicFolder]).
   final String libraryRoot;
+
+  /// Windows: [libraryRoot] is the music folder the user chose. It is
+  /// scanned like an added folder and SnyBy's files go in it by artist and
+  /// album ([LibrarySetting.musicFolder]).
+  final bool musicFolder;
 
   /// Database, logs, identity.
   final String appSupport;
@@ -20,10 +29,12 @@ class PlatformPaths {
   static Future<PlatformPaths> resolve() async {
     final support = (await getApplicationSupportDirectory()).path;
     final String root;
+    var musicFolder = false;
     if (Platform.isWindows) {
       // Chosen on first start (LibrarySetup), else the old default.
-      root = (await LibraryLocation(support).read()).root ??
-          LibraryLocation.defaultRoot();
+      final setting = await LibraryLocation(support).read();
+      root = setting.root ?? LibraryLocation.defaultRoot();
+      musicFolder = setting.root != null && setting.musicFolder;
     } else {
       root = p.join((await getApplicationDocumentsDirectory()).path, 'SnyBy');
     }
@@ -31,7 +42,8 @@ class PlatformPaths {
     if (Platform.isIOS) {
       await Directory(p.join(root, 'Inbox')).create(recursive: true);
     }
-    return PlatformPaths(libraryRoot: root, appSupport: support);
+    return PlatformPaths(
+        libraryRoot: root, appSupport: support, musicFolder: musicFolder);
   }
 
   /// Converts a store path relative to [libraryRoot] (POSIX separators, as

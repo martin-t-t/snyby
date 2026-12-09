@@ -10,13 +10,19 @@ final _log = Logger('library_location');
 /// file next to the database (not in it: it is needed before the library
 /// opens, and the files must move while nothing uses them).
 class LibrarySetting {
-  const LibrarySetting({this.root, this.moveFrom});
+  const LibrarySetting({this.root, this.moveFrom, this.musicFolder = false});
 
   /// The chosen folder; null until the user chose one.
   final String? root;
 
   /// The previous folder while its files still have to move to [root].
   final String? moveFrom;
+
+  /// [root] is the user's music folder, used as chosen: it is scanned like
+  /// an added folder, and SnyBy's own files go in it as `Artist\Album\NN
+  /// Title.ext`. False for folders chosen before (a "SnyBy" folder holding
+  /// `objects\`), which keep working as they are until another is chosen.
+  final bool musicFolder;
 
   bool get chosen => root != null;
 }
@@ -31,12 +37,18 @@ class LibraryLocation {
   static String defaultRoot() =>
       p.join(Platform.environment['USERPROFILE'] ?? '', 'Music', 'SnyBy');
 
+  /// `%USERPROFILE%\Music`: offered on first start.
+  static String defaultMusicFolder() =>
+      p.join(Platform.environment['USERPROFILE'] ?? '', 'Music');
+
   Future<LibrarySetting> read() async {
     try {
       if (!await _file.exists()) return const LibrarySetting();
       final j = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
       return LibrarySetting(
-          root: j['root'] as String?, moveFrom: j['moveFrom'] as String?);
+          root: j['root'] as String?,
+          moveFrom: j['moveFrom'] as String?,
+          musicFolder: j['musicFolder'] == true);
     } on Object catch (e) {
       _log.warning('unreadable library location, asking again: $e');
       return const LibrarySetting();
@@ -49,15 +61,11 @@ class LibraryLocation {
     await tmp.writeAsString(jsonEncode({
       'root': s.root,
       if (s.moveFrom != null) 'moveFrom': s.moveFrom,
+      if (s.musicFolder) 'musicFolder': true,
     }));
     await tmp.rename(_file.path);
   }
 }
-
-/// The library folder for a folder the user picked: a "SnyBy" folder in
-/// it, unless it is one already.
-String libraryFolderIn(String picked) =>
-    p.basename(picked).toLowerCase() == 'snyby' ? picked : p.join(picked, 'SnyBy');
 
 /// Why [to] cannot hold the library (null: it can). [from] is the current
 /// folder.
@@ -66,7 +74,8 @@ Future<String?> checkLibraryFolder(String to, {String? from}) async {
   if (from != null) {
     final current = p.normalize(p.absolute(from));
     if (p.equals(target, current)) return 'This is already the library folder.';
-    if (p.isWithin(p.join(current, 'objects'), target)) {
+    if (p.isWithin(p.join(current, 'objects'), target) ||
+        p.isWithin(p.join(current, '.snyby'), target)) {
       return 'Choose a folder outside the current library.';
     }
   }
@@ -123,14 +132,15 @@ Future<int> moveStore(String from, String to,
     }
     onProgress?.call(++done, files.length);
   }
-  await _removeEmptyDirs(src);
+  await removeEmptyDirs(src);
   return done;
 }
 
-Future<void> _removeEmptyDirs(Directory d) async {
+/// Deletes the empty folders under [d], and [d] if that leaves it empty.
+Future<void> removeEmptyDirs(Directory d) async {
   if (!await d.exists()) return;
   await for (final e in d.list(followLinks: false)) {
-    if (e is Directory) await _removeEmptyDirs(e);
+    if (e is Directory) await removeEmptyDirs(e);
   }
   if (await d.list().isEmpty) await d.delete();
 }

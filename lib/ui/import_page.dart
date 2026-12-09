@@ -4,9 +4,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../app/theme.dart';
 import '../library/importer.dart';
+import '../library/music_folder_scan.dart';
 import '../providers.dart';
 import 'widgets/uv_widgets.dart';
 
@@ -55,6 +57,14 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         ?.toFilePath();
     if (dir == null) return;
     final s = ref.read(servicesProvider);
+    final music = s.musicScan;
+    if (mode == ImportMode.reference &&
+        music != null &&
+        p.equals(p.normalize(dir), p.normalize(music.root))) {
+      // The music folder is scanned already.
+      await music.run();
+      return;
+    }
     if (mode == ImportMode.reference) {
       await s.addImportRoot(dir);
       ref.invalidate(_rootsProvider);
@@ -96,6 +106,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final roots = ref.watch(_rootsProvider).value ?? [];
     int count(ImportStatus st) => _counts[st] ?? 0;
     final failed = _failed;
+    final s = ref.watch(servicesProvider);
     final wide = isWide(context);
     final pad = pagePadding(context);
 
@@ -116,8 +127,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         _SourceCard(
           icon: Icons.download_rounded,
           title: 'Copy into library',
-          text: 'Files are copied into the SnyBy library folder, so they stay '
-              'available even if the original folder moves.',
+          text: s.musicScan != null
+              ? 'Files are copied into your music folder, sorted by artist '
+                  'and album, so they stay available even if the original '
+                  'folder moves.'
+              : 'Files are copied into the SnyBy library folder, so they '
+                  'stay available even if the original folder moves.',
           button: OutlinedButton.icon(
             onPressed: _busy ? null : () => _addFolder(ImportMode.copy),
             icon: const Icon(Icons.add_rounded, size: 18),
@@ -221,6 +236,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               ]),
           ]),
         ],
+        if (s.musicScan case final music?) ...[
+          const SizedBox(height: 24),
+          const SectionTitle('Music folder'),
+          const SizedBox(height: 8),
+          MusicFolderRow(scan: music),
+        ],
         if (Platform.isWindows) ...[
           const SizedBox(height: 24),
           const SectionTitle('Referenced folders'),
@@ -302,5 +323,77 @@ class _SourceCard extends StatelessWidget {
       MutedText(text),
       Align(alignment: Alignment.centerLeft, child: button),
     ]);
+  }
+}
+
+/// The Windows music folder: its path, the scan's progress and Rescan.
+class MusicFolderRow extends StatelessWidget {
+  const MusicFolderRow({super.key, required this.scan});
+
+  final MusicFolderScan scan;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<MusicScanState>(
+      valueListenable: scan.state,
+      builder: (context, st, _) {
+        final pr = st.progress;
+        final String status;
+        if (st.running) {
+          status = pr == null || pr.total == 0
+              ? 'Looking for songs…'
+              : 'Adding songs… ${pr.processed} of ${pr.total}';
+        } else if (st.error != null) {
+          status = 'The scan stopped: ${st.error}';
+        } else if (pr != null) {
+          status = pr.total == 0
+              ? 'Up to date'
+              : '${pr.total} new or changed files added';
+        } else {
+          status = 'Songs in this folder and its subfolders play where they are.';
+        }
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Uv.border))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const Icon(Icons.library_music_outlined, color: Uv.muted, size: 20),
+              const SizedBox(width: 14),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(scan.root,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w500)),
+                    MutedText(status, size: 12),
+                  ])),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14)),
+                onPressed: st.running ? null : scan.run,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Rescan'),
+              ),
+            ]),
+            if (st.running) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(4),
+                value: pr == null || pr.total == 0
+                    ? null
+                    : pr.processed / pr.total,
+              ),
+            ],
+          ]),
+        );
+      },
+    );
   }
 }

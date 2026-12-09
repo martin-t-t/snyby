@@ -120,12 +120,22 @@ class OptOut {
         kept++;
         continue;
       }
-      await store.remove(t.contentHash, t.fileExt);
-      await (db.delete(db.localFiles)
+      final rows = await (db.select(db.localFiles)
             ..where((f) =>
                 f.contentHash.equals(t.contentHash) & f.source.equals('store')))
-          .go();
-      removed++;
+          .get();
+      var all = true;
+      for (final r in rows) {
+        try {
+          await store.removeRelative(r.path);
+        } on Object catch (_) {
+          all = false; // open elsewhere: tried again next time
+          continue;
+        }
+        await (db.delete(db.localFiles)..where((f) => f.path.equals(r.path)))
+            .go();
+      }
+      if (all) removed++;
     }
     return (removed: removed, kept: kept);
   }

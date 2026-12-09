@@ -15,6 +15,7 @@ import '../download/downloads.dart';
 import '../download/fetcher.dart';
 import '../library/content_store.dart';
 import '../library/importer.dart';
+import '../library/music_folder_scan.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
 import '../player/crossfade.dart';
@@ -44,6 +45,7 @@ class AppServices {
     this.eq,
     this.crossfade,
     this.updates,
+    this.musicScan,
   });
 
   final PlatformPaths paths;
@@ -72,6 +74,10 @@ class AppServices {
 
   /// Update check and install (Windows, M4); null elsewhere and in tests.
   final UpdateService? updates;
+
+  /// Scans the Windows music folder; null when the library is not one
+  /// ([PlatformPaths.musicFolder]) and in tests.
+  final MusicFolderScan? musicScan;
   final AppLog log;
   final TagReader tags;
 
@@ -92,7 +98,7 @@ class AppServices {
     final clock = HlcClock(identity.deviceId);
     await LibraryRepository.seedClock(db, clock);
     final repo = LibraryRepository(db, clock, deviceId: identity.deviceId);
-    final store = ContentStore(paths.libraryRoot);
+    final store = ContentStore(paths.libraryRoot, readable: paths.musicFolder);
     final tags = MetadataTagReader();
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
@@ -163,6 +169,9 @@ class AppServices {
       eq: eq,
       crossfade: crossfade,
       updates: updates,
+      musicScan: paths.musicFolder
+          ? MusicFolderScan(importer, paths.libraryRoot)
+          : null,
     );
   }
 

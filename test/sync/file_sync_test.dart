@@ -287,4 +287,49 @@ void main() {
         contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
     expect((await sync.wanted()).map((w) => w.hash), [hashOf(1)]);
   });
+
+  test('music folder: a synced file is named after its track, and goes '
+      'with its emptied folders when the song is deleted', () async {
+    final music = p.join(tmp.path, 'Music');
+    final readable = FileSync(
+        db: db, store: ContentStore(music, readable: true));
+    final t = await repo.createTrack(NewTrack(
+        contentHash: hashOf(0),
+        title: 'Last Regrets',
+        artist: 'Kanon',
+        album: 'Last Regrets／ Kaze no Tadoritsuku Basho',
+        trackNo: 1,
+        fileExt: 'mp3',
+        fileSize: 2000));
+    // A user's file already has that name: it is not overwritten.
+    final theirs = File(p.join(music, 'Kanon',
+        'Last Regrets／ Kaze no Tadoritsuku Basho', '01 Last Regrets.mp3'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('mine');
+    expect((await readable.download(fetch)).downloaded, 1);
+    final row = (await db.select(db.localFiles).get()).single;
+    expect(row.path,
+        'Kanon/Last Regrets／ Kaze no Tadoritsuku Basho/01 Last Regrets (2).mp3');
+    final file = File(readable.store.resolveRelative(row.path));
+    expect(await file.readAsBytes(), content(0));
+    expect(theirs.readAsStringSync(), 'mine');
+    // Partial downloads stay out of the scanned folders.
+    expect(p.isWithin(p.join(music, '.snyby'), readable.partialDir), isTrue);
+
+    await repo.deleteTrack(t.id);
+    expect(await readable.removeDeleted(), 1);
+    expect(file.existsSync(), isFalse);
+    expect(theirs.readAsStringSync(), 'mine');
+    expect(await db.select(db.localFiles).get(), isEmpty);
+
+    // A file nothing uses any more (rewritten elsewhere) goes the same way.
+    final orphan = File(p.join(music, 'Other', 'Album', '01 X.mp3'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(content(5));
+    await addLocal(5, 'store', path: 'Other/Album/01 X.mp3');
+    expect(await readable.removeDeleted(), 1);
+    expect(orphan.existsSync(), isFalse);
+    expect(Directory(p.join(music, 'Other')).existsSync(), isFalse);
+    expect(Directory(music).existsSync(), isTrue);
+  });
 }

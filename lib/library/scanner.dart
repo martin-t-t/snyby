@@ -20,9 +20,12 @@ class Scanner {
 
   /// All audio files under [root] (recursive, no symlinks, hidden entries
   /// skipped). Entries with `(size, mtime)` equal to [known]`[path]` are
-  /// skipped. Unreadable entries are logged and skipped.
+  /// skipped, and so are [skip] paths (as [p.canonicalize] gives them: SnyBy's
+  /// own files when the folder is the music folder). Unreadable entries are
+  /// logged and skipped.
   Stream<FileCandidate> scan(String root,
-      {Map<String, (int, int)> known = const {}}) async* {
+      {Map<String, (int, int)> known = const {},
+      Set<String> skip = const {}}) async* {
     final dir = Directory(root);
     if (!await dir.exists()) return;
     final entries = dir.list(recursive: true, followLinks: false).handleError(
@@ -34,6 +37,7 @@ class Scanner {
       if (p.split(rel).any((part) => part.startsWith('.'))) continue;
       final ext = p.extension(entity.path).replaceFirst('.', '');
       if (!ContentStore.isAudioExtension(ext)) continue;
+      if (skip.isNotEmpty && skip.contains(p.canonicalize(entity.path))) continue;
       try {
         final stat = await entity.stat();
         final mtime = stat.modified.millisecondsSinceEpoch;

@@ -178,15 +178,17 @@ class _LogsPage extends StatelessWidget {
       );
 }
 
-/// Settings › Library folder › Change… (Windows): the files move when SnyBy
-/// starts again, before the library opens.
+/// Settings › Library folder › Change… (Windows): the picked folder becomes
+/// the music folder as is; SnyBy's own files move into it when SnyBy
+/// starts again, before the library opens. The user's files stay put.
 Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
   final picked = (await FilePicker.pickDirectory(
-          dialogTitle: 'Where should SnyBy keep your music?'))
+          dialogTitle: 'Choose your music folder'))
       ?.toFilePath();
   if (picked == null || !context.mounted) return;
+  // Used as picked (no "SnyBy" folder inside any more).
   final from = s.paths.libraryRoot;
-  final to = libraryFolderIn(picked);
+  final to = picked;
   final error = await checkLibraryFolder(to, from: from);
   if (!context.mounted) return;
   if (error != null) {
@@ -206,21 +208,24 @@ Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
   final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-            title: const Text('Move your music?'),
-            content: Text('SnyBy restarts, then moves your music to\n$to\n\n'
-                'Folders you added with "Add a folder" stay where they are.'),
+            title: const Text('Use this music folder?'),
+            content: Text('SnyBy restarts, then plays the songs in\n$to\n'
+                'and its subfolders. The songs SnyBy saved itself move '
+                'there, sorted by artist and album.\n\n'
+                'Your own files, and folders you added with "Add a folder", '
+                'stay where they are.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
                   child: const Text('Cancel')),
               FilledButton(
                   onPressed: () => Navigator.pop(c, true),
-                  child: const Text('Restart and move')),
+                  child: const Text('Restart')),
             ],
           ));
   if (ok != true) return;
   await LibraryLocation(s.paths.appSupport)
-      .write(LibrarySetting(root: to, moveFrom: from));
+      .write(LibrarySetting(root: to, moveFrom: from, musicFolder: true));
   await restartSnyBy(s);
 }
 

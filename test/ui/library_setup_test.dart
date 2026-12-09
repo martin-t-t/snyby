@@ -23,7 +23,7 @@ void main() {
     }
   }
 
-  testWidgets('first start: choose a folder, it is saved', (tester) async {
+  testWidgets('first start: the music folder is used as picked', (tester) async {
     final loc = LibraryLocation(p.join(tmp.path, 'support'));
     var done = false;
     await tester.pumpWidget(MaterialApp(
@@ -34,16 +34,18 @@ void main() {
         pickFolder: () async => p.join(tmp.path, 'Music'),
       ),
     ));
-    expect(find.text('Where should SnyBy keep your music?'), findsOneWidget);
+    expect(find.text('Where is your music?'), findsOneWidget);
     await tester.tap(find.text('Choose another folder…'));
     await settle(tester);
-    expect(find.text(p.join(tmp.path, 'Music', 'SnyBy')), findsOneWidget);
+    // No "SnyBy" folder added any more.
+    expect(find.text(p.join(tmp.path, 'Music')), findsOneWidget);
     await tester.tap(find.text('Use this folder'));
     await settle(tester, until: () => done);
     expect(done, isTrue);
     final saved = await tester.runAsync(loc.read);
-    expect(saved!.root, p.join(tmp.path, 'Music', 'SnyBy'));
+    expect(saved!.root, p.join(tmp.path, 'Music'));
     expect(saved.moveFrom, isNull);
+    expect(saved.musicFolder, isTrue);
   });
 
   testWidgets('after a change in Settings, the files move', (tester) async {
@@ -67,5 +69,59 @@ void main() {
     final saved = await tester.runAsync(loc.read);
     expect(saved!.moveFrom, isNull);
     expect(saved.root, to);
+    expect(saved.musicFolder, isFalse);
+  });
+
+  testWidgets('a change to a music folder moves with the index',
+      (tester) async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    final from = p.join(tmp.path, 'old');
+    final to = p.join(tmp.path, 'Music');
+    final calls = <(String, String)>[];
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: LibrarySetupPage(
+        location: loc,
+        initial: LibrarySetting(root: to, moveFrom: from, musicFolder: true),
+        onDone: () => done = true,
+        moveToMusicFolder: (f, t, onProgress) async {
+          calls.add((f, t));
+          onProgress(1, 1);
+        },
+      ),
+    ));
+    await settle(tester, until: () => done);
+    expect(done, isTrue);
+    expect(calls, [(from, to)]);
+    final saved = await tester.runAsync(loc.read);
+    expect(saved!.moveFrom, isNull);
+    expect(saved.root, to);
+    expect(saved.musicFolder, isTrue);
+  });
+
+  testWidgets('a failed move says so and can be tried again', (tester) async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    final from = p.join(tmp.path, 'old');
+    final to = p.join(tmp.path, 'Music');
+    var tries = 0;
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: LibrarySetupPage(
+        location: loc,
+        initial: LibrarySetting(root: to, moveFrom: from, musicFolder: true),
+        onDone: () => done = true,
+        moveToMusicFolder: (f, t, onProgress) async {
+          if (++tries == 1) throw const FileSystemException('disk full');
+        },
+      ),
+    ));
+    await settle(tester, until: () => tries == 1);
+    await settle(tester);
+    expect(find.textContaining('Moving your music stopped'), findsOneWidget);
+    expect(done, isFalse);
+    await tester.tap(find.text('Try again'));
+    await settle(tester, until: () => done);
+    expect(tries, 2);
+    expect(done, isTrue);
   });
 }

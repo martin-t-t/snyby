@@ -92,6 +92,9 @@ Future<void> main() async {
     }
   }
 
+  // The music folder: new, changed and removed files since last time.
+  unawaited(services.musicScan?.run());
+
   final downloads = services.downloads;
   if (downloads != null) {
     unawaited(downloads.start().catchError((Object e, StackTrace st) {
