@@ -53,4 +53,40 @@ void main() {
 
     await disposeTestServices(tester, s);
   });
+
+  testWidgets('a long preset name fits a 375-px phone', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const name = 'My very long preset name for the car on Sunday mornings';
+    final s = (await tester.runAsync(() async {
+      final (b, _) = await buildTestServices();
+      final eq = EqualizerService(b.repo, FilterEngine());
+      await eq.load();
+      await eq.saveCustom(name);
+      return AppServices(
+          paths: b.paths, db: b.db, identity: b.identity, repo: b.repo,
+          store: b.store, importer: b.importer, library: b.library,
+          player: b.player, log: b.log, tags: b.tags,
+          credentials: b.credentials, eq: eq);
+    }))!;
+    for (final title in [true, false]) {
+      await tester.pumpWidget(scoped(
+          s,
+          MaterialApp(
+              home: Scaffold(
+                  body: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: EqualizerPanel(title: title))))));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump();
+      }
+      expect(tester.takeException(), isNull, reason: 'title: $title');
+      expect(find.text(name), findsOneWidget);
+      expect(tester.getRect(find.byType(Switch)).right, lessThanOrEqualTo(375));
+    }
+    await disposeTestServices(tester, s);
+  });
 }

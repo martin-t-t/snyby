@@ -17,6 +17,10 @@ String formatListening(int ms) {
   return h > 0 ? '$h h $m min' : '$m min';
 }
 
+/// How many recent plays the page shows: the same with or without plays in
+/// the period. [StatsRepository.recentCount] loads the most of these.
+int _recentShown(bool wide) => wide ? 5 : 10;
+
 const _periodLabels = {
   StatsPeriod.week: ('This week', 'Week'),
   StatsPeriod.month: ('This month', 'Month'),
@@ -77,7 +81,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         _Empty(period: _period),
         if (s.recent.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _Recent(s.recent.take(wide ? 8 : 5).toList()),
+          _Recent(s.recent.take(_recentShown(wide)).toList()),
         ],
       ];
     } else {
@@ -125,7 +129,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _TopAlbums(s.topAlbums.take(6).toList())),
           const SizedBox(width: 16),
-          Expanded(child: _Recent(s.recent.take(5).toList())),
+          Expanded(child: _Recent(s.recent.take(_recentShown(true)).toList())),
         ]),
       ];
 
@@ -143,7 +147,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         const SizedBox(height: 16),
         _TopAlbums(s.topAlbums.take(6).toList()),
         const SizedBox(height: 16),
-        _Recent(s.recent.take(10).toList()),
+        _Recent(s.recent.take(_recentShown(false)).toList()),
       ];
 }
 
@@ -261,7 +265,9 @@ class _RankRow extends StatelessWidget {
   final String title;
   final String sub;
   final String trailing;
-  final VoidCallback onTap;
+
+  /// Null: not a link.
+  final VoidCallback? onTap;
   final bool top;
 
   @override
@@ -365,9 +371,13 @@ class _TopArtists extends StatelessWidget {
               title: a.name,
               sub: plural(a.plays, 'play'),
               trailing: formatListening(a.listenedMs),
-              onTap: () => context.go(Uri(
-                  path: '/library/artist',
-                  queryParameters: {'name': a.name}).toString()),
+              // The artist page lists the songs whose artist is exactly
+              // this name; without one, no link to an empty page.
+              onTap: a.page == null
+                  ? null
+                  : () => context.go(Uri(
+                      path: '/library/artist',
+                      queryParameters: {'name': a.page!}).toString()),
             ),
         ],
       );
@@ -379,13 +389,18 @@ class _TopAlbums extends StatelessWidget {
   final List<AlbumStat> albums;
 
   @override
-  Widget build(BuildContext context) => UvCard(
+  Widget build(BuildContext context) {
+    // Cover, gap and two lines of text, as large as the text is set.
+    final scale = MediaQuery.textScalerOf(context);
+    final height =
+        104 + 6 + (scale.scale(13) + scale.scale(12)) * 1.6 + 8;
+    return UvCard(
         padding: const EdgeInsets.all(16),
         gap: 12,
         children: [
           const SectionTitle('Top albums'),
           SizedBox(
-            height: 160,
+            height: height,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: albums.length,
@@ -426,6 +441,7 @@ class _TopAlbums extends StatelessWidget {
           ),
         ],
       );
+  }
 }
 
 class _Recent extends ConsumerWidget {

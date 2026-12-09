@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import '../db/database.dart';
@@ -13,10 +15,16 @@ class SongStat {
 }
 
 class ArtistStat {
-  const ArtistStat(this.name, this.plays, this.listenedMs);
+  const ArtistStat(this.name, this.plays, this.listenedMs, {this.page});
   final String name;
   final int plays;
   final int listenedMs;
+
+  /// The library's artist page with these songs (its `artist` key), null
+  /// when there is none: the library groups by the artist field, the stats
+  /// by album artist ("Various Artists", "Daft Punk" for "Daft Punk,
+  /// Pharrell Williams" only).
+  final String? page;
 }
 
 class AlbumStat {
@@ -92,7 +100,9 @@ class StatsRepository {
   final DateTime Function() _now;
 
   static const topCount = 10;
-  static const recentCount = 100;
+
+  /// As many recent plays as the page shows (10 on a phone).
+  static const recentCount = 10;
 
   /// Local midnight starting [period]: weeks start on Monday.
   static DateTime? periodStart(StatsPeriod period, DateTime now) {
@@ -166,19 +176,72 @@ class StatsRepository {
       songs: songs.length,
       artists: artists.length,
       topSongs: songs.take(topCount).toList(),
-      topArtists: topArtists.take(topCount).toList(),
+      topArtists: await _withPages(topArtists.take(topCount).toList()),
       topAlbums: topAlbums.take(topCount).toList(),
       recent: await _recent(),
     );
   }
 
-  /// [summary], again whenever plays, tracks or devices change.
-  Stream<StatsSummary> watch(StatsPeriod period) async* {
-    yield await summary(period);
-    await for (final _ in db.tableUpdates(TableUpdateQuery.onAllTables(
-        [db.plays, db.tracks, db.trackPlayCounts, db.trustedDevices]))) {
-      yield await summary(period);
+  /// [summary], again when plays, tracks or devices change: a burst of
+  /// writes (an import, a sync) gives one new summary, [debounce] after the
+  /// last one, and a summary overtaken by newer writes is dropped.
+  Stream<StatsSummary> watch(StatsPeriod period,
+      {Duration debounce = const Duration(milliseconds: 500)}) {
+    late final StreamController<StatsSummary> out;
+    StreamSubscription<Set<TableUpdate>>? changes;
+    Timer? timer;
+    var run = 0;
+
+    Future<void> compute() async {
+      final mine = ++run;
+      try {
+        final s = await summary(period);
+        if (mine == run && !out.isClosed) out.add(s);
+      } on Object catch (e, st) {
+        if (mine == run && !out.isClosed) out.addError(e, st);
+      }
     }
+
+    out = StreamController<StatsSummary>(
+      onListen: () {
+        unawaited(compute());
+        changes = db
+            .tableUpdates(TableUpdateQuery.onAllTables(
+                [db.plays, db.tracks, db.trackPlayCounts, db.trustedDevices]))
+            .listen((_) {
+          timer?.cancel();
+          timer = Timer(debounce, () => unawaited(compute()));
+        });
+      },
+      onCancel: () async {
+        timer?.cancel();
+        run++;
+        await changes?.cancel();
+      },
+    );
+    return out.stream;
+  }
+
+  static final _various = RegExp(r'^various( artists)?$', caseSensitive: false);
+
+  /// [artists] with their library page, when the library has one.
+  Future<List<ArtistStat>> _withPages(List<ArtistStat> artists) async {
+    final names = [
+      for (final a in artists)
+        if (!_various.hasMatch(a.name)) a.name,
+    ];
+    if (names.isEmpty) return artists;
+    final rows = await db.customSelect(
+        'SELECT DISTINCT artist FROM tracks WHERE deleted = 0 AND artist IN '
+        '(${List.filled(names.length, '?').join(', ')})',
+        variables: [for (final n in names) Variable.withString(n)],
+        readsFrom: {db.tracks}).get();
+    final pages = {for (final r in rows) r.read<String>('artist')};
+    return [
+      for (final a in artists)
+        ArtistStat(a.name, a.plays, a.listenedMs,
+            page: pages.contains(a.name) ? a.name : null),
+    ];
   }
 
   static int Function(T, T) _byPlays<T>(int Function(T) plays,
