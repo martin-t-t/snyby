@@ -10,7 +10,7 @@ SnyBy is a free music player for **Windows** and **iPhone**. Your music lives on
 | M2 | Peer-to-peer Wi-Fi sync with QR pairing | Built (v0.2.0); device acceptance pending ([checklist](docs/m2-acceptance.md)) |
 | M3a | Search and download (YouTube Music, Soulseek upgrades to FLAC / MP3 320), import from Spotify, Deezer, YouTube Music, Bandcamp, SoundCloud and CSV; the iPhone's songs are downloaded by the PC | Built (v0.3.0); device acceptance pending ([checklist](docs/m3-acceptance.md)) |
 | M3b | The iPhone downloads by itself (YouTube Music in Dart, Soulseek upgrades on Wi-Fi), the PC takes what it cannot get | Built (v0.4.0); device acceptance pending ([checklist](docs/m3-acceptance.md#m3b-acceptance-checklist-iphone)) |
-| M4 | EQ, crossfade, MusicBrainz metadata lookup | Planned |
+| M4 | EQ and crossfade, tag editor (written into the files on the PC) with MusicBrainz lookup and covers, stats, Windows installer with in-app updates, SideStore source for the iPhone | Built (v0.5.0); device acceptance pending ([checklist](docs/m4-acceptance.md)) |
 
 The full design is in [docs/specs/2026-12-07-snyby-design.md](docs/specs/2026-12-07-snyby-design.md).
 
@@ -34,12 +34,18 @@ If your network blocks device discovery, add the other device by its IP address 
 
 See [docs/install-windows.md](docs/install-windows.md#downloads-m3) for the tools SnyBy installs, the Soulseek port and how to import long Spotify playlists.
 
+## Sound, tags and stats
+
+- **Sound:** a 10-band equalizer with presets and your own curves, and crossfade (1–12 s, albums stay gapless), in *Settings › Sound* or from Now Playing. Both are per device.
+- **Edit tags:** *Edit tags* on a song, several songs or an album. Edits sync to every device; on the PC they are also written into the music file (files in your own folders only if you turn that on). *Find on MusicBrainz* fills in the details, and the PC can change covers.
+- **Stats:** top songs, artists and albums for this week, month, year and all time, listening time and recently played, from every device.
+
 ## Install
 
-- Windows: [docs/install-windows.md](docs/install-windows.md)
-- iPhone (sideloaded with SideStore, no Mac needed): [docs/install-ios.md](docs/install-ios.md)
+- Windows (installer with automatic updates, or a portable zip): [docs/install-windows.md](docs/install-windows.md)
+- iPhone (sideloaded with SideStore, no Mac needed; add the SnyBy source for updates): [docs/install-ios.md](docs/install-ios.md)
 
-Builds come from the GitHub Actions `release` workflow and are attached to each GitHub Release. The repository is private: log in to GitHub to download them.
+Builds come from the GitHub Actions `release` workflow and are attached to each GitHub Release.
 
 ## Legal
 

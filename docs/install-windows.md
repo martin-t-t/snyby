@@ -1,9 +1,21 @@
 # Installing SnyBy on Windows
 
-1. Open the repository's **Releases** page and download `SnyBy-windows.zip` from the latest release.
-2. Extract the zip anywhere you like, for example `C:\Apps\SnyBy`. Keep all files together; `snyby.exe` needs the DLLs next to it.
-3. Run `snyby.exe`.
-4. The build is not code-signed, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway**. You only need to do this once per version.
+## With the installer (recommended)
+
+1. Open the repository's **Releases** page and download `SnyBy-setup-<version>.exe` from the latest release.
+2. Run it. The installer is not code-signed, so Windows SmartScreen may show *"Windows protected your PC"* the first time: click **More info → Run anyway**.
+3. No administrator rights are needed: SnyBy installs for your user in `%LOCALAPPDATA%\Programs\SnyBy`, with a Start menu entry (and a desktop shortcut if you tick it).
+4. If SnyBy is running, the installer closes it first, including the tray icon.
+
+**Uninstall** from *Settings › Apps › SnyBy*. It removes the program only: your library, music and settings stay, so reinstalling finds them again.
+
+## Portable zip
+
+1. Download `SnyBy-windows.zip` from the latest release.
+2. Extract it anywhere you like, for example `C:\Apps\SnyBy`. Keep all files together; `snyby.exe` needs the DLLs next to it.
+3. Run `snyby.exe` (SmartScreen: **More info → Run anyway**, once per version).
+
+Moving from the zip to the installer keeps everything: both use the same library and settings.
 
 ## Where your data lives
 
@@ -62,7 +74,12 @@ Closing the window keeps SnyBy in the system tray so downloads and sync go on; r
 
 ## Updating
 
-Download the new zip and extract it over the old folder (or into a new folder). Your library and settings are kept, because they live outside the app folder.
+SnyBy checks GitHub for a new version when it starts, at most once a day. When there is one, a banner says *"SnyBy 0.5.1 is available"*:
+
+- **Install** (installer version): SnyBy downloads the new setup file, checks it against the release's `SHA256SUMS.txt`, installs it silently and restarts with your queue as it was. If the check fails, the download is deleted and SnyBy says so.
+- **Download** (zip version): opens the release page. Extract the new zip over the old folder.
+
+*Settings › About* shows your version, has **Check now**, and an **Automatic update check** switch. The check is one anonymous request to GitHub: nothing about you or your library is sent. Pre-releases are never offered.
 
 ## Building from source
 
