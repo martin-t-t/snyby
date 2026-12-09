@@ -60,8 +60,14 @@ Name: "{autodesktop}\SnyBy"; Filename: "{app}\snyby.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\snyby.exe"; Description: "Launch SnyBy"; Flags: nowait postinstall skipifsilent
-; An update from inside SnyBy runs silently: start it again afterwards.
-Filename: "{app}\snyby.exe"; Flags: nowait; Check: WizardSilent
+; An update from inside SnyBy passes /RESTART=1: start it again afterwards.
+Filename: "{app}\snyby.exe"; Flags: nowait; Check: ShouldRestart
 
 ; Only the program folder is removed. The library (Music\SnyBy or the folder
 ; you chose) and %APPDATA% data are never touched.
+
+[Code]
+function ShouldRestart: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTART|0}') = '1';
+end;
