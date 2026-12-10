@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.6.2 — 11 December 2026
+- The equalizer works again: presets that boost a band had no effect.
+- Skipping a song with the equalizer on no longer races through the whole library.
+
 ## 0.6.1 — 11 December 2026
 - What's new opens only from the version number in Settings › About. It no longer appears by itself after an update, and the sidebar no longer shows the version.
 
