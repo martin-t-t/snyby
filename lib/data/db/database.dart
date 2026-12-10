@@ -37,7 +37,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -86,6 +86,11 @@ class AppDatabase extends _$AppDatabase {
             // pull everything again (the merge is idempotent).
             await customStatement(
                 'UPDATE peers SET last_synced_seq_from_them = 0');
+          }
+          if (from < 6) {
+            // Playlist cover colours.
+            await m.addColumn(playlists, playlists.coverHlc);
+            await m.addColumn(playlists, playlists.coverStyle);
           }
         },
         beforeOpen: (details) async {

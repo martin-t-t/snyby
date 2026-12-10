@@ -121,6 +121,24 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  testWidgets('the little cross clears the search', (tester) async {
+    await setUpServices(tester);
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
+    expect(find.byTooltip('Clear'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'daft punk');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(find.text('Get Lucky'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear'));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty);
+    expect(find.text('Get Lucky'), findsNothing);
+    expect(find.byTooltip('Clear'), findsNothing);
+    await disposeTestServices(tester, s);
+  });
+
   testWidgets('a pending playlist item is greyed with its state',
       (tester) async {
     await setUpServices(tester);

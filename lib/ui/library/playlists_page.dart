@@ -9,6 +9,7 @@ import '../../data/repo/library_repository.dart';
 import '../../import/sources.dart';
 import '../../providers.dart';
 import '../sync/sync_prompts.dart';
+import '../widgets/playlist_cover.dart';
 import '../widgets/track_list.dart';
 import '../widgets/uv_widgets.dart';
 
@@ -32,6 +33,15 @@ Future<void> _update(
             : 'Added ${plural(n, 'new song')}')));
   } on Object catch (e) {
     messenger?.showSnackBar(SnackBar(content: Text('Update failed: $e')));
+  }
+}
+
+Future<void> _pickCover(
+    BuildContext context, WidgetRef ref, Playlist pl) async {
+  final style = await pickPlaylistCoverStyle(
+      context, pl.name, playlistCoverStyle(pl.id, pl.coverStyle));
+  if (style != null) {
+    await ref.read(repoProvider).setPlaylistCover(pl.id, style);
   }
 }
 
@@ -100,7 +110,10 @@ class PlaylistsPage extends ConsumerWidget {
               }
               final pl = pls[i];
               return CoverTile(
-                cover: CoverPlaceholder(size: size, radius: 12, seed: pl.name),
+                cover: PlaylistCover(
+                    name: pl.name,
+                    style: playlistCoverStyle(pl.id, pl.coverStyle),
+                    size: size),
                 title: pl.name,
                 subtitle: 'Playlist',
                 onTap: () => context.push('/library/playlist/${pl.id}'),
@@ -111,6 +124,8 @@ class PlaylistsPage extends ConsumerWidget {
                   onSelected: (v) async {
                     if (v == 'rename') {
                       await _rename(context, ref, pl);
+                    } else if (v == 'cover') {
+                      await _pickCover(context, ref, pl);
                     } else if (v == 'keep' && sync != null) {
                       await _toggleKept(
                           context, ref, pl, !optedOut.contains(pl.id));
@@ -121,6 +136,8 @@ class PlaylistsPage extends ConsumerWidget {
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    const PopupMenuItem(
+                        value: 'cover', child: Text('Cover colours…')),
                     if (sync != null)
                       PopupMenuItem(
                           value: 'keep',
@@ -221,7 +238,11 @@ class PlaylistDetailPage extends ConsumerWidget {
         BackLink('Playlists', onTap: () => backTo(context, '/library')),
         const SizedBox(height: 12),
         DetailHero(
-          cover: (size) => CoverPlaceholder(size: size, radius: 16, seed: name),
+          cover: (size) => PlaylistCover(
+              name: name,
+              style: playlistCoverStyle(playlistId, pl?.coverStyle),
+              size: size,
+              radius: 16),
           kind: 'Playlist',
           title: name,
           meta: [

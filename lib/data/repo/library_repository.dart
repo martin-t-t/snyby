@@ -552,6 +552,16 @@ class LibraryRepository {
         await _recordChange('playlists', id, h, (await _playlist(id)).toJson());
       });
 
+  /// Picks the cover colours ([style] indexes the presets; null: automatic).
+  Future<void> setPlaylistCover(String id, int? style) =>
+      db.transaction(() async {
+        final h = clock.send().toString();
+        await (db.update(db.playlists)..where((p) => p.id.equals(id))).write(
+            // Its own group: a rename elsewhere is not overruled.
+            PlaylistsCompanion(coverStyle: Value(style), coverHlc: Value(h)));
+        await _recordChange('playlists', id, h, (await _playlist(id)).toJson());
+      });
+
   Future<void> deletePlaylist(String id) => db.transaction(() async {
         final h = clock.send().toString();
         await (db.update(db.playlists)..where((p) => p.id.equals(id))).write(

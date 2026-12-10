@@ -43,13 +43,36 @@ void main() {
       expect((await PeerRepository(db).peer('dev-b'))!.lastSyncedSeqFromThem,
           0);
       final v = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(v.data.values.single, 5);
+      expect(v.data.values.single, db.schemaVersion);
       final idx = await db
           .customSelect("SELECT name FROM sqlite_master WHERE type='index' "
               "AND tbl_name='plays'")
           .get();
       expect(idx.map((r) => r.read<String>('name')),
           containsAll(['idx_plays_at', 'idx_plays_track']));
+    } finally {
+      await db.close();
+    }
+  });
+
+  test('upgrading a 0.5 (v5) database keeps playlists, without colours',
+      () async {
+    final file = File('${tmp.path}/library.db');
+    var db = AppDatabase.file(file);
+    final pl = await LibraryRepository(db, HlcClock('dev-a'), deviceId: 'dev-a')
+        .createPlaylist('Mix');
+    await downgradeToV5(db);
+    await db.close();
+
+    db = AppDatabase.file(file);
+    try {
+      final row = await db.select(db.playlists).getSingle();
+      expect(row.id, pl.id);
+      expect(row.coverStyle, isNull);
+      expect(row.coverHlc, isNull);
+      await LibraryRepository(db, HlcClock('dev-a'), deviceId: 'dev-a')
+          .setPlaylistCover(pl.id, 3);
+      expect((await db.select(db.playlists).getSingle()).coverStyle, 3);
     } finally {
       await db.close();
     }
