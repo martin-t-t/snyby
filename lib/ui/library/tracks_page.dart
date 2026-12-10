@@ -19,7 +19,7 @@ class TracksPage extends ConsumerStatefulWidget {
 
 class _TracksPageState extends ConsumerState<TracksPage> {
   String _search = '';
-  TrackFilters _filters = TrackFilters.none;
+  TrackSort _sort = TrackSort.none;
   Timer? _debounce;
 
   /// The last list shown: a new search keeps it on screen until its results
@@ -46,7 +46,7 @@ class _TracksPageState extends ConsumerState<TracksPage> {
     final wide = isWide(context);
     final pad = pagePadding(context);
     if (tracks.hasValue) _last = tracks.value;
-    final list = _filters.apply(_last ?? const <Track>[], now: DateTime.now());
+    final list = _sort.apply(_last ?? const <Track>[]);
     final player = ref.read(playerProvider);
     final search = TextField(
       decoration: InputDecoration(
@@ -101,8 +101,8 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                 : TrackList(
                     tracks: list,
                     showAdded: true,
-                    filters: _filters,
-                    onFilters: (f) => setState(() => _filters = f),
+                    sort: _sort,
+                    onSort: (s) => setState(() => _sort = s),
                     padding: EdgeInsets.fromLTRB(
                         pad.left, 12, pad.right, pad.bottom)),
       ),

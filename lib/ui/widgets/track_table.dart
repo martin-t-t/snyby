@@ -74,70 +74,54 @@ final trackColumnWeightsProvider =
     NotifierProvider<TrackColumnWeights, Map<TrackColumn, double>>(
         TrackColumnWeights.new);
 
-/// When a track was added, for the "Date added" filter.
-enum AddedWithin {
-  day('Last 24 hours', Duration(days: 1)),
-  week('Last 7 days', Duration(days: 7)),
-  month('Last 30 days', Duration(days: 30)),
-  year('Last 12 months', Duration(days: 365));
+/// What the library table can be sorted by: a click on a column header.
+enum SortKey { title, artist, album, added, time }
 
-  const AddedWithin(this.label, this.span);
-  final String label;
-  final Duration span;
-}
-
-/// The column filters of the library table: text that the title, artist or
-/// album contains (case aside), and how recently it was added.
+/// The table's order: by [key], A→Z / oldest first / shortest first, or the
+/// other way round when [descending]. [none] keeps the library's own order.
 @immutable
-class TrackFilters {
-  const TrackFilters(
-      {this.title = '', this.artist = '', this.album = '', this.added});
+class TrackSort {
+  const TrackSort(this.key, {this.descending = false});
 
-  final String title;
-  final String artist;
-  final String album;
-  final AddedWithin? added;
+  final SortKey? key;
+  final bool descending;
 
-  static const none = TrackFilters();
+  static const none = TrackSort(null);
 
-  bool get isEmpty =>
-      title.isEmpty && artist.isEmpty && album.isEmpty && added == null;
+  /// A click on [k]'s header: sorts by it (newest first for the date), then
+  /// flips the direction on each further click.
+  TrackSort clicked(SortKey k) => key == k
+      ? TrackSort(k, descending: !descending)
+      : TrackSort(k, descending: k == SortKey.added);
 
-  String textOf(TrackColumn c) => switch (c) {
-        TrackColumn.title => title,
-        TrackColumn.artist => artist,
-        TrackColumn.album => album,
-        TrackColumn.added => '',
-      };
-
-  TrackFilters withText(TrackColumn c, String v) => TrackFilters(
-        title: c == TrackColumn.title ? v : title,
-        artist: c == TrackColumn.artist ? v : artist,
-        album: c == TrackColumn.album ? v : album,
-        added: added,
-      );
-
-  TrackFilters withAdded(AddedWithin? v) =>
-      TrackFilters(title: title, artist: artist, album: album, added: v);
-
-  List<Track> apply(List<Track> tracks, {required DateTime now}) {
-    if (isEmpty) return tracks;
-    final t = title.trim().toLowerCase();
-    final ar = artist.trim().toLowerCase();
-    final al = album.trim().toLowerCase();
-    final since = added == null
-        ? null
-        : now.subtract(added!.span).millisecondsSinceEpoch;
-    return [
-      for (final x in tracks)
-        if ((t.isEmpty || x.title.toLowerCase().contains(t)) &&
-            (ar.isEmpty || x.artist.toLowerCase().contains(ar)) &&
-            (al.isEmpty || x.album.toLowerCase().contains(al)) &&
-            (since == null || x.addedAt >= since))
-          x,
-    ];
+  List<Track> apply(List<Track> tracks) {
+    final k = key;
+    if (k == null) return tracks;
+    int byText(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+    int compare(Track a, Track b) => switch (k) {
+          SortKey.title => byText(a.title, b.title),
+          SortKey.artist => byText(a.artist, b.artist),
+          SortKey.album => byText(a.album, b.album),
+          SortKey.added => a.addedAt.compareTo(b.addedAt),
+          SortKey.time => a.durationMs.compareTo(b.durationMs),
+        };
+    final sorted = [...tracks]..sort((a, b) {
+        final c = descending ? compare(b, a) : compare(a, b);
+        // Ties: by title, then album order, always A→Z.
+        if (c != 0) return c;
+        final t = byText(a.title, b.title);
+        return t != 0 ? t : a.id.compareTo(b.id);
+      });
+    return sorted;
   }
 }
+
+SortKey sortKeyOf(TrackColumn c) => switch (c) {
+      TrackColumn.title => SortKey.title,
+      TrackColumn.artist => SortKey.artist,
+      TrackColumn.album => SortKey.album,
+      TrackColumn.added => SortKey.added,
+    };
 
 const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -205,108 +189,53 @@ class _ColumnResizerState extends ConsumerState<ColumnResizer> {
   }
 }
 
-/// A header cell: the column's name, and its filter when [filters] is set.
-class ColumnHeading extends StatefulWidget {
+/// A header cell: the column's name; when [onSort] is set, a click sorts
+/// the table by it, and an arrow shows the current order.
+class ColumnHeading extends StatelessWidget {
   const ColumnHeading(
       {super.key,
-      required this.column,
+      required this.label,
+      required this.sortKey,
       required this.style,
-      this.filters,
-      this.onFilters});
+      this.sort,
+      this.onSort,
+      this.alignEnd = false});
 
-  final TrackColumn column;
+  final String label;
+  final SortKey sortKey;
   final TextStyle style;
-  final TrackFilters? filters;
-  final ValueChanged<TrackFilters>? onFilters;
-
-  @override
-  State<ColumnHeading> createState() => _ColumnHeadingState();
-}
-
-class _ColumnHeadingState extends State<ColumnHeading> {
-  late final _text =
-      TextEditingController(text: widget.filters?.textOf(widget.column) ?? '');
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
+  final TrackSort? sort;
+  final ValueChanged<TrackSort>? onSort;
+  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) {
-    final f = widget.filters;
-    final onFilters = widget.onFilters;
-    final c = widget.column;
-    final label = Text(c.label,
-        maxLines: 1, overflow: TextOverflow.ellipsis, style: widget.style);
-    if (f == null || onFilters == null) return label;
-    final active = c == TrackColumn.added
-        ? f.added != null
-        : f.textOf(c).trim().isNotEmpty;
-    if (_text.text != f.textOf(c) && c != TrackColumn.added) {
-      _text.text = f.textOf(c);
-    }
-    final List<Widget> menu = c == TrackColumn.added
-        ? [
-            MenuItemButton(
-                leadingIcon: Icon(
-                    f.added == null ? Icons.check_rounded : null,
-                    size: 18),
-                onPressed: () => onFilters(f.withAdded(null)),
-                child: const Text('Any time')),
-            for (final w in AddedWithin.values)
-              MenuItemButton(
-                  leadingIcon: Icon(
-                      f.added == w ? Icons.check_rounded : null,
-                      size: 18),
-                  onPressed: () => onFilters(f.withAdded(w)),
-                  child: Text(w.label)),
-          ]
-        : [
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: SizedBox(
-                width: 240,
-                child: TextField(
-                  controller: _text,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: '${c.label} contains…',
-                    prefixIcon: const Icon(Icons.filter_list_rounded, size: 18),
-                    suffixIcon: IconButton(
-                      tooltip: 'Clear',
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: () {
-                        _text.clear();
-                        onFilters(f.withText(c, ''));
-                      },
-                    ),
-                  ),
-                  onChanged: (v) => onFilters(f.withText(c, v)),
-                ),
-              ),
-            ),
-          ];
-    return Row(children: [
-      Flexible(child: label),
-      MenuAnchor(
-        menuChildren: menu,
-        builder: (context, controller, _) => IconButton(
-          tooltip: active ? 'Filter ${c.label} (on)' : 'Filter ${c.label}',
-          padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 26, height: 26),
-          iconSize: 15,
-          color: active ? Uv.accentText : Uv.muted,
-          icon: Icon(active
-              ? Icons.filter_alt_rounded
-              : Icons.filter_alt_outlined),
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-        ),
+    final s = sort, onSort = this.onSort;
+    final active = s != null && s.key == sortKey;
+    final text = Text(label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: alignEnd ? TextAlign.right : TextAlign.left,
+        style: active ? style.copyWith(color: Uv.text) : style);
+    if (s == null || onSort == null) return text;
+    final arrow = Icon(
+        s.descending ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+        size: 13,
+        color: Uv.accentText);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => onSort(s.clicked(sortKey)),
+        child: Row(
+            mainAxisAlignment:
+                alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
+            children: [
+              if (active && alignEnd) ...[arrow, const SizedBox(width: 3)],
+              Flexible(child: text),
+              if (active && !alignEnd) ...[const SizedBox(width: 3), arrow],
+            ]),
       ),
-    ]);
+    );
   }
 }
