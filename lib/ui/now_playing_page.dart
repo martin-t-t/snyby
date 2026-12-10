@@ -145,8 +145,11 @@ class _DesktopNowPlaying extends ConsumerWidget {
             child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SectionTitle('Up next'),
-                  SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(child: SectionTitle('Up next')),
+                    _ShuffleUpNext(),
+                  ]),
+                  SizedBox(height: 4),
                   Expanded(child: _QueueList()),
                 ]),
           ),
@@ -192,8 +195,11 @@ class _PhoneNowPlaying extends StatelessWidget {
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              PageTitle('Queue', size: 26),
-                              SizedBox(height: 12),
+                              Row(children: [
+                                Expanded(child: PageTitle('Queue', size: 26)),
+                                _ShuffleUpNext(),
+                              ]),
+                              SizedBox(height: 8),
                               Expanded(child: _QueueList()),
                             ]),
                       ),
@@ -363,6 +369,25 @@ class _FavoriteButton extends ConsumerWidget {
 }
 
 /// The play queue: tap to jump, drag to reorder, × to remove.
+/// Mixes the songs after the current one, once.
+class _ShuffleUpNext extends ConsumerWidget {
+  const _ShuffleUpNext();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final q = ref.watch(playerStateProvider.select((s) => s.value?.queue));
+    final upcoming = q == null || q.index < 0 ? 0 : q.order.length - q.index - 1;
+    return IconButton(
+      tooltip: 'Shuffle up next',
+      color: Uv.muted,
+      icon: const Icon(Icons.shuffle_rounded, size: 20),
+      onPressed: upcoming < 2
+          ? null
+          : () => ref.read(playerProvider).shuffleUpcoming(),
+    );
+  }
+}
+
 class _QueueList extends ConsumerWidget {
   const _QueueList();
 

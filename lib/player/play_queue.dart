@@ -67,6 +67,14 @@ class PlayQueue {
     return _with(order: [cur, ...rest], index: 0, original: original ?? order);
   }
 
+  /// Mixes the songs after the current one, once ("Up next" shuffle): what
+  /// was played stays, and the shuffle switch is left as it is.
+  PlayQueue shuffleUpcoming([int? seed]) {
+    if (index < 0 || order.length - index - 1 < 2) return this;
+    final upcoming = order.sublist(index + 1)..shuffle(Random(seed));
+    return _with(order: [...order.sublist(0, index + 1), ...upcoming]);
+  }
+
   /// Restores the original order (minus removed items, plus added ones at the
   /// end) keeping the current track.
   PlayQueue unshuffle() {
