@@ -22,6 +22,8 @@ void main() {
           .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump();
     }
+    // Let a dialog or sheet finish opening or closing.
+    await tester.pumpAndSettle();
   }
 
   Widget app(AppServices s, Widget home) => ProviderScope(
