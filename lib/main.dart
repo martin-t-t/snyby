@@ -17,6 +17,7 @@ import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'ui/setup/library_setup.dart';
+import 'ui/window_frame.dart';
 import 'player/crossfade.dart';
 import 'player/media_kit_engine.dart';
 import 'player/media_session/audio_service_bridge.dart';
@@ -106,6 +107,7 @@ Future<void> main() async {
   }
 
   await DesktopTray.start(repo: services.repo, downloads: downloads);
+  if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
   runApp(ProviderScope(
     overrides: [servicesProvider.overrideWithValue(services)],

@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/window_frame.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -27,6 +28,8 @@ class _SnyByAppState extends State<SnyByApp> {
       darkTheme: _theme,
       themeMode: ThemeMode.dark,
       routerConfig: _router,
+      // SnyBy's own title bar on Windows (nothing elsewhere).
+      builder: (context, child) => WindowFrame(child: child!),
     );
   }
 }

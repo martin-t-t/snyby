@@ -10,6 +10,29 @@ import '../widgets/uv_widgets.dart';
 
 String _artistName(String a) => a.isEmpty ? 'Unknown artist' : a;
 
+/// The artist's picture from the catalog once fetched, else the initial.
+class LibraryArtistAvatar extends ConsumerWidget {
+  const LibraryArtistAvatar({super.key, required this.name, required this.size});
+
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final initial = ArtistAvatar(name: name, size: size);
+    final file = ref.watch(artistPictureProvider(name)).value;
+    if (file == null) return initial;
+    return ClipOval(
+      child: Image.file(file,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+          errorBuilder: (_, _, _) => initial),
+    );
+  }
+}
+
 class ArtistsPage extends ConsumerWidget {
   const ArtistsPage({super.key});
 
@@ -36,7 +59,7 @@ class ArtistsPage extends ConsumerWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Row(children: [
-                            ArtistAvatar(name: a.artist, size: 40),
+                            LibraryArtistAvatar(name: a.artist, size: 40),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(
@@ -89,7 +112,7 @@ class ArtistDetailPage extends ConsumerWidget {
           BackLink('Artists', onTap: () => backTo(context, '/library')),
           const SizedBox(height: 12),
           DetailHero(
-            cover: (size) => ArtistAvatar(name: artist, size: size * 0.85),
+            cover: (size) => LibraryArtistAvatar(name: artist, size: size * 0.85),
             kind: 'Artist',
             title: _artistName(artist),
             meta: [

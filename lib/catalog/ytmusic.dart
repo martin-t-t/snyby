@@ -264,6 +264,10 @@ class YtMusicCatalog implements Catalog {
   Future<List<CatalogSong>> searchSongs(String query) async =>
       parseSongResults(await _search(query, _Filter.songs));
 
+  /// Artists only (library artist pictures): one request, not three.
+  Future<List<CatalogArtist>> searchArtists(String query) async =>
+      parseArtistResults(await _search(query, _Filter.artists));
+
   @override
   Future<AlbumPage> album(String browseId) async =>
       parseAlbumPage(browseId, await _post('browse', {'browseId': browseId}));

@@ -121,6 +121,14 @@ class ArtistSummary {
   final int trackCount;
 }
 
+/// How much the music takes: every track of the library, and the files kept
+/// on this device (the iPhone may hold only part of it).
+class LibrarySize {
+  const LibrarySize({required this.library, required this.onDevice});
+  final int library;
+  final int onDevice;
+}
+
 class PlaylistEntry {
   const PlaylistEntry(this.item, this.track);
   final PlaylistItem item;
@@ -475,6 +483,19 @@ class LibraryRepository {
       .map((rows) => rows
           .map((r) => ArtistSummary(r.read<String>('artist'), r.read<int>('n')))
           .toList());
+
+  Stream<LibrarySize> watchLibrarySize() => db
+      .customSelect(
+          'SELECT '
+          '(SELECT COALESCE(SUM(file_size), 0) FROM tracks WHERE deleted = 0) '
+          'AS library, '
+          '(SELECT COALESCE(SUM(s), 0) FROM (SELECT MAX(size) AS s '
+          'FROM local_files WHERE missing = 0 AND excluded = 0 '
+          'GROUP BY content_hash)) AS on_device',
+          readsFrom: {db.tracks, db.localFiles})
+      .watchSingle()
+      .map((r) => LibrarySize(
+          library: r.read<int>('library'), onDevice: r.read<int>('on_device')));
 
   static String _escapeLike(String s) => s
       .replaceAll(r'\', r'\\')
