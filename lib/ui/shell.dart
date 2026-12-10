@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../app/theme.dart';
-import '../core/version.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
@@ -14,7 +13,6 @@ import 'sync/sync_format.dart';
 import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
-import 'whats_new.dart';
 import 'widgets/uv_widgets.dart';
 
 /// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
@@ -77,8 +75,7 @@ class Shell extends StatelessWidget {
               Expanded(
                 child: Column(children: [
                   const UpdateBanner(),
-                  Expanded(
-                      child: WhatsNewOnUpdate(child: SyncPrompts(child: child))),
+                  Expanded(child: SyncPrompts(child: child)),
                 ]),
               ),
             ]),
@@ -91,8 +88,7 @@ class Shell extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          Expanded(
-              child: WhatsNewOnUpdate(child: SyncPrompts(child: child))),
+          Expanded(child: SyncPrompts(child: child)),
           const MiniPlayer(),
         ]),
       ),
@@ -145,35 +141,9 @@ class _Sidebar extends StatelessWidget {
           ),
         const Spacer(),
         const _SyncFooter(),
-        const _VersionFooter(),
       ]),
     );
   }
-}
-
-/// "version 0.6.0 · what's new", at the foot of the sidebar.
-class _VersionFooter extends StatelessWidget {
-  const _VersionFooter();
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(Uv.radiusRow),
-        onTap: () => unawaited(showWhatsNew(context)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: 'version $appVersion · '),
-                TextSpan(
-                    text: 'what’s new',
-                    style: serifSub(15, color: Uv.link)),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: serifTitle(15, weight: FontWeight.w400, spacing: 0.06,
-                  color: Uv.muted)),
-        ),
-      );
 }
 
 /// "Synced · 2 devices" with a status dot, under the sidebar.

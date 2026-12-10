@@ -9,7 +9,6 @@ import '../app/changelog.dart';
 import '../app/theme.dart';
 import '../app/updates.dart';
 import '../core/version.dart';
-import '../providers.dart';
 import 'ink/texture.dart';
 import 'ink/trio.dart';
 import 'update/update_banner.dart';
@@ -18,13 +17,6 @@ import 'widgets/uv_widgets.dart';
 /// The bundled `CHANGELOG.md`, newest version first.
 final changelogProvider = FutureProvider<List<ChangelogEntry>>((ref) async =>
     parseChangelog(await rootBundle.loadString('CHANGELOG.md')));
-
-/// Whether SnyBy shows What's new by itself after an update (D7). Only the
-/// app turns it on (main.dart), so tests never get the dialog.
-final whatsNewOnUpdateProvider = Provider<bool>((ref) => false);
-
-/// The version whose What's new the user has seen (device pref).
-const whatsNewSeenKey = 'whats_new_seen';
 
 /// "What's new": a dialog on the PC, a sheet on the phone.
 Future<void> showWhatsNew(BuildContext context) {
@@ -48,29 +40,6 @@ Future<void> showWhatsNew(BuildContext context) {
       builder: (context) => SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.88,
           child: const WhatsNew()));
-}
-
-/// Shows What's new once after an update: when the last version seen is
-/// older than this one. A fresh install (empty library, nothing seen)
-/// doesn't get it. Either way, this version is then marked as seen.
-Future<void> showWhatsNewIfUpdated(BuildContext context, WidgetRef ref) async {
-  final repo = ref.read(repoProvider);
-  final seen = await repo.pref(whatsNewSeenKey);
-  final bool show;
-  if (seen == null) {
-    // Before 0.6.0 nothing was recorded: a library means an update.
-    final db = ref.read(servicesProvider).db;
-    final row = await db
-        .customSelect('SELECT COUNT(*) AS n FROM tracks')
-        .getSingle();
-    show = row.read<int>('n') > 0;
-  } else {
-    final was = AppVersion.tryParse(seen);
-    final now = AppVersion.tryParse(appVersion);
-    show = was != null && now != null && now.compareTo(was) > 0;
-  }
-  await repo.setPref(whatsNewSeenKey, appVersion);
-  if (show && context.mounted) await showWhatsNew(context);
 }
 
 class WhatsNew extends ConsumerWidget {
@@ -201,33 +170,4 @@ class _Entry extends StatelessWidget {
             ]),
     );
   }
-}
-
-/// Checks once per run, after the first frame, whether to show What's new
-/// ([showWhatsNewIfUpdated]). Wraps the shell's content.
-class WhatsNewOnUpdate extends ConsumerStatefulWidget {
-  const WhatsNewOnUpdate({super.key, required this.child});
-
-  final Widget child;
-  static bool _checked = false;
-
-  @override
-  ConsumerState<WhatsNewOnUpdate> createState() => _WhatsNewOnUpdateState();
-}
-
-class _WhatsNewOnUpdateState extends ConsumerState<WhatsNewOnUpdate> {
-  @override
-  void initState() {
-    super.initState();
-    if (WhatsNewOnUpdate._checked || !ref.read(whatsNewOnUpdateProvider)) {
-      return;
-    }
-    WhatsNewOnUpdate._checked = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(showWhatsNewIfUpdated(context, ref));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
