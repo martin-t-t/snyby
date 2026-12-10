@@ -74,7 +74,7 @@ void main() {
     addTearDown(tester.view.reset);
     final (s, _) = (await tester.runAsync(buildTestServices))!;
     await tester.pumpWidget(
-        app(s, const Scaffold(body: ListView(children: [UpdateSettingsRows()]))));
+        app(s, Scaffold(body: ListView(children: const [UpdateSettingsRows()]))));
     await settle(tester);
     expect(find.textContaining('what’s new'), findsNothing);
 
