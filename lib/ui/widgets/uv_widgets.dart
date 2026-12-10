@@ -232,30 +232,40 @@ void backTo(BuildContext context, String fallback) {
   }
 }
 
-/// Cover colours from the Ultraviolet mockups (background, shape).
-const _coverPalette = [
-  (Color(0xFF3B2A66), Color(0xFFA78BFA)),
-  (Color(0xFF5B3FA8), Color(0xFFE9D5FF)),
-  (Color(0xFF241D3D), Color(0xFF7C5CFF)),
-  (Color(0xFF6D28D9), Color(0xFFC4B5FD)),
-  (Color(0xFF2C2142), Color(0xFFB794F6)),
-  (Color(0xFF4C1D95), Color(0xFFF0ABFC)),
-  (Color(0xFF312E81), Color(0xFFA5B4FC)),
-  (Color(0xFF581C87), Color(0xFFD8B4FE)),
-  (Color(0xFF3F2C70), Color(0xFFFDE68A)),
+/// Ink sets for generated covers: the icon's three inks and their cousins.
+const _inkSets = [
+  (Uv.pink, Uv.blue, Uv.orange),
+  (Color(0xFFF2C14E), Uv.blue, Uv.pink),
+  (Color(0xFF4FB3A9), Uv.pink, Uv.orange),
+  (Uv.blue, Color(0xFF9B7BE8), Color(0xFFF2C14E)),
+  (Uv.orange, Color(0xFF4FB3A9), Uv.blue),
+  (Uv.pink, Color(0xFFF2C14E), Color(0xFF4FB3A9)),
+  (Color(0xFF9B7BE8), Uv.orange, Uv.pink),
 ];
 
-/// Stable palette index for a name (same album → same colour everywhere).
-int _paletteIndex(String seed) {
+/// Where the three circles sit, in a 100 × 100 box: (x, y, radius).
+const _layouts = [
+  [(37.0, 41.0, 23.0), (63.0, 41.0, 23.0), (50.0, 63.0, 23.0)],
+  [(34.0, 50.0, 26.0), (66.0, 50.0, 26.0), (50.0, 50.0, 14.0)],
+  [(40.0, 38.0, 28.0), (62.0, 62.0, 24.0), (30.0, 70.0, 14.0)],
+  [(50.0, 34.0, 22.0), (36.0, 62.0, 22.0), (64.0, 62.0, 22.0)],
+  [(30.0, 40.0, 20.0), (55.0, 52.0, 30.0), (74.0, 32.0, 14.0)],
+  [(45.0, 45.0, 32.0), (68.0, 68.0, 18.0), (28.0, 74.0, 12.0)],
+  [(50.0, 50.0, 30.0), (50.0, 50.0, 18.0), (50.0, 50.0, 7.0)],
+];
+
+/// Stable hash of a name (same album → same cover everywhere).
+int _seedHash(String seed) {
   var h = 0;
   for (final c in seed.codeUnits) {
     h = (h * 31 + c) & 0x7fffffff;
   }
-  return h % _coverPalette.length;
+  return h;
 }
 
-/// Generated cover: palette colour from [seed] with a soft disc, as in the
-/// mockups. Used wherever no embedded art is loaded.
+/// Generated cover for music without artwork: three overlapping ink circles
+/// on night navy, lit like the app icon (screen blend). The inks and the
+/// layout come from [seed].
 class CoverPlaceholder extends StatelessWidget {
   const CoverPlaceholder(
       {super.key, required this.size, this.radius = 10, this.seed = ''});
@@ -266,32 +276,57 @@ class CoverPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, shape) = _coverPalette[_paletteIndex(seed)];
+    final h = _seedHash(seed);
     final r = radius.clamp(0, size / 4).toDouble();
     return ClipRRect(
       borderRadius: BorderRadius.circular(r),
-      child: SizedBox.square(
-        dimension: size,
-        child: ColoredBox(
-          color: bg,
-          child: Stack(children: [
-            Positioned(
-              left: size * 0.22,
-              top: size * 0.22,
-              child: Container(
-                width: size * 0.56,
-                height: size * 0.56,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: shape.withValues(alpha: 0.55),
-                ),
-              ),
-            ),
-          ]),
-        ),
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: OverprintPainter(
+            inks: _inkSets[h % _inkSets.length],
+            layout: _layouts[(h ~/ _inkSets.length) % _layouts.length]),
       ),
     );
   }
+}
+
+/// Paints three circles of [inks] at [layout] over [ground], blended like
+/// light (screen).
+class OverprintPainter extends CustomPainter {
+  const OverprintPainter(
+      {required this.inks,
+      required this.layout,
+      this.ground = const Color(0xFF0D0B26),
+      this.opacity = 0.8});
+
+  final (Color, Color, Color) inks;
+  final List<(double, double, double)> layout;
+  final Color ground;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 100;
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..color = ground);
+    canvas.saveLayer(rect, Paint());
+    final colours = [inks.$1, inks.$2, inks.$3];
+    for (var i = 0; i < 3; i++) {
+      final (x, y, r) = layout[i];
+      canvas.drawCircle(
+          Offset(x * s, y * s),
+          r * s,
+          Paint()
+            ..isAntiAlias = true
+            ..blendMode = BlendMode.screen
+            ..color = colours[i].withValues(alpha: opacity));
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(OverprintPainter old) =>
+      old.inks != inks || old.layout != layout || old.ground != ground;
 }
 
 /// Full-resolution cover art for [contentHash] (decoded at display size)
@@ -353,7 +388,11 @@ class ArtistAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = _coverPalette[_paletteIndex(name)];
+    // Light inks only: the initial must stand out on night navy.
+    const inks = [Uv.pink, Uv.orange, Color(0xFFF2C14E), Color(0xFF4FB3A9),
+        Color(0xFF9B7BE8), Uv.link];
+    const bg = Uv.tint;
+    final fg = inks[_seedHash(name) % inks.length];
     final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     return Container(
       width: size,
@@ -575,7 +614,7 @@ String formatTotal(Iterable<int> durationsMs) {
 
 String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
-/// Round accent play/pause button (Ultraviolet `play_btn`).
+/// Round accent play/pause button, with the A Night glow.
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton(
       {super.key, required this.playing, required this.onPressed, this.size = 40});
@@ -586,19 +625,22 @@ class PlayPauseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: size,
-      child: IconButton(
-        tooltip: playing ? 'Pause' : 'Play',
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          backgroundColor: Uv.accent,
-          foregroundColor: Colors.white,
-          minimumSize: Size.square(size),
+    return DecoratedBox(
+      decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: Uv.glow),
+      child: SizedBox.square(
+        dimension: size,
+        child: IconButton(
+          tooltip: playing ? 'Pause' : 'Play',
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(
+            backgroundColor: Uv.accent,
+            foregroundColor: Uv.onAccent,
+            minimumSize: Size.square(size),
+          ),
+          iconSize: size * 0.5,
+          icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+          onPressed: onPressed,
         ),
-        iconSize: size * 0.5,
-        icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-        onPressed: onPressed,
       ),
     );
   }
