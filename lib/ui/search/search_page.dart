@@ -9,6 +9,7 @@ import '../../catalog/ytmusic.dart';
 import '../../data/db/tables.dart';
 import '../../download/downloads.dart';
 import '../../providers.dart';
+import '../widgets/h_strip.dart';
 import '../widgets/uv_widgets.dart';
 import 'search_widgets.dart';
 
@@ -140,7 +141,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       body = ref.watch(searchResultsProvider(_query)).when(
             data: (r) => r.isEmpty
                 ? const _Message('Nothing downloadable found.')
-                : _Results(results: r, filter: _filter, query: _query),
+                : _Results(
+                    results: r,
+                    filter: _filter,
+                    query: _query,
+                    onFilter: (f) => setState(() => _filter = f)),
             loading: () => const Padding(
                 padding: EdgeInsets.all(40),
                 child: Center(child: CircularProgressIndicator())),
@@ -180,16 +185,25 @@ class _Message extends StatelessWidget {
 
 class _Results extends StatelessWidget {
   const _Results(
-      {required this.results, required this.filter, required this.query});
+      {required this.results,
+      required this.filter,
+      required this.query,
+      required this.onFilter});
   final SearchResults results;
   final SearchFilter filter;
   final String query;
+  final ValueChanged<SearchFilter> onFilter;
+
+  /// "See all" that switches to the filter showing every result of a kind.
+  Widget? _seeAll(bool more, SearchFilter f) => more
+      ? TextButton(onPressed: () => onFilter(f), child: const Text('See all'))
+      : null;
 
   @override
   Widget build(BuildContext context) {
     final all = filter == SearchFilter.all;
     final songs = all ? results.songs.take(5).toList() : results.songs;
-    final albums = all ? results.albums.take(6).toList() : results.albums;
+    final albums = results.albums;
     final artists = all ? results.artists.take(3).toList() : results.artists;
     final top = all ? results.artists.firstOrNull : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -201,7 +215,10 @@ class _Results extends StatelessWidget {
       ],
       if (filter == SearchFilter.all || filter == SearchFilter.songs) ...[
         if (songs.isNotEmpty) ...[
-          const SectionTitle('Songs'),
+          SectionHeader('Songs',
+              action: _seeAll(
+                  all && results.songs.length > songs.length,
+                  SearchFilter.songs)),
           const SizedBox(height: 6),
           for (final s in songs) CatalogSongRow(song: s),
           const SizedBox(height: 18),
@@ -210,9 +227,12 @@ class _Results extends StatelessWidget {
       ],
       if (filter == SearchFilter.all || filter == SearchFilter.albums) ...[
         if (albums.isNotEmpty) ...[
-          const SectionTitle('Albums'),
-          const SizedBox(height: 10),
-          AlbumStrip(albums: albums),
+          // Every album in a grid under the Albums filter.
+          AlbumSection(
+              key: ValueKey(filter),
+              title: 'Albums',
+              albums: albums,
+              expanded: filter == SearchFilter.albums),
           const SizedBox(height: 18),
         ] else if (filter == SearchFilter.albums)
           const _Message('No albums.'),
@@ -220,7 +240,10 @@ class _Results extends StatelessWidget {
       if (filter == SearchFilter.artists ||
           (all && artists.length > 1)) ...[
         if (artists.isNotEmpty) ...[
-          const SectionTitle('Artists'),
+          SectionHeader('Artists',
+              action: _seeAll(
+                  all && results.artists.length > artists.length,
+                  SearchFilter.artists)),
           const SizedBox(height: 6),
           for (final a in all ? artists.skip(1) : artists) _ArtistRow(artist: a),
         ] else
@@ -262,34 +285,105 @@ class _ArtistRow extends StatelessWidget {
   }
 }
 
-/// Albums in a horizontal row of covers.
+/// Cover size of the album tiles.
+double _albumSize(BuildContext context) => isWide(context) ? 160.0 : 128.0;
+
+const _albumGap = 16.0;
+
+Widget _albumTile(BuildContext context, CatalogAlbum a, double size) =>
+    SizedBox(
+      width: size,
+      child: CoverTile(
+        cover: CatalogCover(url: a.cover(320), seed: a.title, size: size),
+        title: a.title,
+        subtitle: [a.kind, if (a.year != null) '${a.year}'].join(' · '),
+        onTap: () =>
+            context.push('/search/album/${Uri.encodeComponent(a.browseId)}'),
+      ),
+    );
+
+/// A titled row of albums; "See all" shows them all in a grid instead,
+/// "Show less" goes back to the row.
+class AlbumSection extends StatefulWidget {
+  const AlbumSection(
+      {super.key,
+      required this.title,
+      required this.albums,
+      this.expanded = false});
+
+  final String title;
+  final List<CatalogAlbum> albums;
+
+  /// Starts with the grid.
+  final bool expanded;
+
+  @override
+  State<AlbumSection> createState() => _AlbumSectionState();
+}
+
+class _AlbumSectionState extends State<AlbumSection> {
+  late var _grid = widget.expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = _albumSize(context);
+    final albums = widget.albums;
+    return LayoutBuilder(builder: (context, c) {
+      final width = c.maxWidth;
+      // Only offered when the row does not show them all at once.
+      final overflows =
+          albums.length * (size + _albumGap) - _albumGap > width;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionHeader(widget.title,
+            action: overflows || _grid
+                ? TextButton(
+                    onPressed: () => setState(() => _grid = !_grid),
+                    child: Text(_grid ? 'Show less' : 'See all'))
+                : null),
+        const SizedBox(height: 10),
+        if (_grid)
+          AlbumGrid(albums: albums, width: width)
+        else
+          AlbumStrip(albums: albums),
+      ]);
+    });
+  }
+}
+
+/// Every album, in rows of tiles as large as in [AlbumStrip], stretched a
+/// little to fill [width].
+class AlbumGrid extends StatelessWidget {
+  const AlbumGrid({super.key, required this.albums, required this.width});
+  final List<CatalogAlbum> albums;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _albumSize(context);
+    final cols = ((width + _albumGap) / (base + _albumGap)).floor().clamp(1, 99);
+    final size = (width - _albumGap * (cols - 1)) / cols;
+    return Wrap(
+      spacing: _albumGap,
+      runSpacing: 20,
+      children: [for (final a in albums) _albumTile(context, a, size)],
+    );
+  }
+}
+
+/// Albums in a horizontal row of covers (see [HStrip]).
 class AlbumStrip extends StatelessWidget {
   const AlbumStrip({super.key, required this.albums});
   final List<CatalogAlbum> albums;
 
   @override
   Widget build(BuildContext context) {
-    final size = isWide(context) ? 160.0 : 128.0;
-    return SizedBox(
-      height: size + 56,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: albums.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 16),
-        itemBuilder: (context, i) {
-          final a = albums[i];
-          return SizedBox(
-            width: size,
-            child: CoverTile(
-              cover: CatalogCover(url: a.cover(320), seed: a.title, size: size),
-              title: a.title,
-              subtitle: [a.kind, if (a.year != null) '${a.year}'].join(' · '),
-              onTap: () => context
-                  .push('/search/album/${Uri.encodeComponent(a.browseId)}'),
-            ),
-          );
-        },
-      ),
+    final size = _albumSize(context);
+    return HStrip(
+      height: coverTileStripHeight(context, size),
+      arrowCenter: size / 2,
+      gap: _albumGap,
+      itemCount: albums.length,
+      itemBuilder: (context, i) => _albumTile(context, albums[i], size),
     );
   }
 }
@@ -410,16 +504,11 @@ class SearchArtistPage extends ConsumerWidget {
             const SizedBox(height: 18),
           ],
           if (a.albums.isNotEmpty) ...[
-            const SectionTitle('Albums'),
-            const SizedBox(height: 10),
-            AlbumStrip(albums: a.albums),
+            AlbumSection(title: 'Albums', albums: a.albums),
             const SizedBox(height: 18),
           ],
-          if (a.singles.isNotEmpty) ...[
-            const SectionTitle('Singles and EPs'),
-            const SizedBox(height: 10),
-            AlbumStrip(albums: a.singles),
-          ],
+          if (a.singles.isNotEmpty)
+            AlbumSection(title: 'Singles and EPs', albums: a.singles),
           const LegalLine(),
         ]),
         loading: () => const Center(child: CircularProgressIndicator()),

@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../data/repo/stats_repository.dart';
 import '../../providers.dart';
 import '../sync/sync_format.dart';
+import '../widgets/h_strip.dart';
 import '../widgets/uv_widgets.dart';
 
 /// "6 h 42 min", "58 min", "less than a minute".
@@ -399,12 +400,11 @@ class _TopAlbums extends StatelessWidget {
         gap: 12,
         children: [
           const SectionTitle('Top albums'),
-          SizedBox(
-            height: height,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
+          HStrip(
+              height: height,
+              arrowCenter: 52,
+              gap: 14,
               itemCount: albums.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, i) {
                 final a = albums[i];
                 return InkWell(
@@ -437,7 +437,6 @@ class _TopAlbums extends StatelessWidget {
                   ),
                 );
               },
-            ),
           ),
         ],
       );
