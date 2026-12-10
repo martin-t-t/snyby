@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../providers.dart';
 import '../../sync/pairing.dart';
 import '../../sync/sync_service.dart';
+import '../ink/kit.dart';
 import '../widgets/uv_widgets.dart';
 
 enum PairMode { show, enter, scan }
@@ -255,7 +256,9 @@ class _PairPageState extends ConsumerState<PairPage> {
               alignment: Alignment.centerLeft,
               child: FilledButton(
                   onPressed: _openHost, child: const Text('Show a new code')))
-          : const Center(child: CircularProgressIndicator());
+          : const Center(
+              child: Padding(
+                  padding: EdgeInsets.all(24), child: Meet(width: 120)));
     }
     final left = _expires!.difference(DateTime.now());
     final secs = left.isNegative ? 0 : left.inSeconds;
@@ -317,7 +320,7 @@ class _PairPageState extends ConsumerState<PairPage> {
           child: SizedBox(
             height: 320,
             child: _busy
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: Meet(width: 140, joined: true))
                 : MobileScanner(onDetect: _onScan),
           ),
         ),

@@ -6,6 +6,7 @@ import '../../data/db/database.dart';
 import '../../providers.dart';
 import 'edit_tags_page.dart';
 import '../widgets/track_list.dart';
+import '../ink/kit.dart';
 import '../widgets/uv_widgets.dart';
 
 String _albumName(String a) => a.isEmpty ? 'Unknown album' : a;
@@ -36,7 +37,7 @@ class AlbumsPage extends ConsumerWidget {
     final pad = pagePadding(context);
     return ref.watch(albumsProvider).when(
           data: (albums) => albums.isEmpty
-              ? const Center(child: MutedText('No albums', size: 14))
+              ? const Center(child: Waiting('no albums yet'))
               : CoverGrid(
                   padding: EdgeInsets.fromLTRB(pad.left, 20, pad.right, pad.bottom),
                   itemCount: albums.length,

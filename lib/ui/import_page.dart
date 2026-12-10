@@ -9,6 +9,7 @@ import '../app/theme.dart';
 import '../library/importer.dart';
 import '../providers.dart';
 import 'widgets/uv_widgets.dart';
+import 'ink/kit.dart';
 import 'ink/page_header.dart';
 
 final _rootsProvider = FutureProvider.autoDispose<List<String>>(
@@ -192,6 +193,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           const SizedBox(height: 16),
           UvCard(gap: 10, children: [
             Row(children: [
+              if (_busy) ...[
+                const Gather(width: 52, label: 'Importing'),
+                const SizedBox(width: 14),
+              ],
               Expanded(
                   child: SectionTitle(_busy ? 'Importing…' : 'Import finished')),
               MutedText(p.total == 0 ? '' : '${p.processed} / ${p.total}'),
