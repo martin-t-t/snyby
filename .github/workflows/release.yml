@@ -22,6 +22,11 @@ jobs:
           fi
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: stable }
+      # flutter-action unpacks the SDK with unzip, which some Windows runner
+      # images no longer have.
+      - name: Make sure unzip is there
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
       - run: flutter pub get
