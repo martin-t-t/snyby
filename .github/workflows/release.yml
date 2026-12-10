@@ -82,6 +82,7 @@ jobs:
           curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/apps.json" \
             -o previous.json || rm -f previous.json
           # The release text is the version's CHANGELOG.md section (fails without one).
+          flutter pub get > /dev/null
           dart tool/release/changelog_section.dart "$version" > notes.md
           dart tool/release/sidestore_source.dart \
             --version "$version" --build "${build:-0}" \

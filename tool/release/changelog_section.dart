@@ -3,7 +3,7 @@
 //   dart tool/release/changelog_section.dart 0.6.0 > notes.md
 import 'dart:io';
 
-import '../../lib/app/changelog.dart';
+import 'package:snyby/app/changelog.dart';
 
 void main(List<String> args) {
   if (args.length != 1) {
