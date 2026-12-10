@@ -1,6 +1,6 @@
 # SnyBy design
 
-Chosen direction: **Ultraviolet** (dark graphite, violet accent `#7C5CFF`, Inter for text, Sora for titles).
+Chosen direction: **A Night** (since 0.5.9), from the app icon: deep navy with the icon's three inks, pink as the accent, Inter for text, Sora for titles. The mockups are on the design canvas, page "Overhaul · Overprint". The screens in [ultraviolet/](ultraviolet/index.html) show the layout of every screen in the previous colours.
 
 | Folder | Content |
 |---|---|
@@ -9,18 +9,19 @@ Chosen direction: **Ultraviolet** (dark graphite, violet accent `#7C5CFF`, Inter
 
 Open any `.html` file in a browser. Because the repo is private, GitHub won't show it as a web page: clone or download the repo first.
 
-## Ultraviolet tokens
+## A Night tokens (`lib/app/theme.dart`, class `Uv`)
 
 | Token | Value | Use |
 |---|---|---|
-| Background | `#0F0F11` | Window background |
-| Surface | `#18181B` | Sidebar, cards, player bar |
-| Accent tint | `#241D3D` | Selected row, active menu item |
-| Border | `#27272A` | Dividers, outlines |
-| Text | `#FAFAFA` | Main text |
-| Muted text | `#A1A1AA` | Secondary text (7.5:1 on background) |
-| Accent | `#7C5CFF` | Play button, progress, primary buttons (white text on it) |
-| Accent text | `#A994FF` | Accent-coloured text and icons |
+| Background | `#07061A` | Window background |
+| Surface | `#0A0920` | Sidebar, player bar, cards |
+| Tint | `#131130` | Selected row, active menu item, avatars |
+| Border | `#1E1C40` | Dividers, outlines |
+| Text | `#ECE9FF` | Main text |
+| Muted text | `#8F8BB5` | Secondary text (6:1 on background) |
+| Accent (pink ink) | `#EC9CC6` | Play button (with glow), progress, primary buttons (navy `#1A1838` text on it), what is playing |
+| Link | `#8496EE` | Links and text buttons |
+| Inks | `#EC9CC6` / `#5A6FD8` / `#F28C3B` | The icon's circles; generated covers for music without artwork (screen blend on `#0D0B26`) |
 | Success / warning / error | `#4ADE80` / `#FBBF24` / `#F87171` | Sync and download states |
 
 Radius: 8 px controls, 10–14 px cards and covers, full pills for buttons. Touch targets are at least 44 px.

@@ -1,15 +1,36 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Ultraviolet palette (docs/design/README.md).
+/// "A Night" palette, from the app icon (docs/design/README.md): deep navy
+/// with the icon's three inks. The class keeps its Ultraviolet name.
 abstract final class Uv {
-  static const background = Color(0xFF0F0F11);
-  static const surface = Color(0xFF18181B);
-  static const tint = Color(0xFF241D3D);
-  static const border = Color(0xFF27272A);
-  static const text = Color(0xFFFAFAFA);
-  static const muted = Color(0xFFA1A1AA);
-  static const accent = Color(0xFF7C5CFF);
-  static const accentText = Color(0xFFA994FF);
+  static const background = Color(0xFF07061A);
+  static const surface = Color(0xFF0A0920);
+  static const tint = Color(0xFF131130);
+  static const border = Color(0xFF1E1C40);
+  static const text = Color(0xFFECE9FF);
+  static const muted = Color(0xFF8F8BB5);
+
+  /// The icon's inks and its navy.
+  static const pink = Color(0xFFEC9CC6);
+  static const blue = Color(0xFF5A6FD8);
+  static const orange = Color(0xFFF28C3B);
+  static const navy = Color(0xFF1A1838);
+
+  /// Play, primary buttons, progress: pink, with navy on it.
+  static const accent = pink;
+  static const onAccent = navy;
+
+  /// What is playing or selected.
+  static const accentText = pink;
+
+  /// Links and text buttons.
+  static const link = Color(0xFF8496EE);
+
+  /// The soft light around the play button.
+  static const glow = [
+    BoxShadow(color: Color(0x1AEC9CC6), spreadRadius: 6),
+    BoxShadow(color: Color(0x73EC9CC6), blurRadius: 28),
+  ];
   static const success = Color(0xFF4ADE80);
   static const warning = Color(0xFFFBBF24);
   static const error = Color(0xFFF87171);
@@ -29,10 +50,10 @@ ThemeData buildUltravioletTheme() {
   const scheme = ColorScheme(
     brightness: Brightness.dark,
     primary: Uv.accent,
-    onPrimary: Colors.white,
+    onPrimary: Uv.onAccent,
     primaryContainer: Uv.tint,
     onPrimaryContainer: Uv.accentText,
-    secondary: Uv.accentText,
+    secondary: Uv.link,
     onSecondary: Uv.background,
     secondaryContainer: Uv.tint,
     onSecondaryContainer: Uv.accentText,
@@ -142,7 +163,7 @@ ThemeData buildUltravioletTheme() {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: Uv.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: Uv.onAccent,
         shape: pill,
         minimumSize: const Size(0, 40),
         padding: buttonPadding,
@@ -152,7 +173,7 @@ ThemeData buildUltravioletTheme() {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: Uv.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: Uv.onAccent,
         elevation: 0,
         shape: pill,
         minimumSize: const Size(0, 40),
@@ -172,7 +193,7 @@ ThemeData buildUltravioletTheme() {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: Uv.accentText,
+        foregroundColor: Uv.link,
         shape: pill,
         textStyle: buttonText,
       ),
@@ -188,7 +209,7 @@ ThemeData buildUltravioletTheme() {
     ),
     floatingActionButtonTheme: const FloatingActionButtonThemeData(
       backgroundColor: Uv.accent,
-      foregroundColor: Colors.white,
+      foregroundColor: Uv.onAccent,
       shape: StadiumBorder(),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -248,7 +269,7 @@ ThemeData buildUltravioletTheme() {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: Uv.surface,
       contentTextStyle: const TextStyle(fontFamily: Uv.bodyFont, color: Uv.text),
-      actionTextColor: Uv.accentText,
+      actionTextColor: Uv.link,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Uv.radiusRow),
@@ -259,7 +280,7 @@ ThemeData buildUltravioletTheme() {
       activeTrackColor: Uv.accent,
       inactiveTrackColor: Uv.border,
       thumbColor: Colors.white,
-      overlayColor: Color(0x297C5CFF),
+      overlayColor: Color(0x29EC9CC6),
       trackHeight: 4,
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
@@ -276,7 +297,7 @@ ThemeData buildUltravioletTheme() {
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith((s) =>
           s.contains(WidgetState.selected) ? Uv.accent : Colors.transparent),
-      checkColor: const WidgetStatePropertyAll(Colors.white),
+      checkColor: const WidgetStatePropertyAll(Uv.onAccent),
       side: const BorderSide(color: Uv.muted, width: 1.5),
     ),
     radioTheme: RadioThemeData(

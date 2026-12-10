@@ -5,8 +5,8 @@ import '../../app/theme.dart';
 /// Background and text colours of a playlist cover: flat pairs, picked so
 /// the name stays readable on each.
 const playlistCoverStyles = <(Color, Color)>[
-  (Color(0xFF7C5CFF), Color(0xFFFFFFFF)), // violet / white
-  (Color(0xFF241D3D), Color(0xFFA994FF)), // night / lilac
+  (Color(0xFFEC9CC6), Color(0xFF1A1838)), // pink ink / navy
+  (Color(0xFF131130), Color(0xFFEC9CC6)), // night / pink ink
   (Color(0xFF6366F1), Color(0xFFFFFFFF)), // indigo / white
   (Color(0xFF1E3A8A), Color(0xFFBFDBFE)), // navy / powder
   (Color(0xFF38BDF8), Color(0xFF082F49)), // sky / deep blue
