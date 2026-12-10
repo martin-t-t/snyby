@@ -13,6 +13,7 @@ import '../../sync/sync_service.dart';
 import '../widgets/uv_widgets.dart';
 import 'sync_format.dart';
 import 'sync_prompts.dart';
+import '../ink/page_header.dart';
 
 const _deviceNameKey = 'device_name';
 
@@ -95,14 +96,18 @@ class SyncPage extends ConsumerWidget {
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
-        Row(children: [
-          const Expanded(child: PageTitle('Sync')),
-          FilledButton.icon(
-            onPressed: () => unawaited(sync.syncAll()),
-            icon: const Icon(Icons.sync_rounded, size: 18),
-            label: const Text('Sync now'),
-          ),
-        ]),
+        PageHeader(
+          title: 'Sync',
+          subtitle: 'between your devices',
+          padding: EdgeInsets.zero,
+          actions: [
+            FilledButton.icon(
+              onPressed: () => unawaited(sync.syncAll()),
+              icon: const Icon(Icons.sync_rounded, size: 18),
+              label: const Text('Sync now'),
+            ),
+          ],
+        ),
         const SizedBox(height: 18),
         if (progress != null) ...[
           UvCard(gap: 10, children: [

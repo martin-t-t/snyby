@@ -27,11 +27,6 @@ abstract final class Uv {
   /// Links and text buttons.
   static const link = Color(0xFF93A3F7);
 
-  /// The soft light around the play button.
-  static const glow = [
-    BoxShadow(color: Color(0x1AEC9CC6), spreadRadius: 6),
-    BoxShadow(color: Color(0x73EC9CC6), blurRadius: 28),
-  ];
   static const success = Color(0xFF4ADE80);
   static const warning = Color(0xFFFBBF24);
   static const error = Color(0xFFF87171);

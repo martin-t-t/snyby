@@ -535,7 +535,7 @@ String formatTotal(Iterable<int> durationsMs) {
 
 String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
-/// Round accent play/pause button, with the A Night glow.
+/// Round accent play/pause button (flat ink, Black paper).
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton(
       {super.key, required this.playing, required this.onPressed, this.size = 40});
@@ -546,9 +546,7 @@ class PlayPauseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: Uv.glow),
-      child: SizedBox.square(
+    return SizedBox.square(
         dimension: size,
         child: IconButton(
           tooltip: playing ? 'Pause' : 'Play',
@@ -562,7 +560,6 @@ class PlayPauseButton extends StatelessWidget {
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
           onPressed: onPressed,
         ),
-      ),
     );
   }
 }
