@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../ink/figures.dart';
 import 'app_logo.dart';
 import 'cover_art.dart';
 
@@ -32,9 +33,9 @@ final ButtonStyle uvOutlinedIconStyle = IconButton.styleFrom(
   minimumSize: const Size.square(40),
 );
 
-/// Large page title in the title font (Ultraviolet `h1`).
+/// Large page title: light, widely spaced serif.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.text, {super.key, this.size = 28, this.maxLines = 1});
+  const PageTitle(this.text, {super.key, this.size = 34, this.maxLines = 1});
 
   final String text;
   final double size;
@@ -44,18 +45,12 @@ class PageTitle extends StatelessWidget {
   Widget build(BuildContext context) => Text(text,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-          fontFamily: Uv.titleFont,
-          fontSize: size,
-          height: 1.1,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.02 * size,
-          color: Uv.text));
+      style: serifTitle(size));
 }
 
-/// Section title (Ultraviolet `h2`).
+/// Section title: serif, never below 20 px.
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.size = 16});
+  const SectionTitle(this.text, {super.key, this.size = 22});
 
   final String text;
   final double size;
@@ -64,11 +59,8 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Text(text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-          fontFamily: Uv.titleFont,
-          fontSize: size,
-          fontWeight: FontWeight.w600,
-          color: Uv.text));
+      style: serifTitle(size < 20 ? 20 : size,
+          weight: FontWeight.w400, spacing: 0.06));
 }
 
 /// Small upper-case label above a title ("ALBUM", "NOW PLAYING").
@@ -232,40 +224,9 @@ void backTo(BuildContext context, String fallback) {
   }
 }
 
-/// Ink sets for generated covers: the icon's three inks and their cousins.
-const _inkSets = [
-  (Uv.pink, Uv.blue, Uv.orange),
-  (Color(0xFFF2C14E), Uv.blue, Uv.pink),
-  (Color(0xFF4FB3A9), Uv.pink, Uv.orange),
-  (Uv.blue, Color(0xFF9B7BE8), Color(0xFFF2C14E)),
-  (Uv.orange, Color(0xFF4FB3A9), Uv.blue),
-  (Uv.pink, Color(0xFFF2C14E), Color(0xFF4FB3A9)),
-  (Color(0xFF9B7BE8), Uv.orange, Uv.pink),
-];
-
-/// Where the three circles sit, in a 100 × 100 box: (x, y, radius).
-const _layouts = [
-  [(37.0, 41.0, 23.0), (63.0, 41.0, 23.0), (50.0, 63.0, 23.0)],
-  [(34.0, 50.0, 26.0), (66.0, 50.0, 26.0), (50.0, 50.0, 14.0)],
-  [(40.0, 38.0, 28.0), (62.0, 62.0, 24.0), (30.0, 70.0, 14.0)],
-  [(50.0, 34.0, 22.0), (36.0, 62.0, 22.0), (64.0, 62.0, 22.0)],
-  [(30.0, 40.0, 20.0), (55.0, 52.0, 30.0), (74.0, 32.0, 14.0)],
-  [(45.0, 45.0, 32.0), (68.0, 68.0, 18.0), (28.0, 74.0, 12.0)],
-  [(50.0, 50.0, 30.0), (50.0, 50.0, 18.0), (50.0, 50.0, 7.0)],
-];
-
-/// Stable hash of a name (same album → same cover everywhere).
-int _seedHash(String seed) {
-  var h = 0;
-  for (final c in seed.codeUnits) {
-    h = (h * 31 + c) & 0x7fffffff;
-  }
-  return h;
-}
-
-/// Generated cover for music without artwork: three overlapping ink circles
-/// on night navy, lit like the app icon (screen blend). The inks and the
-/// layout come from [seed].
+/// Generated cover for music without artwork (0.6.0): two ink figures
+/// whose overlap prints a third colour, on an ink ground with shadow
+/// figures ([FigureCoverPainter]). The inks and layout come from [seed].
 class CoverPlaceholder extends StatelessWidget {
   const CoverPlaceholder(
       {super.key, required this.size, this.radius = 10, this.seed = ''});
@@ -276,57 +237,17 @@ class CoverPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final h = _seedHash(seed);
     final r = radius.clamp(0, size / 4).toDouble();
     return ClipRRect(
       borderRadius: BorderRadius.circular(r),
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: OverprintPainter(
-            inks: _inkSets[h % _inkSets.length],
-            layout: _layouts[(h ~/ _inkSets.length) % _layouts.length]),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: FigureCoverPainter(seed, shadows: size >= 48),
+        ),
       ),
     );
   }
-}
-
-/// Paints three circles of [inks] at [layout] over [ground], blended like
-/// light (screen).
-class OverprintPainter extends CustomPainter {
-  const OverprintPainter(
-      {required this.inks,
-      required this.layout,
-      this.ground = const Color(0xFF0D0B26),
-      this.opacity = 0.8});
-
-  final (Color, Color, Color) inks;
-  final List<(double, double, double)> layout;
-  final Color ground;
-  final double opacity;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width / 100;
-    final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = ground);
-    canvas.saveLayer(rect, Paint());
-    final colours = [inks.$1, inks.$2, inks.$3];
-    for (var i = 0; i < 3; i++) {
-      final (x, y, r) = layout[i];
-      canvas.drawCircle(
-          Offset(x * s, y * s),
-          r * s,
-          Paint()
-            ..isAntiAlias = true
-            ..blendMode = BlendMode.screen
-            ..color = colours[i].withValues(alpha: opacity));
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(OverprintPainter old) =>
-      old.inks != inks || old.layout != layout || old.ground != ground;
 }
 
 /// Full-resolution cover art for [contentHash] (decoded at display size)
@@ -392,7 +313,7 @@ class ArtistAvatar extends StatelessWidget {
     const inks = [Uv.pink, Uv.orange, Color(0xFFF2C14E), Color(0xFF4FB3A9),
         Color(0xFF9B7BE8), Uv.link];
     const bg = Uv.tint;
-    final fg = inks[_seedHash(name) % inks.length];
+    final fg = inks[seedHash(name) % inks.length];
     final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     return Container(
       width: size,
@@ -403,7 +324,7 @@ class ArtistAvatar extends StatelessWidget {
           style: TextStyle(
               fontFamily: Uv.titleFont,
               fontSize: size * 0.4,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: fg)),
     );
   }
@@ -655,12 +576,8 @@ class SnyByBrand extends StatelessWidget {
     return Row(children: [
       const AppLogo(size: 26),
       const SizedBox(width: 10),
-      const Text('SnyBy',
-          style: TextStyle(
-              fontFamily: Uv.titleFont,
-              fontSize: 19,
-              fontWeight: FontWeight.w600,
-              color: Uv.text)),
+      Text('SnyBy',
+          style: serifTitle(22, weight: FontWeight.w500, spacing: 0.2)),
     ]);
   }
 }

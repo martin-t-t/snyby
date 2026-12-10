@@ -75,7 +75,7 @@ class PlaylistCover extends StatelessWidget {
             style: TextStyle(
                 fontFamily: Uv.titleFont,
                 fontSize: size * 0.36,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 height: 1,
                 color: fg)),
       );
@@ -93,7 +93,7 @@ class PlaylistCover extends StatelessWidget {
               style: TextStyle(
                   fontFamily: Uv.titleFont,
                   fontSize: size * _fontFactor(text),
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   height: 1.08,
                   letterSpacing: -0.3,
                   color: fg)),

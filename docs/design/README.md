@@ -1,6 +1,6 @@
 # SnyBy design
 
-Chosen direction: **A Night** (since 0.5.9), from the app icon: deep navy with the icon's three inks, pink as the accent, Inter for text, Sora for titles. The mockups are on the design canvas, page "Overhaul · Overprint". The screens in [ultraviolet/](ultraviolet/index.html) show the layout of every screen in the previous colours.
+Chosen direction: **Sonny Boy night · S1 Black paper** (0.6.0), after the Sonny Boy soundtrack covers: warm black, the app icon's three inks printed on each other, a thin wide-spaced serif for titles (Cormorant Garamond) and Inter for everything else. Mockups: design canvas, page "0.6.0 · Sonny Boy night"; plan: `docs/devflow/reports/plans/2026-12-10-snyby-0.6.0-sonnyboy.md`. Before it: A Night (0.5.9) and Ultraviolet ([ultraviolet/](ultraviolet/index.html), the layout of every screen).
 
 | Folder | Content |
 |---|---|
@@ -9,20 +9,22 @@ Chosen direction: **A Night** (since 0.5.9), from the app icon: deep navy with t
 
 Open any `.html` file in a browser. Because the repo is private, GitHub won't show it as a web page: clone or download the repo first.
 
-## A Night tokens (`lib/app/theme.dart`, class `Uv`)
+## Black paper tokens (`lib/app/theme.dart`, classes `Uv` and `Inks`)
 
 | Token | Value | Use |
 |---|---|---|
-| Background | `#07061A` | Window background |
-| Surface | `#0A0920` | Sidebar, player bar, cards |
-| Tint | `#131130` | Selected row, active menu item, avatars |
-| Border | `#1E1C40` | Dividers, outlines |
-| Text | `#ECE9FF` | Main text |
-| Muted text | `#8F8BB5` | Secondary text (6:1 on background) |
-| Accent (pink ink) | `#EC9CC6` | Play button (with glow), progress, primary buttons (navy `#1A1838` text on it), what is playing |
-| Link | `#8496EE` | Links and text buttons |
-| Inks | `#EC9CC6` / `#5A6FD8` / `#F28C3B` | The icon's circles; generated covers for music without artwork (screen blend on `#0D0B26`) |
+| Background | `#0C0B10` | Window background (warm black, like printed ink) |
+| Surface | `#121118` | Sidebar, player bar, cards |
+| Tint | `#1B1A23` | Selected row, active menu item, avatars |
+| Border | `#25232E` | Dividers, outlines |
+| Text | `#F1EDE6` | Main text (paper white) |
+| Muted text | `#9C97A6` | Secondary text |
+| Accent (pink ink) | `#EC9CC6` | Play button, progress, primary buttons (navy `#1A1838` on it), what is playing |
+| Link | `#93A3F7` | Links and text buttons |
+| Inks | `#EC9CC6` / `#5A6FD8` / `#F28C3B` | Figures and covers. Where two overlap, the overlap is painted in their multiply (`Inks.print`): pink × blue `#5344A8`, pink × orange `#E0562E`, blue × orange `#553D32` |
 | Success / warning / error | `#4ADE80` / `#FBBF24` / `#F87171` | Sync and download states |
+
+Type: titles in **Cormorant Garamond** Light, letter-spaced about 0.12 em (`serifTitle`), with a lower-case italic line under them (`serifSub`); never below 18 px. Everything else in Inter.
 
 Radius: 8 px controls, 10–14 px cards and covers, full pills for buttons. Touch targets are at least 44 px.
 

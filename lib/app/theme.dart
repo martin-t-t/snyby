@@ -1,14 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-/// "A Night" palette, from the app icon (docs/design/README.md): deep navy
-/// with the icon's three inks. The class keeps its Ultraviolet name.
+/// "Black paper" palette (0.6.0, docs/design/README.md): warm black like
+/// printed ink, paper-white text and the app icon's three inks. The class
+/// keeps its Ultraviolet name.
 abstract final class Uv {
-  static const background = Color(0xFF07061A);
-  static const surface = Color(0xFF0A0920);
-  static const tint = Color(0xFF131130);
-  static const border = Color(0xFF1E1C40);
-  static const text = Color(0xFFECE9FF);
-  static const muted = Color(0xFF8F8BB5);
+  static const background = Color(0xFF0C0B10);
+  static const surface = Color(0xFF121118);
+  static const tint = Color(0xFF1B1A23);
+  static const border = Color(0xFF25232E);
+  static const text = Color(0xFFF1EDE6);
+  static const muted = Color(0xFF9C97A6);
 
   /// The icon's inks and its navy.
   static const pink = Color(0xFFEC9CC6);
@@ -24,7 +25,7 @@ abstract final class Uv {
   static const accentText = pink;
 
   /// Links and text buttons.
-  static const link = Color(0xFF8496EE);
+  static const link = Color(0xFF93A3F7);
 
   /// The soft light around the play button.
   static const glow = [
@@ -38,13 +39,53 @@ abstract final class Uv {
   /// Body text font (bundled, see pubspec.yaml).
   static const bodyFont = 'Inter';
 
-  /// Title font (bundled, see pubspec.yaml).
-  static const titleFont = 'Sora';
+  /// Title font (bundled, see pubspec.yaml): a thin, wide-spaced serif, as
+  /// on the Sonny Boy covers. Never below 18 px.
+  static const titleFont = 'Cormorant Garamond';
 
   static const radiusControl = 8.0;
   static const radiusRow = 10.0;
   static const radiusCard = 14.0;
 }
+
+/// The inks, and what two of them give when printed on each other.
+abstract final class Inks {
+  static const pink = Uv.pink;
+  static const blue = Uv.blue;
+  static const orange = Uv.orange;
+  static const all = [pink, blue, orange];
+
+  /// Two inks printed on each other: their multiply. On a dark ground a
+  /// blend mode can't show this, so overlaps are painted in this colour.
+  static Color print(Color a, Color b) => Color.from(
+      alpha: 1, red: a.r * b.r, green: a.g * b.g, blue: a.b * b.b);
+
+  /// [c] darkened to [k] of its brightness (shadow figures, ink grounds).
+  static Color dim(Color c, double k) =>
+      Color.from(alpha: 1, red: c.r * k, green: c.g * k, blue: c.b * k);
+}
+
+/// Serif title style: light, widely spaced.
+TextStyle serifTitle(double size,
+        {FontWeight weight = FontWeight.w300,
+        double spacing = 0.12,
+        Color color = Uv.text}) =>
+    TextStyle(
+        fontFamily: Uv.titleFont,
+        fontSize: size,
+        fontWeight: weight,
+        height: 1.05,
+        letterSpacing: spacing * size,
+        color: color);
+
+/// Lower-case italic serif line under a title ("radwimps · your name.").
+TextStyle serifSub(double size, {Color color = Uv.muted}) => TextStyle(
+    fontFamily: Uv.titleFont,
+    fontSize: size,
+    fontStyle: FontStyle.italic,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.03 * size,
+    color: color);
 
 ThemeData buildUltravioletTheme() {
   const scheme = ColorScheme(
@@ -84,8 +125,10 @@ ThemeData buildUltravioletTheme() {
     scaffoldBackgroundColor: Uv.background,
   );
 
-  TextStyle? title(TextStyle? s) => s?.copyWith(
-      fontFamily: Uv.titleFont, fontWeight: FontWeight.w600, letterSpacing: -0.3);
+  TextStyle? title(TextStyle? s, {FontWeight w = FontWeight.w300}) => s?.copyWith(
+      fontFamily: Uv.titleFont,
+      fontWeight: w,
+      letterSpacing: (s.fontSize ?? 20) * 0.08);
   final tt = base.textTheme;
   final textTheme = tt
       .copyWith(
@@ -95,7 +138,8 @@ ThemeData buildUltravioletTheme() {
         headlineLarge: title(tt.headlineLarge),
         headlineMedium: title(tt.headlineMedium),
         headlineSmall: title(tt.headlineSmall),
-        titleLarge: title(tt.titleLarge),
+        titleLarge: title(tt.titleLarge, w: FontWeight.w500)
+            ?.copyWith(fontSize: 24),
       )
       .apply(bodyColor: Uv.text, displayColor: Uv.text);
 
@@ -119,7 +163,7 @@ ThemeData buildUltravioletTheme() {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: textTheme.headlineSmall?.copyWith(fontSize: 24),
+      titleTextStyle: textTheme.headlineSmall?.copyWith(fontSize: 30),
     ),
     dividerTheme: const DividerThemeData(color: Uv.border, thickness: 1, space: 1),
     tabBarTheme: const TabBarThemeData(

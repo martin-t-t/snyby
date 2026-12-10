@@ -6,7 +6,7 @@ void registerFontLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final (family, file) in const [
       ('Inter', 'assets/fonts/Inter-OFL.txt'),
-      ('Sora', 'assets/fonts/Sora-OFL.txt'),
+      ('Cormorant Garamond', 'assets/fonts/CormorantGaramond-OFL.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks(
           [family], await rootBundle.loadString(file));

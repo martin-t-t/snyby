@@ -224,7 +224,7 @@ class _Tile extends StatelessWidget {
                 style: const TextStyle(
                     fontFamily: Uv.titleFont,
                     fontSize: 28,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: Uv.text)),
           ),
           if (sub != null) MutedText(sub!, size: 12),

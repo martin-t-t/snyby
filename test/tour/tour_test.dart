@@ -37,9 +37,9 @@ Future<void> _loadFonts() async {
     for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold'])
       'assets/fonts/Inter-$w.ttf',
   ]);
-  await family('Sora', [
-    'assets/fonts/Sora-Regular.ttf',
-    'assets/fonts/Sora-SemiBold.ttf',
+  await family('Cormorant Garamond', [
+    for (final w in ['Light', 'LightItalic', 'Regular', 'Italic', 'Medium'])
+      'assets/fonts/CormorantGaramond-$w.ttf',
   ]);
   // Material icons come with the Flutter SDK.
   final root = Platform.environment['FLUTTER_ROOT'] ??
