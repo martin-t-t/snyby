@@ -59,6 +59,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
       await settle(tester);
       expect(find.text('The newest thing.'), findsNothing);
       await disposeTestServices(tester, s);
@@ -78,6 +79,7 @@ void main() {
     final shown = find.text('The newest thing.').evaluate().isNotEmpty;
     if (shown) {
       await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
       await settle(tester);
     }
     return shown;
