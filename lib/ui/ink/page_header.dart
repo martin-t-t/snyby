@@ -49,6 +49,8 @@ class PageHeader extends StatelessWidget {
                         Text(subtitle!.toLowerCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            textScaler: MediaQuery.textScalerOf(context)
+                                .clamp(maxScaleFactor: 1.6),
                             style: serifSub(wide ? 19 : 16)),
                       ],
                     ]),

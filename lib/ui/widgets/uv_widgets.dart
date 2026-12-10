@@ -45,6 +45,9 @@ class PageTitle extends StatelessWidget {
   Widget build(BuildContext context) => Text(text,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
+      // Already large: it grows with the text size, but less (at most
+      // 1.4x), so it doesn't push the page's content off the screen.
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4),
       style: serifTitle(size));
 }
 
