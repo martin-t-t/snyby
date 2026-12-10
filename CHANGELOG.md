@@ -1,0 +1,69 @@
+# What's new in SnyBy
+
+Each version, newest first. SnyBy shows this file when you click its version.
+Every release adds its section here (CI checks it).
+
+## 0.5.9 — 10 December 2026
+- A Night look, from the app icon: deep navy, a pink accent with a soft glow on the play button.
+- Music without artwork gets a cover of its own, in the icon's three colours.
+
+## 0.5.8 — 10 December 2026
+- In search, click a song's artist or album to open its page.
+- Soulseek: SnyBy sees again when slskd is logged in (slskd 0.26 changed its answer).
+- Track numbers over 999 no longer wrap onto two lines.
+
+## 0.5.7 — 10 December 2026
+- Library: click a column header to sort by it, instead of the filters.
+- iPhone: SideStore gets each release straight from GitHub.
+
+## 0.5.6 — 10 December 2026
+- New app icon: three ink circles on night navy (Overprint · night).
+
+## 0.5.5 — 10 December 2026
+- Library: resize the columns, filter by column, and see when each song was added.
+- A shuffle button on Up next.
+
+## 0.5.4 — 10 December 2026
+- Playlists get a cover with their name, in a colour you can pick.
+- A clear button in the search field.
+
+## 0.5.3 — 10 December 2026
+- Artist pictures, the size of an album before you download it, and the size of your library.
+- On Windows, SnyBy draws its own title bar.
+- Soulseek starts again with slskd 0.26, and a second SnyBy can no longer start beside the first.
+
+## 0.5.2 — 10 December 2026
+- Real cover art everywhere, and HD covers for downloaded songs.
+- Album strips scroll, "See all" opens a grid, and covers react when you point at them.
+
+## 0.5.1 — 9 December 2026
+- Fixes from the 0.5.0 review: crossfade, queue edits, stats, the equalizer and updates.
+- Writing tags into files no longer upsets sync.
+- Security: Soulseek, cover downloads, sync limits and pairing are harder to abuse.
+
+## 0.5.0 — 9 December 2026
+- An equalizer with presets, and crossfade between songs.
+- Edit a song's or a whole album's tags, find them on MusicBrainz, change the cover. On the PC the files get the new tags too.
+- Listening stats: top songs, artists and albums for the week, month, year and all time.
+- Windows: an installer, and updates installed from inside SnyBy.
+- iPhone: a SideStore source, so SideStore updates SnyBy by itself.
+
+## 0.4.1 — 8 December 2026
+- Downloaded songs get the right tags, seeking works in them, and you can choose the library folder.
+
+## 0.4.0 — 8 December 2026
+- Download from YouTube and Soulseek on the iPhone too.
+
+## 0.3.0 — 8 December 2026
+- Search YouTube Music and add songs, albums and playlists to your library.
+- Downloads from YouTube, upgraded to better quality through Soulseek when it can.
+- Import a playlist or an album from a link.
+
+## 0.2.0 — 8 December 2026
+- Sync between your devices over Wi-Fi, with no server: pair with a QR code or a typed code.
+- Choose which playlists each device keeps.
+- Add a device by its address when it isn't found by itself.
+
+## 0.1.0 — 7 December 2026
+- The first SnyBy: a music library and player for Windows and iPhone.
+- Library, Now playing, import from folders, and the media keys and lock screen controls.

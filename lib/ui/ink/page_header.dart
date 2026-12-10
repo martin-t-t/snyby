@@ -35,7 +35,13 @@ class PageHeader extends StatelessWidget {
             border: Border(bottom: BorderSide(color: Uv.border))),
         child: Padding(
           padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 0),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          child: LayoutBuilder(builder: (context, c) {
+            // With buttons, the figures need room: a phone with two or
+            // more buttons, or a narrow window, leaves them out.
+            final figures = actions.isEmpty ||
+                (wide ? c.maxWidth >= 720 : actions.length < 2);
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(bottom: wide ? 22 : 16),
@@ -56,8 +62,7 @@ class PageHeader extends StatelessWidget {
                     ]),
               ),
             ),
-            // A phone with several buttons has no room for the figures.
-            if (wide || actions.length < 2)
+            if (figures)
               ExcludeSemantics(
                   child: FigureTrio(width: trioH * 1.6, height: trioH)),
             if (actions.isNotEmpty) ...[
@@ -72,7 +77,8 @@ class PageHeader extends StatelessWidget {
                 ]),
               ),
             ],
-          ]),
+          ]);
+          }),
         ),
       ),
     );

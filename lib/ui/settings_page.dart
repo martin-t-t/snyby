@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -18,6 +19,7 @@ import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
+import 'ink/motion.dart';
 import 'ink/page_header.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -87,6 +89,20 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
           ]);
+    final appearance = UvCard(gap: 4, children: [
+      const SectionTitle('Appearance'),
+      CardRow(
+        label: 'Animations',
+        sub: 'Slow ink shapes in headers, Now playing and empty pages. '
+            'Also off when ${Platform.isIOS ? 'iOS' : 'Windows'} asks for '
+            'less motion.',
+        trailing: Switch(
+          value: ref.watch(animationsSettingProvider),
+          onChanged: (on) => unawaited(
+              ref.read(animationsSettingProvider.notifier).set(on)),
+        ),
+      ),
+    ]);
     final logs = UvCard(gap: 4, children: [
       const SectionTitle('Logs'),
       CardRow(
@@ -158,7 +174,13 @@ class SettingsPage extends ConsumerWidget {
             const SizedBox(width: 20),
             Expanded(
               flex: 5,
-              child: Column(children: [logs, const SizedBox(height: 20), about]),
+              child: Column(children: [
+                appearance,
+                const SizedBox(height: 20),
+                logs,
+                const SizedBox(height: 20),
+                about,
+              ]),
             ),
           ])
         else ...[
@@ -169,6 +191,8 @@ class SettingsPage extends ConsumerWidget {
             downloadsCard,
           ],
           if (syncCard != null) ...[const SizedBox(height: 16), syncCard],
+          const SizedBox(height: 16),
+          appearance,
           const SizedBox(height: 16),
           logs,
           const SizedBox(height: 16),

@@ -91,6 +91,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - CHANGELOG.md
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/CormorantGaramond-OFL.txt
     - assets/tray/tray_icon.ico

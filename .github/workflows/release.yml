@@ -81,7 +81,9 @@ jobs:
           # Earlier versions stay listed: the previous release's source.
           curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/apps.json" \
             -o previous.json || rm -f previous.json
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > notes.md || : > notes.md
+          # The release text is the version's CHANGELOG.md section (fails without one).
+          flutter pub get > /dev/null
+          dart tool/release/changelog_section.dart "$version" > notes.md
           dart tool/release/sidestore_source.dart \
             --version "$version" --build "${build:-0}" \
             --date "$(date -u +%Y-%m-%d)" --size "$(stat -c %s SnyBy.ipa)" \
@@ -91,6 +93,7 @@ jobs:
       - run: sha256sum SnyBy-windows.zip SnyBy-setup-*.exe SnyBy.ipa > SHA256SUMS.txt
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          body_path: notes.md
           files: |
             SnyBy-windows.zip
             SnyBy-setup-*.exe

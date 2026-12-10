@@ -9,6 +9,7 @@ import '../../app/theme.dart';
 import '../../app/updates.dart';
 import '../../core/version.dart';
 import '../../providers.dart';
+import '../whats_new.dart';
 import '../widgets/uv_widgets.dart';
 
 final _log = Logger('updates');
@@ -216,7 +217,11 @@ class _UpdateSettingsRowsState extends ConsumerState<UpdateSettingsRows> {
         label: 'Version',
         sub: _result,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          MutedText(appVersion, size: 14),
+          TextButton(
+            onPressed: () => unawaited(showWhatsNew(context)),
+            child: Text('$appVersion · what’s new',
+                style: serifSub(16, color: Uv.link)),
+          ),
           if (updates != null) ...[
             const SizedBox(width: 12),
             OutlinedButton(
