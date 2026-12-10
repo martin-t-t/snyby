@@ -178,7 +178,7 @@ void main() {
 
     // At the very end the wheel scrolls the page again. The lazy list only
     // knows its real end once it gets there, so settle there first.
-    for (var i = 0; i < 10 && strip.maxScrollExtent - strip.pixels > 0.5; i++) {
+    for (var i = 0; i < 10 && (strip.maxScrollExtent - strip.pixels).abs() > 0.5; i++) {
       strip.jumpTo(strip.maxScrollExtent);
       await tester.pump();
     }

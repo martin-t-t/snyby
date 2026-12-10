@@ -97,7 +97,9 @@ class _HStripState extends State<HStrip> {
     final p = _controller.position;
     final target =
         (p.pixels + d.dy).clamp(p.minScrollExtent, p.maxScrollExtent);
-    if ((target - p.pixels).abs() < 0.5) return; // At the end: the page scrolls.
+    // At the end (or past it, while overscrolled) the page scrolls.
+    final moves = d.dy > 0 ? target > p.pixels + 0.5 : target < p.pixels - 0.5;
+    if (!moves) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       if (_controller.hasClients) _controller.jumpTo(target);
     });
