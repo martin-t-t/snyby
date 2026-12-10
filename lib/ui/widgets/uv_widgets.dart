@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import 'app_logo.dart';
 import 'cover_art.dart';
 
 export 'cover_art.dart';
@@ -603,19 +604,14 @@ class PlayPauseButton extends StatelessWidget {
   }
 }
 
-/// Brand mark: violet dot + "SnyBy" in the title font.
+/// Brand mark: the app logo + "SnyBy" in the title font.
 class SnyByBrand extends StatelessWidget {
   const SnyByBrand({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Row(children: [
-      Container(
-        width: 22,
-        height: 22,
-        decoration:
-            const BoxDecoration(color: Uv.accent, shape: BoxShape.circle),
-      ),
+      const AppLogo(size: 26),
       const SizedBox(width: 10),
       const Text('SnyBy',
           style: TextStyle(
