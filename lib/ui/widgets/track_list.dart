@@ -6,6 +6,7 @@ import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../downloads/track_info_page.dart';
 import '../library/edit_tags_page.dart';
+import 'track_table.dart';
 import 'uv_widgets.dart';
 
 String formatDuration(Duration d) {
@@ -28,6 +29,9 @@ class TrackList extends ConsumerWidget {
       this.showAlbum = true,
       this.showCovers = true,
       this.numbering = TrackNumbering.position,
+      this.showAdded = false,
+      this.filters,
+      this.onFilters,
       this.header,
       this.padding});
 
@@ -36,6 +40,14 @@ class TrackList extends ConsumerWidget {
   final bool showCovers;
   final TrackNumbering numbering;
   final Widget? header;
+
+  /// Desktop: a "Date added" column between Album and Time.
+  final bool showAdded;
+
+  /// Desktop: a filter on each column header, when both are set. [tracks]
+  /// are the already-filtered ones.
+  final TrackFilters? filters;
+  final ValueChanged<TrackFilters>? onFilters;
 
   /// Defaults to the page padding.
   final EdgeInsets? padding;
@@ -46,6 +58,15 @@ class TrackList extends ConsumerWidget {
         playerStateProvider.select((s) => s.value?.nowPlaying?.id));
     final wide = isWide(context);
     final pad = padding ?? pagePadding(context);
+    final weights = ref.watch(trackColumnWeightsProvider);
+    final columns = [
+      TrackColumn.title,
+      TrackColumn.artist,
+      if (showAlbum) TrackColumn.album,
+      if (showAdded) TrackColumn.added,
+    ];
+    final flex = {for (final c in columns) c: (weights[c]! * 100).round()};
+    final filtered = filters != null && !filters!.isEmpty;
     void play(int i) => ref
         .read(playerProvider)
         .playTracks([for (final x in tracks) x.id], start: i);
@@ -60,7 +81,7 @@ class TrackList extends ConsumerWidget {
           padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 20),
           sliver: SliverToBoxAdapter(child: header),
         ),
-      if (tracks.isEmpty)
+      if (tracks.isEmpty && !(wide && filtered))
         const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(child: MutedText('No tracks', size: 14)))
@@ -70,8 +91,17 @@ class TrackList extends ConsumerWidget {
             padding: EdgeInsets.fromLTRB(
                 pad.left, header == null ? pad.top : 0, pad.right, 4),
             sliver: SliverToBoxAdapter(
-                child: _TableHeader(showAlbum: showAlbum)),
+                child: _TableHeader(
+                    columns: columns,
+                    weights: weights,
+                    filters: filters,
+                    onFilters: onFilters)),
           ),
+        if (tracks.isEmpty)
+          const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                  child: MutedText('No tracks match the filters', size: 14))),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(pad.left,
               wide || header != null ? 0 : pad.top, pad.right, pad.bottom),
@@ -86,7 +116,7 @@ class TrackList extends ConsumerWidget {
                         track: t,
                         number: number(i),
                         playing: t.id == nowId,
-                        showAlbum: showAlbum,
+                        flex: flex,
                         showCover: showCovers,
                         onTap: () => play(i),
                         onMore: () => showTrackActions(context, ref, t))
@@ -118,9 +148,16 @@ const _gap = 14.0;
 const _tabular = [FontFeature.tabularFigures()];
 
 class _TableHeader extends StatelessWidget {
-  const _TableHeader({required this.showAlbum});
+  const _TableHeader(
+      {required this.columns,
+      required this.weights,
+      this.filters,
+      this.onFilters});
 
-  final bool showAlbum;
+  final List<TrackColumn> columns;
+  final Map<TrackColumn, double> weights;
+  final TrackFilters? filters;
+  final ValueChanged<TrackFilters>? onFilters;
 
   @override
   Widget build(BuildContext context) {
@@ -131,22 +168,37 @@ class _TableHeader extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: Uv.border))),
-      child: Row(children: [
-        const SizedBox(width: _numW, child: Text('#', style: st)),
-        const SizedBox(width: _gap),
-        const Expanded(flex: 20, child: Text('Title', style: st)),
-        const SizedBox(width: _gap),
-        const Expanded(flex: 13, child: Text('Artist', style: st)),
-        if (showAlbum) ...[
+      child: LayoutBuilder(builder: (context, box) {
+        // The room the resizable columns share, and what one weight is worth.
+        final fixed = _numW + _gap * (columns.length + 2) + _timeW + _moreW;
+        final total = columns.fold<double>(0, (s, c) => s + weights[c]!);
+        final pxPerWeight =
+            ((box.maxWidth - fixed) / total).clamp(0.5, double.infinity);
+        return Row(children: [
+          const SizedBox(width: _numW, child: Text('#', style: st)),
           const SizedBox(width: _gap),
-          const Expanded(flex: 14, child: Text('Album', style: st)),
-        ],
-        const SizedBox(width: _gap),
-        const SizedBox(
-            width: _timeW,
-            child: Text('Time', style: st, textAlign: TextAlign.right)),
-        const SizedBox(width: _gap + _moreW),
-      ]),
+          for (var i = 0; i < columns.length; i++) ...[
+            if (i > 0)
+              ColumnResizer(
+                  left: columns[i - 1],
+                  right: columns[i],
+                  width: _gap,
+                  pxPerWeight: pxPerWeight),
+            Expanded(
+                flex: (weights[columns[i]]! * 100).round(),
+                child: ColumnHeading(
+                    column: columns[i],
+                    style: st,
+                    filters: filters,
+                    onFilters: onFilters)),
+          ],
+          const SizedBox(width: _gap),
+          const SizedBox(
+              width: _timeW,
+              child: Text('Time', style: st, textAlign: TextAlign.right)),
+          const SizedBox(width: _gap + _moreW),
+        ]);
+      }),
     );
   }
 }
@@ -156,7 +208,7 @@ class _TableRow extends StatelessWidget {
       {required this.track,
       required this.number,
       required this.playing,
-      required this.showAlbum,
+      required this.flex,
       required this.showCover,
       required this.onTap,
       required this.onMore});
@@ -164,7 +216,9 @@ class _TableRow extends StatelessWidget {
   final Track track;
   final String number;
   final bool playing;
-  final bool showAlbum;
+
+  /// The shown resizable columns and their flex.
+  final Map<TrackColumn, int> flex;
   final bool showCover;
   final VoidCallback onTap;
   final VoidCallback onMore;
@@ -198,7 +252,7 @@ class _TableRow extends StatelessWidget {
                             fontFeatures: _tabular))),
             const SizedBox(width: _gap),
             Expanded(
-              flex: 20,
+              flex: flex[TrackColumn.title]!,
               child: Row(children: [
                 if (showCover) ...[
                   TrackCover(track: t, size: 36, radius: 8),
@@ -218,17 +272,29 @@ class _TableRow extends StatelessWidget {
             ),
             const SizedBox(width: _gap),
             Expanded(
-                flex: 13,
+                flex: flex[TrackColumn.artist]!,
                 child: Text(t.artist,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: muted)),
-            if (showAlbum) ...[
+            if (flex[TrackColumn.album] case final f?) ...[
               const SizedBox(width: _gap),
               Expanded(
-                  flex: 14,
+                  flex: f,
                   child: Text(t.album,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: muted)),
+            ],
+            if (flex[TrackColumn.added] case final f?) ...[
+              const SizedBox(width: _gap),
+              Expanded(
+                  flex: f,
+                  child: Text(formatAddedDate(t.addedAt),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13,
+                          color: Uv.muted,
+                          fontFeatures: _tabular))),
             ],
             const SizedBox(width: _gap),
             SizedBox(

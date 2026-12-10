@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart';
+import '../widgets/track_table.dart';
 import '../widgets/uv_widgets.dart';
 
 class TracksPage extends ConsumerStatefulWidget {
@@ -18,6 +19,7 @@ class TracksPage extends ConsumerStatefulWidget {
 
 class _TracksPageState extends ConsumerState<TracksPage> {
   String _search = '';
+  TrackFilters _filters = TrackFilters.none;
   Timer? _debounce;
 
   /// The last list shown: a new search keeps it on screen until its results
@@ -44,7 +46,7 @@ class _TracksPageState extends ConsumerState<TracksPage> {
     final wide = isWide(context);
     final pad = pagePadding(context);
     if (tracks.hasValue) _last = tracks.value;
-    final list = _last ?? const <Track>[];
+    final list = _filters.apply(_last ?? const <Track>[], now: DateTime.now());
     final player = ref.read(playerProvider);
     final search = TextField(
       decoration: InputDecoration(
@@ -98,6 +100,9 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                 ? const Center(child: CircularProgressIndicator())
                 : TrackList(
                     tracks: list,
+                    showAdded: true,
+                    filters: _filters,
+                    onFilters: (f) => setState(() => _filters = f),
                     padding: EdgeInsets.fromLTRB(
                         pad.left, 12, pad.right, pad.bottom)),
       ),
