@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -82,11 +83,18 @@ class CatalogCover extends StatelessWidget {
 /// One catalog song: cover, title, artist · album, time, state, "+".
 class CatalogSongRow extends ConsumerWidget {
   const CatalogSongRow(
-      {super.key, required this.song, this.number, this.showCover = true});
+      {super.key,
+      required this.song,
+      this.number,
+      this.showCover = true,
+      this.pageId});
 
   final CatalogSong song;
   final int? number;
   final bool showCover;
+
+  /// The artist or album page this row is on: no link back to it.
+  final String? pageId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -100,10 +108,6 @@ class CatalogSongRow extends ConsumerWidget {
         .where((a) => a.song.id == id)
         .firstOrNull;
     final label = statusLabel(status, progress: active?.progress?.fraction);
-    final sub = [
-      song.artist,
-      if (song.album != null) song.album!.title,
-    ].where((s) => s.isNotEmpty).join(' · ');
     return SizedBox(
       height: 58,
       child: Row(children: [
@@ -124,7 +128,7 @@ class CatalogSongRow extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                MutedText(sub, size: 12, maxLines: 1),
+                SongCredits(song: song, pageId: pageId),
               ]),
         ),
         if (label != null)
@@ -146,6 +150,82 @@ class CatalogSongRow extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// "Artist · Album" under a song: each artist and the album open their page
+/// in search when YouTube Music gives one.
+class SongCredits extends StatelessWidget {
+  const SongCredits({super.key, required this.song, this.pageId});
+
+  final CatalogSong song;
+  final String? pageId;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget plain(String t) => Text(t,
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: _creditStyle);
+    Widget part(String name, String? id, String kind) =>
+        id == null || id == pageId
+            ? plain(name)
+            : CreditLink(
+                text: name,
+                onTap: () =>
+                    context.push('/search/$kind/${Uri.encodeComponent(id)}'));
+    final linked = song.artists.any((a) => a.browseId != null);
+    final children = <Widget>[];
+    void sep(String t) => children.add(Text(t, style: _creditStyle));
+    if (!linked) {
+      if (song.artist.isNotEmpty) children.add(Flexible(child: plain(song.artist)));
+    } else {
+      for (final (i, a) in song.artists.indexed) {
+        if (i > 0) sep(', ');
+        children.add(Flexible(child: part(a.name, a.browseId, 'artist')));
+      }
+    }
+    if (song.album case final al? when al.title.isNotEmpty) {
+      if (children.isNotEmpty) sep(' · ');
+      children.add(Flexible(child: part(al.title, al.browseId, 'album')));
+    }
+    return Row(children: children);
+  }
+}
+
+const _creditStyle = TextStyle(fontSize: 12, color: Uv.muted);
+
+/// A name that opens its page: pointer cursor, underlined on hover.
+class CreditLink extends StatefulWidget {
+  const CreditLink({super.key, required this.text, required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  State<CreditLink> createState() => _CreditLinkState();
+}
+
+class _CreditLinkState extends State<CreditLink> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Semantics(
+            link: true,
+            child: Text(widget.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _creditStyle.copyWith(
+                    color: _hover ? Uv.text : Uv.muted,
+                    decoration: _hover ? TextDecoration.underline : null,
+                    decorationColor: Uv.text)),
+          ),
+        ),
+      );
 }
 
 /// "Add to": library only, a playlist or a new one (mockup UV-M-AddTo),
