@@ -36,9 +36,10 @@ Future<void> showWhatsNew(BuildContext context) {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(6),
                   side: const BorderSide(color: Uv.border)),
-              child: const ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 640, maxHeight: 720),
-                  child: WhatsNew()),
+              child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(maxWidth: 640, maxHeight: 720),
+                  child: const WhatsNew()),
             ));
   }
   return showModalBottomSheet<void>(
