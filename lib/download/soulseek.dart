@@ -549,7 +549,7 @@ class SoulseekService {
       } on SlskdHttpException catch (e) {
         if (e.forbidden) {
           throw SoulseekException(
-              'slskd refused SnyBy's API key (${e.status})');
+              "slskd refused SnyBy's API key (${e.status})");
         }
       } on SoulseekException {
         // still starting
