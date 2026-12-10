@@ -35,7 +35,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('Cover colours'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Colours 4'));
+    await tester.tap(find.byType(PlaylistCover).at(3));
     await tester.pumpAndSettle();
     expect(picked, 3);
   });

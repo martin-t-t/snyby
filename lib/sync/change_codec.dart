@@ -369,6 +369,9 @@ const Map<String, Map<String, _T>> _schemas = {
     'deleted': _bool,
     'name': _str,
     'createdAt': _count,
+    // v6: cover colours (dropped by older devices, as unknown fields).
+    'coverHlc': _hlcN,
+    'coverStyle': _countN,
   },
   SyncEntity.playlistItems: {
     'id': _id,
