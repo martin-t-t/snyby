@@ -95,6 +95,26 @@ String? lavfiFor(List<double> gains) {
   ].join(',');
 }
 
+/// The only audio filter in the ffmpeg that media_kit bundles with libmpv
+/// (Windows and iOS builds use `--disable-filters --enable-filter=equalizer`).
+/// Any other filter in the chain, `volume` included, makes mpv reject the
+/// whole chain, and then fail to open every following song.
+const bundledAudioFilters = {'equalizer'};
+
+/// Splits [lavfi] into its preamp (a leading `volume=-XdB`, as a volume
+/// factor ≤ 1) and the rest of the chain, which mpv runs. The players apply
+/// the preamp with their own volume, since libmpv has no `volume` filter.
+(double, String?) splitPreamp(String? lavfi) {
+  if (lavfi == null) return (1, null);
+  final m = RegExp(r'^volume=-([\d.]+)dB(?:,|$)').firstMatch(lavfi);
+  if (m == null) return (1, lavfi);
+  final rest = lavfi.substring(m.end);
+  return (
+    math.pow(10, -double.parse(m.group(1)!) / 20).toDouble(),
+    rest.isEmpty ? null : rest
+  );
+}
+
 /// The EQ state of this device.
 class EqState {
   const EqState({

@@ -46,6 +46,26 @@ void main() {
     }
   });
 
+  test('libmpv only gets filters its ffmpeg has; the preamp goes apart', () {
+    // 0.6.1 sent `volume=` to libmpv, which has no such filter: the EQ did
+    // nothing and every next song failed to open.
+    for (final p in builtInPresets) {
+      final (factor, chain) = splitPreamp(lavfiFor(p.gains));
+      expect(factor, inInclusiveRange(0, 1), reason: p.name);
+      for (final f in (chain ?? '').split(',').where((f) => f.isNotEmpty)) {
+        expect(bundledAudioFilters, contains(f.split('=').first),
+            reason: '${p.name}: $f');
+      }
+    }
+    final (factor, chain) =
+        splitPreamp(lavfiFor([0, 0, 0, 0, 6, 0, 0, 0, 0, 0]));
+    expect(factor, closeTo(0.501, 0.001)); // -6 dB
+    expect(chain, 'equalizer=f=500:t=o:w=1:g=6');
+    expect(splitPreamp(null), (1, null));
+    expect(splitPreamp('equalizer=f=31:t=o:w=1:g=-6'),
+        (1, 'equalizer=f=31:t=o:w=1:g=-6'));
+  });
+
   test('every built-in preset has 10 bands within ±12 dB', () {
     expect(builtInPresets.map((p) => p.name), contains('Late night'));
     for (final p in builtInPresets) {

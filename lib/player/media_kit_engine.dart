@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import 'audio_engine.dart';
 import 'crossfade.dart';
+import 'equalizer.dart';
 import 'play_queue.dart';
 
 /// libmpv-backed engine (Windows + iOS). Thin adapter: no automated tests
@@ -16,6 +17,8 @@ class MediaKitEngine implements AudioEngine {
 
   final mk.Player _player;
   late final StreamSubscription<mk.Playlist> _sub;
+  double _volume = 1;
+  double _preamp = 1;
   final _indexC = StreamController<int>.broadcast();
   int? _lastIndex;
 
@@ -124,15 +127,23 @@ class MediaKitEngine implements AudioEngine {
       });
 
   @override
-  Future<void> setVolume(double v) => _player.setVolume((v * 100).clamp(0, 100));
+  Future<void> setVolume(double v) {
+    _volume = v;
+    return _player.setVolume((_volume * _preamp * 100).clamp(0, 100));
+  }
 
   /// Gapless already: albums need nothing more.
   @override
   Future<void> setAlbumKeys(List<String?> keys) async {}
 
   @override
-  Future<void> setAudioFilter(String? lavfi) async =>
-      _native?.setProperty('af', lavfi == null ? '' : 'lavfi=[$lavfi]');
+  Future<void> setAudioFilter(String? lavfi) async {
+    // The EQ's preamp goes through the volume: libmpv has no volume filter.
+    final (preamp, chain) = splitPreamp(lavfi);
+    _preamp = preamp;
+    await setVolume(_volume);
+    await _native?.setProperty('af', chain == null ? '' : 'lavfi=[$chain]');
+  }
 
   @override
   Future<void> dispose() async {
@@ -149,6 +160,8 @@ class MediaKitVoice implements Voice {
   MediaKitVoice() : _player = mk.Player();
 
   final mk.Player _player;
+  double _volume = 1;
+  double _preamp = 1;
 
   mk.NativePlayer? get _native =>
       _player.platform is mk.NativePlayer ? _player.platform as mk.NativePlayer : null;
@@ -181,10 +194,18 @@ class MediaKitVoice implements Voice {
   @override
   Future<void> seek(Duration d) => _player.seek(d);
   @override
-  Future<void> setVolume(double v) => _player.setVolume((v * 100).clamp(0, 100));
+  Future<void> setVolume(double v) {
+    _volume = v;
+    return _player.setVolume((_volume * _preamp * 100).clamp(0, 100));
+  }
   @override
-  Future<void> setAudioFilter(String? lavfi) async =>
-      _native?.setProperty('af', lavfi == null ? '' : 'lavfi=[$lavfi]');
+  Future<void> setAudioFilter(String? lavfi) async {
+    // The EQ's preamp goes through the volume: libmpv has no volume filter.
+    final (preamp, chain) = splitPreamp(lavfi);
+    _preamp = preamp;
+    await setVolume(_volume);
+    await _native?.setProperty('af', chain == null ? '' : 'lavfi=[$chain]');
+  }
   @override
   Future<void> dispose() => _player.dispose();
 }
