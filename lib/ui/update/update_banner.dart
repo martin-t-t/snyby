@@ -217,10 +217,14 @@ class _UpdateSettingsRowsState extends ConsumerState<UpdateSettingsRows> {
         label: 'Version',
         sub: _result,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          TextButton(
-            onPressed: () => unawaited(showWhatsNew(context)),
-            child: Text('$appVersion · what’s new',
-                style: serifSub(16, color: Uv.link)),
+          // The version number opens What's new.
+          Semantics(
+            label: "Version $appVersion, what's new",
+            excludeSemantics: true,
+            child: TextButton(
+              onPressed: () => unawaited(showWhatsNew(context)),
+              child: Text(appVersion, style: serifSub(16, color: Uv.link)),
+            ),
           ),
           if (updates != null) ...[
             const SizedBox(width: 12),
