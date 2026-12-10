@@ -3,6 +3,16 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.6.0 — 10 December 2026
+- A new look after the Sonny Boy soundtrack covers, still at night: warm black paper, light serif titles, flat inks of pink, blue and orange that print where they overlap.
+- Music without artwork gets a cover of standing figures, different for each album.
+- Each section opens with a large title, a small italic line and three ink figures that sway while music plays.
+- Now playing: two shadow figures stand behind the cover, in its own colours.
+- Click the version (Settings › About, or the foot of the sidebar) to see what changed in each version. It also shows once after an update.
+- Small ink animations: bars on the song playing, figures gathering while an import runs, two figures meeting on the Sync page, a wipe between Library tabs on the PC.
+- Settings › Appearance › Animations turns them off. They also stop when your system asks for less motion, and when SnyBy is hidden.
+- The GitHub and SideStore release notes now come from this changelog.
+
 ## 0.5.9 — 10 December 2026
 - A Night look, from the app icon: deep navy, a pink accent with a soft glow on the play button.
 - Music without artwork gets a cover of its own, in the icon's three colours.
