@@ -1,7 +1,22 @@
 """0.6.0 'Sonny Boy night' artboards for the SnyBy design canvas."""
 import os, random, urllib.parse
 import gen_overhaul as gen
-from gen_overhaul import icon, write, TRACKS, ALBUMS, PLAYLISTS, PINK, BLUE, ORANGE, NAVY
+from gen_overhaul import icon as _icon, write, TRACKS, ALBUMS, PLAYLISTS, PINK, BLUE, ORANGE, NAVY
+
+def icon(name, size=18, color='currentColor', sw=1.8):
+    extra = {
+        'upload': '<path d="M12 16V5"/><path d="M7 9.5l5-5 5 5"/><path d="M5 20h14"/>',
+        'back': '<path d="M15 5l-7 7 7 7"/>',
+        'chev': '<path d="M9 5l7 7-7 7"/>',
+        'pc': '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
+        'x': '<path d="M6 6l12 12M18 6L6 18"/>',
+    }
+    if name in extra:
+        return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+                f'stroke-width="{sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" '
+                f'style="display:block;flex:none">{extra[name]}</svg>')
+    return _icon(name, size, color, sw)
+
 
 FONTS6 = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
           'family=Inter:wght@400;500;600;700&amp;family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&amp;display=swap">')
@@ -155,7 +170,7 @@ BLUEHOUR = dict(key='S2', name='Blue hour', bg='#0A0C22', side='#080919', surf='
 def desktop(th, name):
     bg, side, surf, line, text, muted, acc = (th[k] for k in ('bg', 'side', 'surf', 'line', 'text', 'muted', 'acc'))
     tex = texture('#FFFFFF', th['tex'], seed=3)
-    nav = [('library', 'Library', True), ('search', 'Search', False), ('download', 'Downloads', False),
+    nav = [('library', 'Library', True), ('search', 'Search', False), ('upload', 'Import', False), ('download', 'Downloads', False),
            ('stats', 'Stats', False), ('sync', 'Sync', False), ('settings', 'Settings', False)]
     navh = ''.join(
         f'<a href="#" style="display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:10px;'
