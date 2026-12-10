@@ -16,11 +16,10 @@ import 'package:snyby/library/tag_reader.dart';
 import '../download/fake_runner.dart';
 import 'cover_cache_test.dart' show jpegHeader;
 
-/// Serves [image] for every link not in [missing]; records what was asked.
+/// Serves [image] for every link; records what was asked.
 class _FakeFetcher implements Fetcher {
-  _FakeFetcher(this.image, {this.missing = const {}});
+  _FakeFetcher(this.image);
   final List<int> image;
-  final Set<String> missing;
   final asked = <String>[];
 
   @override
@@ -28,7 +27,6 @@ class _FakeFetcher implements Fetcher {
       {void Function(int received, int? total)? onProgress,
       int? maxBytes}) async {
     asked.add('$uri');
-    if (missing.contains('$uri')) throw FetchException('HTTP 404');
     await into.writeAsBytes(image);
     return 'hash';
   }

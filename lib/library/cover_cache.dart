@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as amr;
@@ -284,7 +284,7 @@ class CoverCache {
       return f;
     } finally {
       if (identical(_albumPending[albumKey], mine)) {
-        _albumPending.remove(albumKey);
+        unawaited(_albumPending.remove(albumKey));
       }
     }
   }
@@ -313,7 +313,7 @@ class CoverCache {
       final source = await locate(hash);
       // Not on this device (yet): ask again next time.
       if (source == null) {
-        _thumbs.remove(hash);
+        unawaited(_thumbs.remove(hash));
         return null;
       }
       final picture = await _read(source);
@@ -353,7 +353,7 @@ class CoverCache {
 
   /// Forgets [contentHash]'s thumbnail, on disk too.
   Future<void> invalidate(String contentHash) async {
-    _thumbs.remove(contentHash);
+    unawaited(_thumbs.remove(contentHash));
     final old = _known.remove(contentHash);
     _albums.removeWhere((_, f) => old != null && f.path == old.path);
     for (final f in [_thumbFile(contentHash), _noneFile(contentHash)]) {
