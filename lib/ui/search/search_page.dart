@@ -457,7 +457,11 @@ class SearchAlbumPage extends ConsumerWidget {
             ),
             const SizedBox(height: 20),
             for (final (i, t) in a.tracks.indexed)
-              CatalogSongRow(song: t, number: t.trackNo ?? i + 1, showCover: false),
+              CatalogSongRow(
+                  song: t,
+                  number: t.trackNo ?? i + 1,
+                  showCover: false,
+                  pageId: browseId),
             const LegalLine(),
           ]);
         },
@@ -508,7 +512,7 @@ class SearchArtistPage extends ConsumerWidget {
           if (a.topSongs.isNotEmpty) ...[
             const SectionTitle('Songs'),
             const SizedBox(height: 6),
-            for (final s in a.topSongs) CatalogSongRow(song: s),
+            for (final s in a.topSongs) CatalogSongRow(song: s, pageId: browseId),
             const SizedBox(height: 18),
           ],
           if (a.albums.isNotEmpty) ...[

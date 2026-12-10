@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/catalog/ytmusic.dart';
@@ -8,14 +9,15 @@ import 'package:snyby/download/downloads.dart';
 import 'package:snyby/ui/downloads/downloads_page.dart';
 import 'package:snyby/ui/library/playlists_page.dart';
 import 'package:snyby/ui/search/search_page.dart';
+import 'package:snyby/ui/search/search_widgets.dart';
 
 import 'test_services.dart';
 
 const _lucky = CatalogSong(
   videoId: 'aaaaaaaaaaa',
   title: 'Get Lucky',
-  artists: [ArtistRef('Daft Punk')],
-  album: AlbumRef('Random Access Memories'),
+  artists: [ArtistRef('Daft Punk', 'UC_dp'), ArtistRef('Pharrell')],
+  album: AlbumRef('Random Access Memories', 'MPREb_ram'),
   durationMs: 369000,
 );
 const _crush = CatalogSong(
@@ -103,9 +105,41 @@ void main() {
     final wanted = await tester.runAsync(() => s.repo.watchWanted().first);
     expect(wanted!.single.title, 'Get Lucky');
     expect(wanted.single.sourceKey, 'ytm:aaaaaaaaaaa');
-    expect(wanted.single.artist, 'Daft Punk');
+    expect(wanted.single.artist, 'Daft Punk, Pharrell');
     expect(find.text('Waiting for a device'), findsOneWidget);
 
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a song\'s artist and album open their page', (tester) async {
+    await setUpServices(tester);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const SearchPage()),
+      GoRoute(
+          path: '/search/artist/:id',
+          builder: (_, st) => Text('artist ${st.pathParameters['id']}')),
+      GoRoute(
+          path: '/search/album/:id',
+          builder: (_, st) => Text('album ${st.pathParameters['id']}')),
+    ]);
+    await tester.pumpWidget(scoped(s, MaterialApp.router(routerConfig: router)));
+    await tester.enterText(find.byType(TextField), 'daft punk');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+
+    // Pharrell has no page: plain text, not a link.
+    expect(find.widgetWithText(CreditLink, 'Pharrell'), findsNothing);
+    expect(find.text('Pharrell'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(CreditLink, 'Random Access Memories'));
+    await settle(tester);
+    expect(find.text('album MPREb_ram'), findsOneWidget);
+
+    router.pop();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(CreditLink, 'Daft Punk').first);
+    await settle(tester);
+    expect(find.text('artist UC_dp'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 
@@ -151,7 +185,7 @@ void main() {
         MaterialApp(home: PlaylistDetailPage(playlistId: pl.id))));
     await settle(tester);
     expect(find.text('Get Lucky'), findsOneWidget);
-    expect(find.text('Daft Punk · Waiting for a device'), findsOneWidget);
+    expect(find.text('Daft Punk, Pharrell · Waiting for a device'), findsOneWidget);
     expect(find.textContaining('1 not downloaded yet'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
