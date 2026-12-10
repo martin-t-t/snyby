@@ -434,6 +434,8 @@ final Map<String, _Entity> _entities = {
   SyncEntity.playlists: _Entity(
     groups: const {
       'hlc': ['deleted', 'name', 'createdAt'],
+      // Cover colours (v6). Null on rows from older devices.
+      'coverHlc': ['coverStyle'],
     },
     load: (db, p) async => (await (db.select(db.playlists)
               ..where((t) => t.id.equals(p['id'] as String)))

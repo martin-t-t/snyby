@@ -39,6 +39,7 @@ class SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<SearchPage> {
   late final _text = TextEditingController(text: widget.initialQuery);
+  final _focus = FocusNode();
   late String _query = widget.initialQuery;
   var _filter = SearchFilter.all;
   Timer? _debounce;
@@ -60,7 +61,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   void dispose() {
     _debounce?.cancel();
     _text.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// The little cross: empties the field and keeps typing there.
+  void _clear() {
+    _debounce?.cancel();
+    _text.clear();
+    setState(() => _query = '');
+    _focus.requestFocus();
   }
 
   void _changed(String v) {
@@ -89,19 +99,30 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ),
       ]),
       const SizedBox(height: 14),
-      TextField(
-        controller: _text,
-        autofocus: isWide(context),
-        textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(
-          prefixIcon: Icon(Icons.search_rounded),
-          hintText: 'Songs, albums, artists or a link',
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _text,
+        builder: (context, value, _) => TextField(
+          controller: _text,
+          focusNode: _focus,
+          autofocus: isWide(context),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search_rounded),
+            hintText: 'Songs, albums, artists or a link',
+            suffixIcon: value.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: _clear,
+                  ),
+          ),
+          onChanged: _changed,
+          onSubmitted: (v) {
+            _debounce?.cancel();
+            setState(() => _query = v.trim());
+          },
         ),
-        onChanged: _changed,
-        onSubmitted: (v) {
-          _debounce?.cancel();
-          setState(() => _query = v.trim());
-        },
       ),
       const SizedBox(height: 8),
       const MutedText(

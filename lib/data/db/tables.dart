@@ -51,6 +51,13 @@ class Tracks extends Table with Synced {
 class Playlists extends Table with Synced {
   TextColumn get name => text()();
   IntColumn get createdAt => integer()();
+
+  // --- group "cover" (v6): its own HLC, so that devices without it (null)
+  // never undo a choice.
+  TextColumn get coverHlc => text().nullable()();
+
+  /// Index in the cover colour presets; null: picked from the id.
+  IntColumn get coverStyle => integer().nullable()();
 }
 
 class PlaylistItems extends Table with Synced {

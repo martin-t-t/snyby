@@ -325,4 +325,46 @@ void main() {
     expect(r.skipped, 1);
     expect(await b.db.select(b.db.trustedDevices).get(), isEmpty);
   });
+
+  test('playlist cover colours sync apart from the name', () async {
+    final pl = await a.repo.createPlaylist('Road trip');
+    await b.pull(a);
+
+    // A picks colours while B renames: both changes survive, both sides.
+    a.now = 2000;
+    await a.repo.setPlaylistCover(pl.id, 7);
+    b.now = 2500;
+    await b.repo.renamePlaylist(pl.id, 'Road trip 2026');
+    await b.pull(a);
+    await a.pull(b);
+    for (final d in [a, b]) {
+      final row = await (d.db.select(d.db.playlists)
+            ..where((p) => p.id.equals(pl.id)))
+          .getSingle();
+      expect(row.name, 'Road trip 2026', reason: d.id);
+      expect(row.coverStyle, 7, reason: d.id);
+    }
+
+    // A row from a device without cover colours (no coverHlc) keeps them.
+    final stripped = ChangeRow(
+      seq: 99,
+      entity: 'playlists',
+      entityId: pl.id,
+      hlc: Hlc(9000, 0, 'dev-c').toString(),
+      originDevice: 'dev-c',
+      payload: {
+        ...ChangeRow.fromChange(await a.changeFor('playlists', pl.id)).payload,
+        'hlc': Hlc(9000, 0, 'dev-c').toString(),
+        'name': 'Renamed on an old device',
+      }
+        ..remove('coverHlc')
+        ..remove('coverStyle'),
+    );
+    await b.merger.apply([stripped], fromPeer: 'dev-c');
+    final row = await (b.db.select(b.db.playlists)
+          ..where((p) => p.id.equals(pl.id)))
+        .getSingle();
+    expect(row.name, 'Renamed on an old device');
+    expect(row.coverStyle, 7);
+  });
 }

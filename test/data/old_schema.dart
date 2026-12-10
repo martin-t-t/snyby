@@ -1,8 +1,17 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.5 (v5)
+/// layout: playlists without cover colours. Rows are kept.
+Future<void> downgradeToV5(AppDatabase db) async {
+  await db.customStatement('ALTER TABLE playlists DROP COLUMN cover_style');
+  await db.customStatement('ALTER TABLE playlists DROP COLUMN cover_hlc');
+  await db.customStatement('PRAGMA user_version = 5');
+}
+
 /// Turns a database built with today's schema back into the M3 (v4) layout:
 /// no `plays`. Rows are kept.
 Future<void> downgradeToV4(AppDatabase db) async {
+  await downgradeToV5(db);
   await db.customStatement('DROP INDEX idx_plays_at');
   await db.customStatement('DROP INDEX idx_plays_track');
   await db.customStatement('DROP TABLE plays');
