@@ -22,7 +22,7 @@ void main() {
     final app = (s['apps']! as List).single as Map<String, Object>;
     expect(app['bundleIdentifier'], 'io.github.snyby.snyby');
     expect(app['developerName'], 'SnyBy contributors');
-    expect(app['iconURL'], 'https://martin-t-t.github.io/snyby/icon.png');
+    expect(app['iconURL'], iconUrl);
     final privacy = (app['appPermissions']! as Map)['privacy'] as Map;
     expect(privacy.keys,
         containsAll(['NSLocalNetworkUsageDescription', 'NSCameraUsageDescription']));
