@@ -98,6 +98,11 @@ double _stripOffset(WidgetTester tester) => tester
     .position
     .pixels;
 
+/// The page's vertical scrollable (not a strip's horizontal one).
+final _page = find.byWidgetPredicate(
+    (w) => w is Scrollable &&
+        axisDirectionToAxis(w.axisDirection) == Axis.vertical).first;
+
 double _pageOffset(WidgetTester tester) =>
     tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
 
@@ -139,7 +144,8 @@ void main() {
     expect(_stripOffset(tester), 0);
 
     // The vertical wheel scrolls the strip sideways, not the page.
-    final wheel = TestPointer(2, PointerDeviceKind.mouse);
+    // A second mouse device: re-adding the hovering mouse's device asserts.
+    final wheel = TestPointer(2, PointerDeviceKind.mouse, 2);
     await tester.sendEventToBinding(wheel.addPointer(location: center));
     await tester.sendEventToBinding(wheel.scroll(const Offset(0, 300)));
     await tester.pump();
@@ -268,12 +274,12 @@ void main() {
           await tester.tap(find.text('See all'));
           await settle(tester);
           expect(find.byType(HStrip), findsNothing);
-          await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
-          await tester.pump();
+          await tester.scrollUntilVisible(find.text('Album 12'), 300,
+              scrollable: _page);
           expect(find.text('Album 12'), findsOneWidget);
           expect(tester.takeException(), isNull);
-          await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
-          await tester.pump();
+          await tester.scrollUntilVisible(find.text('Show less'), -300,
+              scrollable: _page);
 
           await tester.tap(find.text('Show less'));
           await settle(tester);
