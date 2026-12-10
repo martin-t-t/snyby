@@ -30,8 +30,8 @@ class TrackList extends ConsumerWidget {
       this.showCovers = true,
       this.numbering = TrackNumbering.position,
       this.showAdded = false,
-      this.filters,
-      this.onFilters,
+      this.sort,
+      this.onSort,
       this.header,
       this.padding});
 
@@ -44,10 +44,10 @@ class TrackList extends ConsumerWidget {
   /// Desktop: a "Date added" column between Album and Time.
   final bool showAdded;
 
-  /// Desktop: a filter on each column header, when both are set. [tracks]
-  /// are the already-filtered ones.
-  final TrackFilters? filters;
-  final ValueChanged<TrackFilters>? onFilters;
+  /// Desktop: a click on a column header sorts by it, when both are set.
+  /// [tracks] are already in that order.
+  final TrackSort? sort;
+  final ValueChanged<TrackSort>? onSort;
 
   /// Defaults to the page padding.
   final EdgeInsets? padding;
@@ -66,7 +66,6 @@ class TrackList extends ConsumerWidget {
       if (showAdded) TrackColumn.added,
     ];
     final flex = {for (final c in columns) c: (weights[c]! * 100).round()};
-    final filtered = filters != null && !filters!.isEmpty;
     void play(int i) => ref
         .read(playerProvider)
         .playTracks([for (final x in tracks) x.id], start: i);
@@ -81,7 +80,7 @@ class TrackList extends ConsumerWidget {
           padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 20),
           sliver: SliverToBoxAdapter(child: header),
         ),
-      if (tracks.isEmpty && !(wide && filtered))
+      if (tracks.isEmpty)
         const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(child: MutedText('No tracks', size: 14)))
@@ -94,14 +93,9 @@ class TrackList extends ConsumerWidget {
                 child: _TableHeader(
                     columns: columns,
                     weights: weights,
-                    filters: filters,
-                    onFilters: onFilters)),
+                    sort: sort,
+                    onSort: onSort)),
           ),
-        if (tracks.isEmpty)
-          const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                  child: MutedText('No tracks match the filters', size: 14))),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(pad.left,
               wide || header != null ? 0 : pad.top, pad.right, pad.bottom),
@@ -151,13 +145,13 @@ class _TableHeader extends StatelessWidget {
   const _TableHeader(
       {required this.columns,
       required this.weights,
-      this.filters,
-      this.onFilters});
+      this.sort,
+      this.onSort});
 
   final List<TrackColumn> columns;
   final Map<TrackColumn, double> weights;
-  final TrackFilters? filters;
-  final ValueChanged<TrackFilters>? onFilters;
+  final TrackSort? sort;
+  final ValueChanged<TrackSort>? onSort;
 
   @override
   Widget build(BuildContext context) {
@@ -187,15 +181,22 @@ class _TableHeader extends StatelessWidget {
             Expanded(
                 flex: (weights[columns[i]]! * 100).round(),
                 child: ColumnHeading(
-                    column: columns[i],
+                    label: columns[i].label,
+                    sortKey: sortKeyOf(columns[i]),
                     style: st,
-                    filters: filters,
-                    onFilters: onFilters)),
+                    sort: sort,
+                    onSort: onSort)),
           ],
           const SizedBox(width: _gap),
-          const SizedBox(
+          SizedBox(
               width: _timeW,
-              child: Text('Time', style: st, textAlign: TextAlign.right)),
+              child: ColumnHeading(
+                  label: 'Time',
+                  sortKey: SortKey.time,
+                  style: st,
+                  sort: sort,
+                  onSort: onSort,
+                  alignEnd: true)),
           const SizedBox(width: _gap + _moreW),
         ]);
       }),
