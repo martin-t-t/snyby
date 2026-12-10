@@ -18,6 +18,14 @@ class MemorySecrets implements SecretStore {
 }
 
 class FakeProcess implements Process {
+  FakeProcess({this.output = const [], int? exitsWith}) {
+    if (exitsWith != null) {
+      Timer(const Duration(milliseconds: 10), () => _exit.complete(exitsWith));
+    }
+  }
+
+  /// What it prints on stdout.
+  final List<String> output;
   final _exit = Completer<int>();
   bool killed = false;
   @override
@@ -34,7 +42,8 @@ class FakeProcess implements Process {
   @override
   IOSink get stdin => throw UnimplementedError();
   @override
-  Stream<List<int>> get stdout => const Stream.empty();
+  Stream<List<int>> get stdout =>
+      Stream.fromIterable([for (final l in output) utf8.encode('$l\n')]);
   @override
   Stream<List<int>> get stderr => const Stream.empty();
 }
@@ -203,11 +212,52 @@ void main() {
     await service().start();
     final yml = fake.configFile.readAsStringSync();
     expect(yml, contains('shares:\n  directories: []'));
-    expect(yml, contains('slots: 0'));
+    // slskd 0.26 refuses 0; with nothing shared, nothing uploads anyway.
+    expect(yml, contains('slots: 1'));
     expect(yml, contains('ip_address: 127.0.0.1'));
     expect(yml, contains('cidr: 127.0.0.1/32,::1/128'));
     expect(yml, contains('listen_port: 2234'));
     expect(yml, contains('remote_configuration: false'));
+  });
+
+  test('slskd stopping on its own is reported, not taken for a refused name',
+      () async {
+    final s = SoulseekService(
+      account: SoulseekAccount(secrets, random: Random(7)),
+      slskd: () async => '/tools/slskd.exe',
+      appDir: Directory(p.join(tmp.path, 'slskd')),
+      launcher: (exe, args, env) async {
+        launches.add([exe, ...args]);
+        return FakeProcess(exitsWith: 0, output: [
+          'Invalid configuration:',
+          '  Transfers:',
+          '    Upload:',
+          '      The field Slots must be between 1 and 2147483647.',
+          'secret password: hunter2',
+        ]);
+      },
+      loginTimeout: const Duration(seconds: 5),
+      pollEvery: const Duration(milliseconds: 20),
+      clientFactory: (_, key) => SlskdClient(
+          Uri.parse('http://127.0.0.1:${fake.server.port}/'), key),
+    );
+    final name = (await SoulseekAccount(secrets).ensure()).username;
+    await expectLater(
+        s.start(),
+        throwsA(isA<SoulseekException>().having((e) => e.message, 'message',
+            allOf(contains('The field Slots must be between 1'),
+                isNot(contains('hunter2'))))));
+    // Once, with the same account: no new names tried.
+    expect(launches, hasLength(1));
+    expect((await SoulseekAccount(secrets).current())!.username, name);
+    expect(logs.join(' '), isNot(contains('hunter2')));
+  });
+
+  test('slskdStopReason picks the error lines', () {
+    expect(slskdStopReason([]), isNull);
+    expect(slskdStopReason(['[10:00 INF] Starting', '[10:00 FTL] Port 5030 in use']),
+        '[10:00 FTL] Port 5030 in use');
+    expect(slskdStopReason(['just one line']), 'just one line');
   });
 
   test('the password goes in the environment, never in the config file',

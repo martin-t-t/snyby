@@ -7,6 +7,21 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // One SnyBy at a time. Two would share the library database and the
+  // download folders (and fight over them): a second launch, e.g. from the
+  // shortcut while SnyBy sits in the tray, shows the first one and quits.
+  // The handle stays open for the process's lifetime.
+  ::CreateMutexW(nullptr, TRUE,
+                 L"Local\\SnyBy-6F2B8E1C-3D4A-4C5B-9E7F-5A1D2C3B4E60");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"snyby");
+    if (existing != nullptr) {
+      ::ShowWindow(existing, ::IsIconic(existing) ? SW_RESTORE : SW_SHOW);
+      ::SetForegroundWindow(existing);
+    }
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

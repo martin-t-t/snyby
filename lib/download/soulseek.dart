@@ -127,7 +127,7 @@ shares:
   directories: []
 transfers:
   upload:
-    slots: 0
+    slots: 1
 web:
   port: $webPort
   ip_address: 127.0.0.1
@@ -356,6 +356,22 @@ class SlskdClient {
 
 // --------------------------------------------------------------- service
 
+/// Why slskd stopped, from its last output: the "Invalid configuration"
+/// block when there is one, else its last error-looking lines.
+String? slskdStopReason(List<String> lines) {
+  final text = [for (final l in lines) l.trim()]..removeWhere((l) => l.isEmpty);
+  if (text.isEmpty) return null;
+  final invalid = text.indexWhere((l) => l.startsWith('Invalid configuration'));
+  final picked = invalid >= 0
+      ? text.sublist(invalid)
+      : text.where((l) => RegExp(r'(ERR|FTL|error|exception)',
+              caseSensitive: false)
+          .hasMatch(l)).toList();
+  final use = picked.isEmpty ? [text.last] : picked;
+  final joined = use.take(6).join(' ');
+  return joined.length > 300 ? '${joined.substring(0, 300)}…' : joined;
+}
+
 /// Starts slskd as a long-running child process, with [environment] added
 /// to this process's own.
 typedef Launcher = Future<Process> Function(
@@ -395,6 +411,10 @@ class SoulseekService {
   SlskdClient? _client;
   String _apiKey = '';
 
+  /// slskd's last output lines, to say why it stopped.
+  final _output = <String>[];
+  String? _stoppedBecause;
+
   SlskdClient? get client => _client;
   String get downloadsDir => p.join(appDir.path, 'downloads');
   File get _configFile => File(p.join(appDir.path, 'slskd.yml'));
@@ -426,6 +446,12 @@ class SoulseekService {
         _log.info('logged in to Soulseek as ${creds.username}');
         return creds;
       }
+      // slskd itself stopped (a bad config, a port in use…): a new name
+      // would not help.
+      if (_process == null) {
+        throw SoulseekException(
+            'slskd stopped: ${_stoppedBecause ?? 'no reason given'}');
+      }
       if (creds.own || attempt >= 2) {
         throw SoulseekException(creds.own
             ? 'Soulseek refused this account'
@@ -451,12 +477,40 @@ class SoulseekService {
         ],
         slskdEnvironment(creds));
     _process = process;
+    _stoppedBecause = null;
+    _output.clear();
+    // Read (and keep the end of) what it prints: an undrained pipe can also
+    // stall it once full.
+    for (final stream in [process.stdout, process.stderr]) {
+      stream
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter())
+          .listen(_keepLine, onError: (Object _) {});
+    }
     _client?.close();
     _client = _clientFactory(Uri.parse('http://127.0.0.1:$webPort/'), _apiKey);
-    unawaited(process.exitCode.then((code) {
-      _log.info('slskd exited ($code)');
+    unawaited(process.exitCode.then((code) async {
+      if (!identical(_process, process)) {
+        _log.info('slskd exited ($code)');
+        return;
+      }
+      // Let the last lines arrive.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      _stoppedBecause = slskdStopReason(_output);
+      _log.warning('slskd exited ($code) on its own: '
+          '${_stoppedBecause ?? 'no output'}');
       if (identical(_process, process)) _process = null;
     }));
+  }
+
+  void _keepLine(String line) {
+    // Never keep anything that may hold a secret.
+    if (RegExp(r'password|api.?key|token', caseSensitive: false)
+        .hasMatch(line)) {
+      return;
+    }
+    _output.add(line);
+    if (_output.length > 40) _output.removeAt(0);
   }
 
   /// Stops slskd (waiting for it to let go of its ports) and starts it again
@@ -474,7 +528,7 @@ class SoulseekService {
 
   Future<bool> _waitLoggedIn() async {
     final deadline = DateTime.now().add(loginTimeout);
-    while (DateTime.now().isBefore(deadline)) {
+    while (DateTime.now().isBefore(deadline) && _process != null) {
       try {
         final s = await _client!.server();
         if (s.loggedIn) return true;
