@@ -318,6 +318,8 @@ class _EditTagsPageState extends ConsumerState<EditTagsPage> {
               coverLost = r.reason ?? 'the file cannot be written on this PC';
             }
           }
+          // Lists and the player show the new cover.
+          if (cover != null && mounted) refreshCovers(ref);
         } on Object catch (e, st) {
           _log.warning('writing tags into files failed', e, st);
           failed = ids.length;

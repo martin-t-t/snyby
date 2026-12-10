@@ -339,8 +339,7 @@ class _TopSongs extends ConsumerWidget {
             _RankRow(
               rank: i + 1,
               top: i > 0,
-              leading: CoverPlaceholder(
-                  size: 40, radius: 8, seed: s.track.album + s.track.title),
+              leading: TrackCover(track: s.track, size: 40, radius: 8),
               title: s.track.title,
               sub: _artistOrUnknown(s.track.artist),
               trailing: plural(s.plays, 'play'),
@@ -420,7 +419,11 @@ class _TopAlbums extends StatelessWidget {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          CoverPlaceholder(size: 104, radius: 12, seed: a.album),
+                          AlbumCover(
+                              album: a.album,
+                              albumArtist: a.albumArtist,
+                              size: 104,
+                              radius: 12),
                           const SizedBox(height: 6),
                           Text(a.album,
                               maxLines: 1,
@@ -462,8 +465,7 @@ class _Recent extends ConsumerWidget {
           _RankRow(
             rank: null,
             top: i > 0,
-            leading: CoverPlaceholder(
-                size: 36, radius: 8, seed: p.track.album + p.track.title),
+            leading: TrackCover(track: p.track, size: 36, radius: 8),
             title: p.track.title,
             sub: [
               _artistOrUnknown(p.track.artist),

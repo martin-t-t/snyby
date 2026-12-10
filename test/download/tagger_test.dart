@@ -136,6 +136,61 @@ void main() {
       expect(r.calls.single.arguments, isNot(contains('attached_pic')));
     });
 
+    test('the HD version of a Google cover is asked first', () async {
+      final redirect = _RedirectFetcher(fetcher, server.port);
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect).tag(
+          audio,
+          const SongTags(
+              title: 'X',
+              coverUrl: 'https://lh3.googleusercontent.com/c=w120-h120-l90-rj'),
+          job);
+      expect(redirect.asked.map((u) => '$u'),
+          ['https://lh3.googleusercontent.com/c=w1200-h1200-l90-rj']);
+      expect(r.calls.single.arguments, contains('attached_pic'));
+    });
+
+    test('a video thumbnail: maxresdefault, then hqdefault, cropped square',
+        () async {
+      final redirect = _RedirectFetcher(fetcher, server.port,
+          missing: {'/vi/dQw4w9WgXcQ/maxresdefault.jpg'});
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk(), ffmpegOk()]);
+      await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect).tag(
+          audio,
+          const SongTags(
+              title: 'X',
+              coverUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg'),
+          job);
+      expect(redirect.asked.map((u) => u.path), [
+        '/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+        '/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      ]);
+      // First run: the crop, from cover.jpg to cover-square.jpg.
+      final crop = r.calls.first.arguments;
+      expect(crop, containsAllInOrder(['-i', p.join(job.path, 'cover.jpg')]));
+      expect(crop, contains(startsWith('crop=')));
+      expect(crop.last, p.join(job.path, 'cover-square.jpg'));
+      // Then the tagging, with the square cover.
+      expect(r.calls.last.arguments,
+          containsAllInOrder(['-i', p.join(job.path, 'cover-square.jpg')]));
+    });
+
+    test('a failed crop keeps the video frame', () async {
+      final redirect = _RedirectFetcher(fetcher, server.port);
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([FakeRun(exitCode: 1), ffmpegOk()]);
+      await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect).tag(
+          audio,
+          const SongTags(
+              title: 'X',
+              coverUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'),
+          job);
+      expect(r.calls.last.arguments,
+          containsAllInOrder(['-i', p.join(job.path, 'cover.jpg')]));
+    });
+
     test('a cover from another host is never fetched', () async {
       final redirect = _RedirectFetcher(fetcher, server.port);
       final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
@@ -181,9 +236,12 @@ void main() {
 
 /// Sends every https request to the local test server instead.
 class _RedirectFetcher implements Fetcher {
-  _RedirectFetcher(this.inner, this.port);
+  _RedirectFetcher(this.inner, this.port, {this.missing = const {}});
   final Fetcher inner;
   final int port;
+
+  /// Paths answered with a 404.
+  final Set<String> missing;
   final asked = <Uri>[];
   Uri _local(Uri u) {
     asked.add(u);
@@ -192,10 +250,13 @@ class _RedirectFetcher implements Fetcher {
 
   @override
   Future<String> download(Uri uri, File into,
-          {void Function(int received, int? total)? onProgress,
-          int? maxBytes}) =>
-      inner.download(_local(uri), into,
-          onProgress: onProgress, maxBytes: maxBytes);
+      {void Function(int received, int? total)? onProgress,
+      int? maxBytes}) async {
+    final local = _local(uri);
+    if (missing.contains(uri.path)) throw FetchException('HTTP 404');
+    return inner.download(local, into,
+        onProgress: onProgress, maxBytes: maxBytes);
+  }
   @override
   Future<String> getText(Uri uri, {int? maxBytes}) =>
       inner.getText(_local(uri), maxBytes: maxBytes);

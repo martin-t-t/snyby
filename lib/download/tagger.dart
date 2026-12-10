@@ -114,20 +114,66 @@ class CatalogTagger {
 
   Future<File?> _cover(String? url, Directory jobDir) async {
     if (url == null) return null;
-    // Only https links to the catalog's image hosts (the URL may have come
-    // from another device), and a bounded size.
-    if (!isAllowedCoverUrl(url)) return null;
-    final uri = Uri.parse(url);
-    final f = File(p.join(jobDir.path, 'cover.jpg'));
+    final f = await fetchHdCover(fetcher, url, jobDir);
+    if (f == null || videoThumbnailId(f.url) == null) return f?.file;
+    // A video frame (16:9): its centred square, as album covers are.
+    return await cropToSquare(runner, await ffmpeg(), f.file, jobDir,
+            timeout: timeout) ??
+        f.file;
+  }
+}
+
+/// A fetched cover and the link it came from.
+typedef FetchedCover = ({File file, String url});
+
+/// Fetches the best version of the catalog cover [url] into
+/// `cover.jpg` in [jobDir]: the HD links of [hdCoverCandidates] first, then
+/// [url] itself. Only https links to the catalog's image hosts (the URL may
+/// have come from another device), and at most [kMaxCoverBytes]. Null when
+/// none could be fetched: a missing cover is not worth failing a song for.
+Future<FetchedCover?> fetchHdCover(
+    Fetcher fetcher, String url, Directory jobDir) async {
+  final f = File(p.join(jobDir.path, 'cover.jpg'));
+  for (final candidate in hdCoverCandidates(url)) {
+    if (!isAllowedCoverUrl(candidate)) continue;
     try {
-      await fetcher.download(uri, f, maxBytes: kMaxCoverBytes);
-      return await f.length() > 0 ? f : null;
+      await fetcher.download(Uri.parse(candidate), f, maxBytes: kMaxCoverBytes);
+      if (await f.exists() && await f.length() > 0) {
+        return (file: f, url: candidate);
+      }
     } on FetchException catch (e) {
-      // A missing cover is not worth failing the song for.
-      _log.info('no cover: ${e.message}');
-      return null;
+      _log.info('no cover at $candidate: ${e.message}');
     }
   }
+  if (await f.exists()) await f.delete();
+  return null;
+}
+
+/// FFmpeg argv cropping a 16:9 video frame (or one letterboxed to 4:3, as
+/// `hqdefault.jpg` is) to its centred square, as a JPEG.
+List<String> cropSquareArguments(String input, String output) => [
+      '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+      '-protocol_whitelist', 'file,pipe', '-i', input,
+      '-frames:v', '1',
+      '-vf', r'crop=w=min(iw*9/16\,ih):h=min(iw*9/16\,ih)',
+      '-c:v', 'mjpeg', '-q:v', '2',
+      '-update', '1', '-f', 'image2',
+      output,
+    ];
+
+/// [cover] cropped to its centred square (`cover-square.jpg` in
+/// [jobDir]), or null when FFmpeg could not.
+Future<File?> cropToSquare(
+    ProcessRunner runner, String ffmpeg, File cover, Directory jobDir,
+    {Duration timeout = const Duration(minutes: 1)}) async {
+  final out = File(p.join(jobDir.path, 'cover-square.jpg'));
+  final r = await runner.run(ffmpeg, cropSquareArguments(cover.path, out.path),
+      timeout: timeout);
+  if (!r.ok || !await out.exists() || await out.length() == 0) {
+    _log.info('cover crop failed: ${r.stderr.trim()}');
+    return null;
+  }
+  return out;
 }
 
 /// An FFmetadata file: `;FFMETADATA1`, then `key=value` lines with `=`, `;`,

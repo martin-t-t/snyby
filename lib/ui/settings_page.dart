@@ -11,6 +11,7 @@ import '../core/library_location.dart';
 import '../providers.dart';
 import 'downloads/download_settings.dart';
 import 'library/file_tag_settings.dart';
+import 'library/hd_cover_settings.dart';
 import 'sound/crossfade_rows.dart';
 import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
@@ -48,6 +49,8 @@ class SettingsPage extends ConsumerWidget {
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
       if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
+      if (ref.watch(hdCoversProvider) case final hd?)
+        HdCoverSettings(service: hd),
     ]);
     final clock = ref.watch(clockStateProvider).value;
     final syncCard = s.sync == null

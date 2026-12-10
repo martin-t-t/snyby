@@ -359,7 +359,7 @@ class _PlaylistRow extends StatelessWidget {
                       color: Uv.muted, size: 20),
                 ),
               ),
-              CoverPlaceholder(size: 40, radius: 8, seed: t.album),
+              TrackCover(track: t, size: 40, radius: 8),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
