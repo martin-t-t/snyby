@@ -21,6 +21,17 @@ class SoulseekException implements Exception {
   String toString() => 'SoulseekException: $message';
 }
 
+/// slskd answered with an HTTP error status.
+class SlskdHttpException extends SoulseekException {
+  SlskdHttpException(this.status, String method)
+      : super('slskd answered $status to $method');
+  final int status;
+
+  /// slskd refused SnyBy's API key: waiting longer or another Soulseek name
+  /// will not help.
+  bool get forbidden => status == 401 || status == 403;
+}
+
 /// Where secrets live (the platform's secure storage in the app).
 abstract interface class SecretStore {
   Future<String?> read(String key);
@@ -260,7 +271,7 @@ class SlskdClient {
       final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join().timeout(timeout);
       if (res.statusCode >= 300) {
-        throw SoulseekException('slskd answered ${res.statusCode} to $method');
+        throw SlskdHttpException(res.statusCode, method);
       }
       return text.isEmpty ? null : jsonDecode(text);
     } on TimeoutException {
@@ -272,8 +283,11 @@ class SlskdClient {
     }
   }
 
+  /// The Soulseek connection, from `GET application`: slskd 0.26 keeps
+  /// `GET server` for administrators and answers 403 to a read-write key.
   Future<SlskdServerState> server() async {
-    final j = await _call('GET', 'server') as Map<String, dynamic>;
+    final app = await _call('GET', 'application') as Map<String, dynamic>;
+    final j = (app['server'] as Map<String, dynamic>?) ?? const {};
     return SlskdServerState(
       connected: j['isConnected'] == true,
       loggedIn: j['isLoggedIn'] == true,
@@ -532,6 +546,11 @@ class SoulseekService {
       try {
         final s = await _client!.server();
         if (s.loggedIn) return true;
+      } on SlskdHttpException catch (e) {
+        if (e.forbidden) {
+          throw SoulseekException(
+              "slskd refused SnyBy's API key (${e.status})");
+        }
       } on SoulseekException {
         // still starting
       }

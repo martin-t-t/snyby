@@ -62,6 +62,9 @@ class FakeSlskd {
   /// The Soulseek name from the environment slskd was started with.
   String? username;
 
+  /// Answers 403 to everything, as slskd does to a key without the role.
+  bool forbidAll = false;
+
   Future<void> start() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
@@ -75,15 +78,26 @@ class FakeSlskd {
         await req.response.close();
         return;
       }
+      // Like slskd 0.26.2: `server` is for administrators only, even for a
+      // read-write key; `application` carries the same state.
+      if (forbidAll || path == '/api/v0/server') {
+        req.response.statusCode = 403;
+        await req.response.close();
+        return;
+      }
       final body = await utf8.decoder.bind(req).join();
       Object? out;
-      if (path == '/api/v0/server') {
+      if (path == '/api/v0/application') {
         final name = username;
         final ok = name != null && !taken.contains(name);
         out = {
-          'isConnected': ok,
-          'isLoggedIn': ok,
-          'state': ok ? 'Connected, LoggedIn' : 'Disconnected',
+          'version': {'current': '0.26.2.0'},
+          'server': {
+            'address': 'vps.slsknet.org',
+            'isConnected': ok,
+            'isLoggedIn': ok,
+            'state': ok ? 'Connected, LoggedIn' : 'Disconnected',
+          },
         };
       } else if (path == '/api/v0/searches' && req.method == 'POST') {
         out = jsonDecode(body);
@@ -286,6 +300,19 @@ void main() {
     // slskd was restarted with the new account.
     expect(launches, hasLength(2));
     expect(envs.last['SLSKD_SLSK_USERNAME'], creds.username);
+  });
+
+  test('slskd refusing the API key is reported, not taken for a refused name',
+      () async {
+    fake.forbidAll = true;
+    final name = (await SoulseekAccount(secrets).ensure()).username;
+    await expectLater(
+        service().start(),
+        throwsA(isA<SoulseekException>()
+            .having((e) => e.message, 'message', contains('API key (403)'))));
+    expect(launches, hasLength(1));
+    expect((await SoulseekAccount(secrets).current())!.username, name);
+    expect(logs.join(' '), isNot(contains('trying another')));
   });
 
   test('"use my own account" is never replaced', () async {

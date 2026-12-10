@@ -74,6 +74,16 @@ class TrackList extends ConsumerWidget {
       return '${n ?? i + 1}';
     }
 
+    // Wide enough for the longest number, so 4500 doesn't wrap.
+    var digits = '${tracks.length}'.length;
+    if (numbering == TrackNumbering.trackNo) {
+      for (final t in tracks) {
+        final d = '${t.trackNo ?? 0}'.length;
+        if (d > digits) digits = d;
+      }
+    }
+    final numW = numberColumnWidth(digits);
+
     return CustomScrollView(slivers: [
       if (header != null)
         SliverPadding(
@@ -93,6 +103,7 @@ class TrackList extends ConsumerWidget {
                 child: _TableHeader(
                     columns: columns,
                     weights: weights,
+                    numW: numW,
                     sort: sort,
                     onSort: onSort)),
           ),
@@ -109,6 +120,7 @@ class TrackList extends ConsumerWidget {
                     ? _TableRow(
                         track: t,
                         number: number(i),
+                        numW: numW,
                         playing: t.id == nowId,
                         flex: flex,
                         showCover: showCovers,
@@ -117,6 +129,7 @@ class TrackList extends ConsumerWidget {
                     : _PhoneRow(
                         track: t,
                         number: number(i),
+                        numW: numW,
                         playing: t.id == nowId,
                         showAlbum: showAlbum,
                         showCover: showCovers,
@@ -135,7 +148,10 @@ class TrackList extends ConsumerWidget {
   }
 }
 
-const _numW = 28.0;
+/// The `#` column: 28 px holds 3 digits; each extra digit needs about 8 px
+/// (13 px tabular figures).
+double numberColumnWidth(int digits) =>
+    digits <= 3 ? 28.0 : 28.0 + (digits - 3) * 8.5;
 const _timeW = 52.0;
 const _moreW = 36.0;
 const _gap = 14.0;
@@ -145,11 +161,13 @@ class _TableHeader extends StatelessWidget {
   const _TableHeader(
       {required this.columns,
       required this.weights,
+      required this.numW,
       this.sort,
       this.onSort});
 
   final List<TrackColumn> columns;
   final Map<TrackColumn, double> weights;
+  final double numW;
   final TrackSort? sort;
   final ValueChanged<TrackSort>? onSort;
 
@@ -164,12 +182,12 @@ class _TableHeader extends StatelessWidget {
           border: Border(bottom: BorderSide(color: Uv.border))),
       child: LayoutBuilder(builder: (context, box) {
         // The room the resizable columns share, and what one weight is worth.
-        final fixed = _numW + _gap * (columns.length + 2) + _timeW + _moreW;
+        final fixed = numW + _gap * (columns.length + 2) + _timeW + _moreW;
         final total = columns.fold<double>(0, (s, c) => s + weights[c]!);
         final pxPerWeight =
             ((box.maxWidth - fixed) / total).clamp(0.5, double.infinity);
         return Row(children: [
-          const SizedBox(width: _numW, child: Text('#', style: st)),
+          SizedBox(width: numW, child: const Text('#', style: st)),
           const SizedBox(width: _gap),
           for (var i = 0; i < columns.length; i++) ...[
             if (i > 0)
@@ -208,6 +226,7 @@ class _TableRow extends StatelessWidget {
   const _TableRow(
       {required this.track,
       required this.number,
+      required this.numW,
       required this.playing,
       required this.flex,
       required this.showCover,
@@ -216,6 +235,7 @@ class _TableRow extends StatelessWidget {
 
   final Track track;
   final String number;
+  final double numW;
   final bool playing;
 
   /// The shown resizable columns and their flex.
@@ -240,13 +260,15 @@ class _TableRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
             SizedBox(
-                width: _numW,
+                width: numW,
                 child: playing
                     ? const Align(
                         alignment: Alignment.centerLeft,
                         child: Icon(Icons.graphic_eq_rounded,
                             size: 16, color: Uv.accentText))
                     : Text(number,
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(
                             fontSize: 13,
                             color: Uv.muted,
@@ -328,6 +350,7 @@ class _PhoneRow extends StatelessWidget {
   const _PhoneRow(
       {required this.track,
       required this.number,
+      required this.numW,
       required this.playing,
       required this.showAlbum,
       required this.showCover,
@@ -336,6 +359,7 @@ class _PhoneRow extends StatelessWidget {
 
   final Track track;
   final String number;
+  final double numW;
   final bool playing;
   final bool showAlbum;
   final bool showCover;
@@ -361,7 +385,9 @@ class _PhoneRow extends StatelessWidget {
             if (showCover)
               TrackCover(track: t, size: 44, radius: 10)
             else
-              SizedBox(width: 24, child: MutedText(number)),
+              SizedBox(
+                  width: numW,
+                  child: MutedText(number, maxLines: 1)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
