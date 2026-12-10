@@ -18,6 +18,7 @@ import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
+import 'ink/page_header.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -135,8 +136,11 @@ class SettingsPage extends ConsumerWidget {
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
-        const PageTitle('Settings'),
-        const SizedBox(height: 18),
+        PageHeader(
+            title: 'Settings',
+            subtitle: ref.watch(deviceNameProvider).value,
+            padding: EdgeInsets.zero),
+        const SizedBox(height: 22),
         if (wide)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(

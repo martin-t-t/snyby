@@ -8,6 +8,7 @@ import '../../providers.dart';
 import '../sync/sync_format.dart';
 import '../widgets/h_strip.dart';
 import '../widgets/uv_widgets.dart';
+import '../ink/page_header.dart';
 
 /// "6 h 42 min", "58 min", "less than a minute".
 String formatListening(int ms) {
@@ -56,13 +57,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         compact: !wide,
         onChanged: (p) => setState(() => _period = p));
     final head = wide
-        ? Row(children: [
-            const Expanded(child: PageTitle('Stats')),
-            SizedBox(width: 440, child: picker),
-          ])
+        ? PageHeader(
+            title: 'Stats',
+            subtitle: 'what you listen to',
+            padding: EdgeInsets.zero,
+            actions: [SizedBox(width: 440, child: picker)])
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             BackLink('Library', onTap: () => goSection(context, '/library')),
-            const PageTitle('Stats', size: 30),
+            const PageHeader(
+                title: 'Stats',
+                subtitle: 'what you listen to',
+                padding: EdgeInsets.zero),
             const SizedBox(height: 14),
             picker,
           ]);

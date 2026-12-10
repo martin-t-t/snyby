@@ -9,6 +9,7 @@ import '../app/theme.dart';
 import '../library/importer.dart';
 import '../providers.dart';
 import 'widgets/uv_widgets.dart';
+import 'ink/page_header.dart';
 
 final _rootsProvider = FutureProvider.autoDispose<List<String>>(
     (ref) => ref.watch(servicesProvider).importRoots());
@@ -166,8 +167,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
     return Scaffold(
       body: ListView(padding: pad, children: [
-        const PageTitle('Import'),
-        const SizedBox(height: 16),
+        const PageHeader(
+            title: 'Import',
+            subtitle: 'folders, files and links',
+            padding: EdgeInsets.zero),
+        const SizedBox(height: 20),
         if (ref.watch(downloadsProvider) != null) ...[
           _SourceCard(
             icon: Icons.link_rounded,

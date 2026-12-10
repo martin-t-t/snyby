@@ -12,6 +12,7 @@ import '../../providers.dart';
 import '../widgets/h_strip.dart';
 import '../widgets/uv_widgets.dart';
 import 'search_widgets.dart';
+import '../ink/page_header.dart';
 
 enum SearchFilter { all, songs, albums, artists }
 
@@ -90,14 +91,18 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final link = looksLikeLink(_query);
 
     final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        const Expanded(child: PageTitle('Search')),
-        TextButton.icon(
-          onPressed: () => goSection(context, '/downloads'),
-          icon: const Icon(Icons.download_rounded, size: 18),
-          label: Text(pending == 0 ? 'Downloads' : 'Downloads · $pending'),
-        ),
-      ]),
+      PageHeader(
+        title: 'Search',
+        subtitle: d == null ? 'your library' : 'your library · youtube music',
+        padding: EdgeInsets.zero,
+        actions: [
+          TextButton.icon(
+            onPressed: () => goSection(context, '/downloads'),
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: Text(pending == 0 ? 'Downloads' : 'Downloads · $pending'),
+          ),
+        ],
+      ),
       const SizedBox(height: 14),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: _text,

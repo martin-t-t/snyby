@@ -12,6 +12,7 @@ import '../providers.dart';
 import 'sound/equalizer_panel.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
+import 'ink/shadow_figures.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -89,31 +90,51 @@ class _DesktopNowPlaying extends ConsumerWidget {
                   160.0,
                   math.min(420.0,
                       math.min(c.maxHeight - 80, (c.maxWidth - 112) * 0.4)));
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
-                child: Row(children: [
-                  Artwork(
+              return Stack(children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: coverSize + 112,
+                  child: ShadowFigures(
                       contentHash: t.contentHash,
                       albumKey: trackAlbumKey(t),
-                      seed: t.album,
-                      size: coverSize,
-                      radius: 24),
+                      seed: t.album),
+                ),
+                Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
+                child: Row(children: [
+                  DecoratedBox(
+                    decoration: const BoxDecoration(boxShadow: [
+                      BoxShadow(
+                          color: Color(0x99000000),
+                          blurRadius: 60,
+                          offset: Offset(0, 24)),
+                    ]),
+                    child: Artwork(
+                        contentHash: t.contentHash,
+                        albumKey: trackAlbumKey(t),
+                        seed: t.album,
+                        size: coverSize,
+                        radius: 4),
+                  ),
                   const SizedBox(width: 56),
                   Expanded(
                     child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Eyebrow('Now playing'),
-                          const SizedBox(height: 14),
-                          PageTitle(t.title, size: 48, maxLines: 2),
-                          const SizedBox(height: 12),
-                          MutedText(
-                              [t.artist, t.album]
-                                  .where((s) => s.isNotEmpty)
-                                  .join(' · '),
-                              size: 18,
-                              maxLines: 2),
+                          Text('now playing', style: serifSub(18)),
+                          const SizedBox(height: 10),
+                          Text(t.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: serifTitle(56, spacing: 0.1)),
+                          const SizedBox(height: 10),
+                          Text([t.artist, t.album].where((s) => s.isNotEmpty).join(' · ').toLowerCase(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: serifSub(22)),
                           const SizedBox(height: 24),
                           _SeekBar(state: state),
                           const SizedBox(height: 16),
@@ -132,7 +153,8 @@ class _DesktopNowPlaying extends ConsumerWidget {
                         ]),
                   ),
                 ]),
-              );
+              ),
+              ]);
             }),
           ),
           Container(
@@ -168,7 +190,18 @@ class _PhoneNowPlaying extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = track;
-    return Padding(
+    return Stack(children: [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 64,
+        bottom: 120,
+        child: ShadowFigures(
+            contentHash: t.contentHash,
+            albumKey: trackAlbumKey(t),
+            seed: t.album),
+      ),
+      Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(children: [
         Row(children: [
@@ -176,7 +209,8 @@ class _PhoneNowPlaying extends StatelessWidget {
               tooltip: 'Close',
               icon: const Icon(Icons.keyboard_arrow_down_rounded),
               onPressed: () => backTo(context, '/library')),
-          const Expanded(child: Center(child: Eyebrow('Now playing'))),
+          Expanded(
+              child: Center(child: Text('now playing', style: serifSub(16)))),
           IconButton(
             tooltip: 'Equalizer',
             icon: const Icon(Icons.equalizer_rounded),
@@ -215,7 +249,7 @@ class _PhoneNowPlaying extends StatelessWidget {
                   albumKey: trackAlbumKey(t),
                   seed: t.album,
                   size: math.min(c.maxWidth, c.maxHeight),
-                  radius: 24),
+                  radius: 4),
             ),
           ),
         ),
@@ -225,12 +259,15 @@ class _PhoneNowPlaying extends StatelessWidget {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  PageTitle(t.title, size: 26, maxLines: 2),
+                  Text(t.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: serifTitle(34, spacing: 0.08)),
                   const SizedBox(height: 4),
-                  MutedText(
-                      [t.artist, t.album].where((s) => s.isNotEmpty).join(' · '),
-                      size: 15,
-                      maxLines: 1),
+                  Text([t.artist, t.album].where((s) => s.isNotEmpty).join(' · ').toLowerCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: serifSub(17)),
                 ]),
           ),
           _FavoriteButton(trackId: t.id),
@@ -240,7 +277,8 @@ class _PhoneNowPlaying extends StatelessWidget {
         const SizedBox(height: 12),
         _Transport(state: state, spread: true),
       ]),
-    );
+    ),
+    ]);
   }
 }
 

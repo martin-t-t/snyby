@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../providers.dart';
+import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';
 import 'albums_page.dart';
 import 'artists_page.dart';
@@ -26,8 +29,13 @@ class LibraryPage extends StatelessWidget {
         body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 12),
-            child: Row(children: [
-              Expanded(child: PageTitle('Library', size: wide ? 28 : 30)),
+            child: Consumer(builder: (context, ref, _) {
+              final albums = ref.watch(albumsProvider).value?.length;
+              return PageHeader(
+            title: 'Library',
+            subtitle: albums == null ? null : plural(albums, 'album'),
+            padding: EdgeInsets.zero,
+            actions: [
               if (wide)
                 FilledButton.icon(
                   onPressed: () => goSection(context, '/import'),
@@ -49,7 +57,8 @@ class LibraryPage extends StatelessWidget {
                   onPressed: () => goSection(context, '/import'),
                 ),
               ],
-            ]),
+            ]);
+            }),
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: pad.left),

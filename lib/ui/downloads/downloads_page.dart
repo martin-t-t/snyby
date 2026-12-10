@@ -10,6 +10,7 @@ import '../../providers.dart';
 import '../search/search_widgets.dart';
 import '../sync/sync_format.dart' show formatBytes;
 import '../widgets/uv_widgets.dart';
+import '../ink/page_header.dart';
 
 /// What is downloading, waiting, not found and done (mockup UV-D-Downloads).
 class DownloadsPage extends ConsumerWidget {
@@ -57,8 +58,10 @@ class DownloadsPage extends ConsumerWidget {
         // On the phone Downloads opens from Search, which has no tab of its own here.
         if (!isWide(context))
           BackLink('Search', onTap: () => goSection(context, '/search')),
-        Row(children: [
-          const Expanded(child: PageTitle('Downloads')),
+        PageHeader(
+          title: 'Downloads',
+          padding: EdgeInsets.zero,
+          actions: [
           if (queue != null)
             OutlinedButton.icon(
               onPressed: state.paused ? queue.resume : queue.pause,
