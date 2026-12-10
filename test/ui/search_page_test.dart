@@ -185,7 +185,7 @@ void main() {
         MaterialApp(home: PlaylistDetailPage(playlistId: pl.id))));
     await settle(tester);
     expect(find.text('Get Lucky'), findsOneWidget);
-    expect(find.text('Daft Punk · Waiting for a device'), findsOneWidget);
+    expect(find.text('Daft Punk, Pharrell · Waiting for a device'), findsOneWidget);
     expect(find.textContaining('1 not downloaded yet'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
