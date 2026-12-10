@@ -17,6 +17,7 @@ import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'ui/setup/library_setup.dart';
+import 'ui/whats_new.dart';
 import 'ui/window_frame.dart';
 import 'player/crossfade.dart';
 import 'player/media_kit_engine.dart';
@@ -110,7 +111,10 @@ Future<void> main() async {
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
   runApp(ProviderScope(
-    overrides: [servicesProvider.overrideWithValue(services)],
+    overrides: [
+      servicesProvider.overrideWithValue(services),
+      whatsNewOnUpdateProvider.overrideWithValue(true),
+    ],
     child: const SnyByApp(),
   ));
 }
