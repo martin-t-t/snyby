@@ -162,18 +162,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(_stripOffset(tester), greaterThan(300));
 
-    // At the end the wheel scrolls the page again.
-    final max = tester
+    // A big wheel turn stops at the strip's end; the page stays put.
+    final strip = tester
         .state<ScrollableState>(find
             .descendant(
                 of: find.byType(HStrip), matching: find.byType(Scrollable))
             .first)
-        .position
-        .maxScrollExtent;
-    await tester.sendEventToBinding(wheel.scroll(Offset(0, max + 100)));
+        .position;
+    final before = strip.pixels;
+    await tester.sendEventToBinding(
+        wheel.scroll(Offset(0, strip.maxScrollExtent + 100)));
     await tester.pump();
-    expect(_stripOffset(tester), max);
+    expect(_stripOffset(tester), greaterThan(before));
     expect(_pageOffset(tester), 0);
+
+    // At the very end the wheel scrolls the page again. The lazy list only
+    // knows its real end once it gets there, so settle there first.
+    for (var i = 0; i < 10 && strip.maxScrollExtent - strip.pixels > 0.5; i++) {
+      strip.jumpTo(strip.maxScrollExtent);
+      await tester.pump();
+    }
     await tester.sendEventToBinding(wheel.scroll(const Offset(0, 100)));
     await tester.pump();
     expect(_pageOffset(tester), 100);
@@ -284,6 +292,9 @@ void main() {
           await tester.tap(find.text('Show less'));
           await settle(tester);
           expect(find.byType(HStrip), findsOneWidget);
+          // Back to the top, where the filters are.
+          tester.state<ScrollableState>(_page).position.jumpTo(0);
+          await tester.pump();
 
           // The Albums filter shows them all in the grid.
           await tester.tap(find.text('Albums').first);
