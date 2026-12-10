@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app/services.dart';
 import '../app/theme.dart';
+import '../core/format_bytes.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
 import 'downloads/download_settings.dart';
@@ -25,6 +26,7 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(servicesProvider);
     final trackCount = ref.watch(tracksProvider('')).value?.length;
+    final size = ref.watch(libraryBytesProvider).value;
     final wide = isWide(context);
     final smallPill = OutlinedButton.styleFrom(
         minimumSize: const Size(0, 36),
@@ -48,6 +50,17 @@ class SettingsPage extends ConsumerWidget {
       CardRow(
           label: 'Tracks',
           trailing: MutedText(trackCount?.toString() ?? '…', size: 14)),
+      CardRow(
+          label: 'Size',
+          sub: switch (size) {
+            final z? when z.onDevice != z.library =>
+              '${formatBytes(z.onDevice)} on this '
+                  '${Platform.isIOS ? 'iPhone' : 'PC'}',
+            _ => null,
+          },
+          trailing: MutedText(
+              size == null ? '…' : formatBytes(size.library),
+              size: 14)),
       if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
       if (ref.watch(hdCoversProvider) case final hd?)
         HdCoverSettings(service: hd),

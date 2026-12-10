@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import 'app/services.dart';
 import 'app/updates.dart';
@@ -14,6 +17,7 @@ import 'download/soulseek.dart';
 import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
 import 'import/sources.dart';
+import 'library/artist_pictures.dart';
 import 'library/musicbrainz.dart';
 import 'player/crossfade.dart';
 import 'player/equalizer.dart';
@@ -37,6 +41,29 @@ final albumsProvider = StreamProvider.autoDispose<List<AlbumSummary>>(
 
 final artistsProvider = StreamProvider.autoDispose<List<ArtistSummary>>(
     (ref) => ref.watch(repoProvider).watchArtists());
+
+/// Library artist pictures, from the catalog (null without downloads).
+final artistPicturesProvider = Provider<ArtistPictures?>((ref) {
+  final s = ref.watch(servicesProvider);
+  final d = s.downloads;
+  if (d == null) return null;
+  final c = d.catalog;
+  return ArtistPictures(
+    dir: Directory(p.join(s.paths.appSupport, 'artist_pictures')),
+    lookup: c is YtMusicCatalog
+        ? c.searchArtists
+        : (name) async => (await c.search(name)).artists,
+    fetcher: d.fetcher,
+  );
+});
+
+/// One artist's picture file, or null: the initial is shown instead.
+final artistPictureProvider = FutureProvider.family<File?, String>(
+    (ref, name) async => ref.watch(artistPicturesProvider)?.picture(name));
+
+/// Bytes of every track in the library, and of the files on this device.
+final libraryBytesProvider = StreamProvider.autoDispose<LibrarySize>(
+    (ref) => ref.watch(repoProvider).watchLibrarySize());
 
 final albumTracksProvider =
     StreamProvider.autoDispose.family<List<Track>, (String, String)>((ref, key) =>

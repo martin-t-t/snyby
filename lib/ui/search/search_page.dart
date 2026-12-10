@@ -424,26 +424,13 @@ class SearchAlbumPage extends ConsumerWidget {
               meta: meta,
               actions: [
                 FilledButton.icon(
+                  // Same choice as for one song: library only or a playlist.
                   onPressed: a.tracks.isEmpty
                       ? null
-                      : () async {
-                          await ref.read(downloadsProvider)!.addAll(a.tracks);
-                          if (context.mounted) {
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(
-                                    content: Text(
-                                        'Added ${plural(a.tracks.length, 'song')}')));
-                          }
-                        },
+                      : () => showAddTo(context, ref, a.tracks,
+                          title: a.album.title),
                   icon: const Icon(Icons.download_rounded),
                   label: const Text('Download album'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: a.tracks.isEmpty
-                      ? null
-                      : () => showAddTo(context, ref, a.tracks),
-                  icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                  label: const Text('Add to playlist'),
                 ),
               ],
             ),

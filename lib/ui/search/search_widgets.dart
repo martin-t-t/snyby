@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
+import '../../core/format_bytes.dart';
 import '../../core/ids.dart';
 import '../../download/downloads.dart';
+import '../../download/size_estimate.dart';
 import '../../download/upgrade.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart' show promptText;
@@ -146,14 +148,24 @@ class CatalogSongRow extends ConsumerWidget {
   }
 }
 
-/// "Add to": library only, a playlist or a new one (mockup UV-M-AddTo).
+/// "Add to": library only, a playlist or a new one (mockup UV-M-AddTo),
+/// with about how much room the download takes. [title] names an album.
 Future<void> showAddTo(
-    BuildContext context, WidgetRef ref, List<CatalogSong> songs) async {
+    BuildContext context, WidgetRef ref, List<CatalogSong> songs,
+    {String? title}) async {
   final d = ref.read(downloadsProvider);
   if (d == null || songs.isEmpty) return;
   final repo = ref.read(repoProvider);
   final playlists = await repo.watchPlaylists().first;
   final quality = await d.quality();
+  final statuses = await d.statuses().first;
+  final have = songs
+      .where((s) => statuses[s.sourceKey] == SongStatus.inLibrary)
+      .length;
+  final toGet = [
+    for (final s in songs)
+      if (statuses[s.sourceKey] != SongStatus.inLibrary) s.durationMs
+  ];
   if (!context.mounted) return;
   final q = switch (quality) {
     UpgradeQuality.flac => 'FLAC',
@@ -166,18 +178,24 @@ Future<void> showAddTo(
           ? 'Downloads on this iPhone while SnyBy is open. Songs it cannot '
               'get, or does not keep, are left to your PC.'
           : 'Downloads on this PC in $q.';
-  final title = songs.length == 1
-      ? songs.single.title
-      : '${songs.length} songs';
+  final heading = title ??
+      (songs.length == 1 ? songs.single.title : '${songs.length} songs');
+  // Only this device's own downloads have a known quality.
+  final size = d.canDownload && toGet.isNotEmpty
+      ? 'about ${formatBytes(estimateDownloadBytes(toGet, quality))}'
+      : null;
+  final details = [
+    if (songs.length == 1) songs.single.artist else plural(songs.length, 'song'),
+    if (have > 0) '$have already in your library',
+    ?size,
+  ].join(' · ');
   final choice = await showModalBottomSheet<String>(
     context: context,
     builder: (c) => SafeArea(
       // Scrolls when there are many playlists.
       child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(
-            title: Text(title),
-            subtitle: songs.length == 1 ? Text(songs.single.artist) : null),
+        ListTile(title: Text(heading), subtitle: Text(details)),
         const Divider(height: 1),
         ListTile(
             leading: const Icon(Icons.library_music_outlined),
