@@ -63,4 +63,21 @@ void main() {
     expect(PlayQueue.empty.next(), same(PlayQueue.empty));
     expect(PlayQueue.empty.append(['a']).current, 'a');
   });
+
+  test('shuffleUpcoming mixes only what comes after the current song', () {
+    final all = [for (var i = 0; i < 12; i++) 't$i'];
+    final q = PlayQueue.from(all, startIndex: 3);
+    final s = q.shuffleUpcoming(1);
+    expect(s.order.sublist(0, 4), all.sublist(0, 4));
+    expect(s.index, 3);
+    expect(s.current, 't3');
+    expect(s.order.sublist(4), unorderedEquals(all.sublist(4)));
+    expect(s.order.sublist(4), isNot(all.sublist(4)));
+    // The shuffle switch is left alone.
+    expect(s.isShuffled, isFalse);
+    expect(q.shuffle(2).shuffleUpcoming(3).isShuffled, isTrue);
+    // Fewer than two songs left: nothing to mix.
+    expect(PlayQueue.from(all, startIndex: 10).shuffleUpcoming(1).order, all);
+    expect(PlayQueue.empty.shuffleUpcoming(1).isEmpty, isTrue);
+  });
 }

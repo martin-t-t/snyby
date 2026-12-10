@@ -232,6 +232,7 @@ class PlayerService {
   Future<void> append(List<String> ids) => _edit(ids, (q, ok) => q.append(ok));
   Future<void> removeAt(int i) => _reload(_current.queue.removeAt(i));
   Future<void> move(int from, int to) => _reload(_current.queue.move(from, to));
+  Future<void> shuffleUpcoming() => _reload(_current.queue.shuffleUpcoming());
 
   Future<void> _edit(
       List<String> ids, PlayQueue Function(PlayQueue, List<String>) op) async {
