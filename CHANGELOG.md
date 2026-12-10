@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.6.1 — 11 December 2026
+- What's new opens only from the version number in Settings › About. It no longer appears by itself after an update, and the sidebar no longer shows the version.
+
 ## 0.6.0 — 10 December 2026
 - A new look after the Sonny Boy soundtrack covers, still at night: warm black paper, light serif titles, flat inks of pink, blue and orange that print where they overlap.
 - Music without artwork gets a cover of standing figures, different for each album.
