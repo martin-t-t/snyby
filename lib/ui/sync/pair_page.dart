@@ -335,7 +335,7 @@ class _PairPageState extends ConsumerState<PairPage> {
       Center(
         child: Text(shown,
             style: const TextStyle(
-                fontFamily: Uv.titleFont,
+                fontFamily: Uv.bodyFont,
                 fontSize: 40,
                 letterSpacing: 4,
                 fontWeight: FontWeight.w600)),
