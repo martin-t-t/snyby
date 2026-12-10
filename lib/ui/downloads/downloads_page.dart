@@ -10,6 +10,7 @@ import '../../providers.dart';
 import '../search/search_widgets.dart';
 import '../sync/sync_format.dart' show formatBytes;
 import '../widgets/uv_widgets.dart';
+import '../ink/kit.dart';
 import '../ink/page_header.dart';
 
 /// What is downloading, waiting, not found and done (mockup UV-D-Downloads).
@@ -152,8 +153,7 @@ class DownloadsPage extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),
             child: Center(
-                child: MutedText(
-                    'Nothing here yet. Add songs from Search.', size: 14)),
+                child: Waiting('nothing here yet · add songs from search')),
           ),
         const LegalLine(),
       ]),

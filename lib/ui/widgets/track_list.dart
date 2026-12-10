@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../downloads/track_info_page.dart';
+import '../ink/kit.dart';
 import '../library/edit_tags_page.dart';
 import 'track_table.dart';
 import 'uv_widgets.dart';
@@ -264,8 +265,7 @@ class _TableRow extends StatelessWidget {
                 child: playing
                     ? const Align(
                         alignment: Alignment.centerLeft,
-                        child: Icon(Icons.graphic_eq_rounded,
-                            size: 16, color: Uv.accentText))
+                        child: PlayingBars(size: 14))
                     : Text(number,
                         maxLines: 1,
                         softWrap: false,
@@ -407,8 +407,9 @@ class _PhoneRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             if (playing)
-              const Icon(Icons.graphic_eq_rounded,
-                  size: 16, color: Uv.accentText)
+              const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: PlayingBars(size: 14))
             else
               MutedText(formatDuration(Duration(milliseconds: t.durationMs))),
             IconButton(

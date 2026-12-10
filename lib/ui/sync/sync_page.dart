@@ -13,6 +13,7 @@ import '../../sync/sync_service.dart';
 import '../widgets/uv_widgets.dart';
 import 'sync_format.dart';
 import 'sync_prompts.dart';
+import '../ink/kit.dart';
 import '../ink/page_header.dart';
 
 const _deviceNameKey = 'device_name';
@@ -193,7 +194,11 @@ class _DevicesCard extends ConsumerWidget {
       if (peers.isEmpty)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),
-          child: MutedText('No device yet. Pair one below.'),
+          child: Row(children: [
+            Meet(width: 72),
+            SizedBox(width: 16),
+            Expanded(child: MutedText('No device yet. Pair one below.')),
+          ]),
         ),
       for (final p in peers)
         _DeviceRow(

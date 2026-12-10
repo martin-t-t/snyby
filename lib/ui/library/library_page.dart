@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../providers.dart';
+import '../ink/kit.dart';
 import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';
 import 'albums_page.dart';
@@ -101,13 +102,23 @@ class LibraryPage extends StatelessWidget {
                     ],
                   ),
           ),
-          const Expanded(
-            child: TabBarView(children: [
-              TracksPage(),
-              AlbumsPage(),
-              ArtistsPage(),
-              PlaylistsPage(),
-            ]),
+          Expanded(
+            child: Builder(builder: (context) {
+              const view = TabBarView(children: [
+                TracksPage(),
+                AlbumsPage(),
+                ArtistsPage(),
+                PlaylistsPage(),
+              ]);
+              // On the PC a tab click wipes in ink; the phone keeps its swipe.
+              if (!wide) return view;
+              final tabs = DefaultTabController.of(context);
+              return ListenableBuilder(
+                  listenable: tabs,
+                  builder: (context, child) =>
+                      InkWipe(trigger: tabs.index, child: child!),
+                  child: view);
+            }),
           ),
         ]),
       ),
