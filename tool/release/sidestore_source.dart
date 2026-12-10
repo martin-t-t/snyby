@@ -4,12 +4,14 @@
 //   dart run tool/release/sidestore_source.dart \
 //     --version 0.5.0 --build 6 --date 2026-12-20 --size 41234567 \
 //     --download-url https://github.com/.../SnyBy.ipa \
-//     --notes notes.md --previous old-apps.json --out site/apps.json
+//     --notes notes.md --previous old-apps.json --out apps.json
 import 'dart:convert';
 import 'dart:io';
 
-const sourceUrl = 'https://martin-t-t.github.io/snyby/apps.json';
-const iconUrl = 'https://martin-t-t.github.io/snyby/icon.png';
+const sourceUrl =
+    'https://github.com/martin-t-t/snyby/releases/latest/download/apps.json';
+const iconUrl = 'https://raw.githubusercontent.com/martin-t-t/snyby/main/'
+    'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png';
 const website = 'https://github.com/martin-t-t/snyby';
 const bundleId = 'io.github.snyby.snyby';
 
