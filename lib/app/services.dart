@@ -138,15 +138,16 @@ class AppServices {
             // the queue is saved first (player.dispose), then the rest. No
             // step may hold the update up.
             quit: () async {
-              for (final step in <Future<void> Function()>[
-                player.dispose,
-                downloads.dispose,
-                sync.stop,
-              ]) {
-                try {
-                  await step().timeout(const Duration(seconds: 3));
-                } on Object catch (_) {}
-              }
+              await Future.wait([
+                for (final step in <Future<void> Function()>[
+                  player.dispose,
+                  downloads.dispose,
+                  sync.stop,
+                ])
+                  step()
+                      .timeout(const Duration(seconds: 3))
+                      .catchError((Object _) {}),
+              ]);
               exit(0);
             },
           )
