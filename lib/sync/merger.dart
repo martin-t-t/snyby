@@ -90,11 +90,13 @@ class Merger {
   final PeerRepository peers;
   final int Function() _now;
 
-  /// Called after commit for each newly revoked device.
+  /// Called after commit for each device newly revoked, or trusted again:
+  /// the sync server's trust store changes.
   final void Function(String deviceId)? onRevoked;
 
   bool _fromTrusted = false;
   final _newlyRevoked = <String>[];
+  final _newlyTrusted = <String>[];
 
   static const bulkDeleteLimit = 50;
   static const bulkDeleteWindow = Duration(hours: 24);
@@ -131,6 +133,7 @@ class Merger {
     final result = MergeResult();
     _fromTrusted = await _isActiveTrusted(fromPeer);
     _newlyRevoked.clear();
+    _newlyTrusted.clear();
     try {
       await db.transaction(() async {
         for (final row in rows) {
@@ -167,11 +170,22 @@ class Merger {
       }
       onRevoked?.call(id);
     }
+    // Paired again elsewhere: sync with it resumes here too.
+    for (final id in List.of(_newlyTrusted)) {
+      if ((await peers.peer(id))?.pausedReason == PauseReason.revoked) {
+        await peers.resume(id);
+      }
+      onRevoked?.call(id);
+    }
     return result;
   }
 
-  Future<bool> _isActiveTrusted(String deviceId) async =>
-      await _trustedRow(deviceId) != null && await _revokedRow(deviceId) == null;
+  Future<bool> _isActiveTrusted(String deviceId) async {
+    final t = await _trustedRow(deviceId);
+    if (t == null) return false;
+    final r = await _revokedRow(deviceId);
+    return r == null || trustedAfterRevoked(t.hlc, r.hlc);
+  }
 
   Future<TrustedDevice?> _trustedRow(String deviceId) =>
       (db.select(db.trustedDevices)..where((t) => t.deviceId.equals(deviceId)))
@@ -181,23 +195,46 @@ class Merger {
       (db.select(db.revokedDevices)..where((t) => t.deviceId.equals(deviceId)))
           .getSingleOrNull();
 
-  /// Add-only merge of a trust-set entry. Returns without writing when the
-  /// entry is refused or already known.
+  /// Merge of a trust-set entry: the newer row for a device wins. Returns
+  /// without writing when the entry is refused or not newer.
   Future<void> _applyTrust(ChangeRow row, MergeResult result) async {
     final p = row.payload;
     final deviceId = p['deviceId'] as String;
+    final hlc = p['hlc'] as String;
     if (!_fromTrusted) {
       result.skipped++;
       return;
     }
+    final wasActive = await _isActiveTrusted(deviceId);
     if (row.entity == SyncEntity.trustedDevices) {
-      if (await _trustedRow(deviceId) != null) {
+      final local = await _trustedRow(deviceId);
+      final revoked = await _revokedRow(deviceId) != null;
+      // A newer entry replaces an older one with the same certificate. A
+      // new certificate is taken only when the device was revoked and is
+      // paired again: never a silent swap of a member's identity.
+      if (local != null &&
+          (!_newer(hlc, local.hlc) ||
+              (!revoked && p['certFingerprint'] != local.certFingerprint))) {
         result.unchanged++;
         return;
       }
-      await db.into(db.trustedDevices).insert(TrustedDevice.fromJson(p));
+      // Trusting a revoked device again takes an active member of the
+      // group, never the device itself.
+      if (revoked &&
+          (p['addedBy'] == deviceId ||
+              !await _isActiveTrusted(p['addedBy'] as String))) {
+        result.skipped++;
+        return;
+      }
+      await db
+          .into(db.trustedDevices)
+          .insertOnConflictUpdate(TrustedDevice.fromJson(p));
+      if (!wasActive && await _isActiveTrusted(deviceId)) {
+        _newlyTrusted.add(deviceId);
+      }
     } else {
-      if (await _revokedRow(deviceId) != null) {
+      final local = await _revokedRow(deviceId);
+      if (local != null && !_newer(hlc, local.hlc)) {
         result.unchanged++;
         return;
       }
@@ -208,8 +245,12 @@ class Merger {
         result.skipped++;
         return;
       }
-      await db.into(db.revokedDevices).insert(RevokedDevice.fromJson(p));
-      _newlyRevoked.add(deviceId);
+      await db
+          .into(db.revokedDevices)
+          .insertOnConflictUpdate(RevokedDevice.fromJson(p));
+      if (wasActive && !await _isActiveTrusted(deviceId)) {
+        _newlyRevoked.add(deviceId);
+      }
     }
     await _recordChange(row.entity, row.entityId, p['hlc'] as String, p);
     result.applied++;
@@ -609,10 +650,9 @@ final Map<String, _Entity> _entities = {
   ),
   SyncEntity.animeSources: _Entity(
     groups: const {
-      'hlc': [
-        'deleted', 'name', 'url', 'enabled', 'addedAt', 'checkedAt',
-        'matches', 'error',
-      ],
+      'hlc': ['deleted', 'name', 'url', 'enabled', 'addedAt'],
+      // The PC's checks: they never overrule a feed turned off or removed.
+      'checkHlc': ['checkedAt', 'matches', 'error'],
     },
     load: (db, p) async => (await (db.select(db.animeSources)
               ..where((t) => t.id.equals(p['id'] as String)))
@@ -626,8 +666,10 @@ final Map<String, _Entity> _entities = {
     groups: const {
       'hlc': [
         'deleted', 'kind', 'link', 'title', 'mediaId', 'episodes', 'state',
-        'sizeBytes', 'doneBytes', 'error', 'runBy', 'createdAt', 'updatedAt',
+        'error', 'runBy', 'createdAt', 'updatedAt',
       ],
+      // Progress: it never overrules a stop or a removal.
+      'progressHlc': ['sizeBytes', 'doneBytes'],
     },
     load: (db, p) async => (await (db.select(db.animeRequests)
               ..where((t) => t.id.equals(p['id'] as String)))

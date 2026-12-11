@@ -54,8 +54,8 @@ class CountingLink implements PeerLink {
 
 class Device {
   Device(this.id, this.creds, String root,
-      {int offsetMillis = 0, Duration? periodic}) {
-    int now() => DateTime.now().millisecondsSinceEpoch + offsetMillis;
+      {this.offsetMillis = 0, Duration? periodic}) {
+    int now() => DateTime.now().millisecondsSinceEpoch + this.offsetMillis;
     db = AppDatabase.memory();
     clock = HlcClock(id, nowMillis: now);
     repo = LibraryRepository(db, clock, deviceId: id, nowMillis: now);
@@ -82,6 +82,9 @@ class Device {
 
   final String id;
   final DeviceCredentials creds;
+
+  /// This device's clock error; a test can fix it.
+  int offsetMillis;
   final discovery = FakeDiscovery();
   late final AppDatabase db;
   late final HlcClock clock;
@@ -262,6 +265,22 @@ void main() {
     expect(await playlists(b), 0);
     final log = await b.db.select(b.db.syncLog).get();
     expect(log.last.kind, SyncLogKind.error);
+  });
+
+  test('changes refused while this clock is a day behind arrive once it is '
+      'fixed', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB, offsetMillis: -25 * 3600 * 1000);
+    await pair(a, b);
+    await a.repo.createPlaylist('Made today');
+    await b.sync.syncPeer('dev-a');
+    expect(b.statusOf(a)!.reason, 'clock');
+    expect(await playlists(b), 0);
+
+    b.offsetMillis = 0;
+    await b.sync.syncPeer('dev-a');
+    expect(b.statusOf(a)!.state, PeerState.upToDate);
+    expect(await playlists(b), 1);
   });
 
   test('an unreachable device is offline', () async {

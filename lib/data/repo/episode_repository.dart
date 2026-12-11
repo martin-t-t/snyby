@@ -200,13 +200,17 @@ class EpisodeRepository {
       _editSource(id, (s) => s.copyWith(deleted: true));
 
   /// Records a check: when, how many items matched, and the error if any.
+  /// Its own sync group: a check never overrules the feed being turned off
+  /// or removed on another device.
   Future<void> feedChecked(String id, {required int matches, String? error}) =>
       _editSource(
           id,
           (s) => s.copyWith(
               checkedAt: Value(_now()),
               matches: matches,
-              error: Value(error)));
+              error: Value(error),
+              checkHlc: Value(_stamp())),
+          stampMain: false);
 
   Stream<List<AnimeSource>> watchFeeds() => (db.select(db.animeSources)
         ..where((s) => s.deleted.equals(false))
@@ -218,20 +222,23 @@ class EpisodeRepository {
         ..orderBy([(s) => OrderingTerm.asc(s.addedAt)]))
       .get();
 
-  Future<void> _editSource(String id, AnimeSource Function(AnimeSource) f) =>
+  Future<void> _editSource(String id, AnimeSource Function(AnimeSource) f,
+          {bool stampMain = true}) =>
       db.transaction(() async {
         final old = await (db.select(db.animeSources)
               ..where((s) => s.id.equals(id)))
             .getSingleOrNull();
         if (old == null || old.deleted) return;
-        await _writeSource(f(old).copyWith(hlc: _stamp()));
+        final row = f(old);
+        await _writeSource(stampMain ? row.copyWith(hlc: _stamp()) : row);
       });
 
   Future<void> _writeSource(AnimeSource row) async {
     await db
         .into(db.animeSources)
         .insertOnConflictUpdate(row.toCompanion(false));
-    await repo.recordChange(_sources, row.id, row.hlc, row.toJson());
+    await repo.recordChange(
+        _sources, row.id, _latest(row.hlc, row.checkHlc), row.toJson());
   }
 
   // ------------------------------------------------------------ downloads
@@ -266,7 +273,9 @@ class EpisodeRepository {
         return row;
       });
 
-  /// Moves a download on. Only the fields given change.
+  /// Moves a download on. Only the fields given change. Progress
+  /// ([sizeBytes], [doneBytes]) is stamped in its own sync group, so it
+  /// never overrules a stop or a removal made on another device.
   Future<void> updateRequest(
     String id, {
     RequestState? state,
@@ -281,8 +290,13 @@ class EpisodeRepository {
               ..where((r) => r.id.equals(id)))
             .getSingleOrNull();
         if (old == null || old.deleted) return;
+        final main =
+            state != null || error != null || clearError || runBy != null;
+        final progress = sizeBytes != null || doneBytes != null;
+        if (!main && !progress) return;
         await _writeRequest(old.copyWith(
-          hlc: _stamp(),
+          hlc: main ? _stamp() : old.hlc,
+          progressHlc: progress ? Value(_stamp()) : const Value.absent(),
           state: state?.name ?? old.state,
           sizeBytes: sizeBytes == null ? const Value.absent() : Value(sizeBytes),
           doneBytes: doneBytes ?? old.doneBytes,
@@ -290,7 +304,7 @@ class EpisodeRepository {
               ? const Value(null)
               : (error == null ? const Value.absent() : Value(error)),
           runBy: runBy == null ? const Value.absent() : Value(runBy),
-          updatedAt: _now(),
+          updatedAt: main ? _now() : old.updatedAt,
         ));
       });
 
@@ -319,8 +333,13 @@ class EpisodeRepository {
     await db
         .into(db.animeRequests)
         .insertOnConflictUpdate(row.toCompanion(false));
-    await repo.recordChange(_requests, row.id, row.hlc, row.toJson());
+    await repo.recordChange(
+        _requests, row.id, _latest(row.hlc, row.progressHlc), row.toJson());
   }
+
+  /// The newer of a row's group HLCs: the one its change is logged under.
+  static String _latest(String a, String? b) =>
+      b != null && b.compareTo(a) > 0 ? b : a;
 }
 
 /// What the screens need from a request.
