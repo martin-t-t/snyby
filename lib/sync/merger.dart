@@ -8,6 +8,7 @@ import '../data/db/database.dart';
 import '../data/db/tables.dart';
 import '../data/repo/peer_repository.dart';
 import 'change_codec.dart';
+import 'sync_domain.dart';
 
 /// Outcome of merging one page.
 class MergeResult {
@@ -107,28 +108,39 @@ class Merger {
 
   /// Applies one page in a single transaction. An approval of many
   /// deletions lasts until the [lastPage] of that pull.
+  ///
+  /// [domain]: the sync the page belongs to (after 0.7.9). The bulk-deletion
+  /// guard watches music only, so a pause for deletions holds the Music
+  /// sync back and never the Anime one. Null: a page of every entity.
   Future<MergeResult> apply(List<ChangeRow> rows,
-      {required String fromPeer, bool lastPage = true}) async {
+      {required String fromPeer,
+      bool lastPage = true,
+      SyncDomain? domain}) async {
     final before = _busy;
     final mine = Completer<void>();
     _busy = mine.future;
     await before;
     try {
-      return await _apply(rows, fromPeer: fromPeer, lastPage: lastPage);
+      return await _apply(rows,
+          fromPeer: fromPeer, lastPage: lastPage, domain: domain);
     } finally {
       mine.complete();
     }
   }
 
   Future<MergeResult> _apply(List<ChangeRow> rows,
-      {required String fromPeer, required bool lastPage}) async {
+      {required String fromPeer,
+      required bool lastPage,
+      SyncDomain? domain}) async {
     final reason = (await peers.peer(fromPeer))?.pausedReason;
-    if (reason == PauseReason.bulkDelete ||
-        reason == PauseReason.bulkDeleteRejected ||
-        reason == PauseReason.revoked) {
+    final guarded = domain == null || domain == SyncDomain.music;
+    if (reason == PauseReason.revoked ||
+        (guarded &&
+            (reason == PauseReason.bulkDelete ||
+                reason == PauseReason.bulkDeleteRejected))) {
       return MergeResult()..paused = true;
     }
-    final approved = reason == PauseReason.bulkDeleteApproved;
+    final approved = guarded && reason == PauseReason.bulkDeleteApproved;
 
     final result = MergeResult();
     _fromTrusted = await _isActiveTrusted(fromPeer);
@@ -154,6 +166,7 @@ class Merger {
               : '${result.tombstones} deletions',
           peerId: fromPeer,
           itemCount: approved ? 0 : result.tombstones,
+          domain: SyncDomain.music.wire,
         );
       });
     } on _BulkDelete catch (e) {

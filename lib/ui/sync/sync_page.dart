@@ -74,10 +74,27 @@ Future<void> _addByIp(BuildContext context, WidgetRef ref) async {
 
 bool get _isPhone => Platform.isIOS || Platform.isAndroid;
 
-/// Sync page (mockups UV-D-Sync / UV-M-Sync): paired devices, pairing,
-/// recent activity and this device's settings.
+/// Where a part's Sync page lives: Music's at /sync, Anime's at /anime/sync.
+String syncPathOf(SyncDomain domain) =>
+    domain == SyncDomain.anime ? '/anime/sync' : '/sync';
+
+/// What each sync carries, under its switch.
+String _carries(SyncDomain domain) => switch (domain) {
+      SyncDomain.music => 'Songs and their files, playlists, favourites, '
+          'play counts and history, and wanted songs.',
+      SyncDomain.anime => 'Your list, which episode files each device has, '
+          'where you stopped, feeds, downloads and Anime settings. Episodes '
+          'are copied when you play them.',
+    };
+
+/// A part's Sync page (mockups UV-D-Sync / UV-M-Sync): that sync's switch
+/// and status with each paired device, pairing (shared by both syncs),
+/// recent activity and this device's settings. Music and Anime sync apart
+/// (after 0.7.9).
 class SyncPage extends ConsumerWidget {
-  const SyncPage({super.key});
+  const SyncPage({super.key, this.domain = SyncDomain.music});
+
+  final SyncDomain domain;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -87,29 +104,48 @@ class SyncPage extends ConsumerWidget {
           body: Center(child: MutedText('Sync is not available')));
     }
     final wide = isWide(context);
-    final devices = _DevicesCard(sync: sync);
-    const pair = _PairCard();
-    const activity = _ActivityCard();
-    final thisDevice = _ThisDeviceCard(sync: sync);
+    final on = ref.watch(syncEnabledProvider(domain)).value ?? true;
+    final devices = _DevicesCard(sync: sync, domain: domain);
+    final pair = _PairCard(domain: domain);
+    final activity = _ActivityCard(domain: domain);
+    final thisDevice = _ThisDeviceCard(sync: sync, domain: domain);
     final clock = ref.watch(clockStateProvider).value;
     final progress = overallProgress(
-        (ref.watch(peerStatusesProvider).value ?? const {}).values);
+        (ref.watch(peerStatusesProvider(domain)).value ?? const {}).values);
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
         PageHeader(
-          title: 'Sync',
+          title: '${domain.label} sync',
           subtitle: 'between your devices',
           padding: EdgeInsets.zero,
           actions: [
             FilledButton.icon(
-              onPressed: () => unawaited(sync.syncAll()),
+              onPressed:
+                  on ? () => unawaited(sync.syncAll(domain: domain)) : null,
               icon: const Icon(Icons.sync_rounded, size: 18),
               label: const Text('Sync now'),
             ),
           ],
         ),
         const SizedBox(height: 18),
+        UvCard(gap: 4, children: [
+          CardRow(
+            label: 'Sync ${domain.label.toLowerCase()} with your devices',
+            sub: on
+                ? _carries(domain)
+                : 'Off: nothing of ${domain.label} is sent or received. '
+                    'Turned back on, it picks up where it stopped.',
+            trailing: Switch(
+              value: on,
+              onChanged: (v) async {
+                await sync.setEnabled(domain, v);
+                ref.invalidate(syncEnabledProvider(domain));
+              },
+            ),
+          ),
+        ]),
+        const SizedBox(height: 16),
         if (progress != null) ...[
           UvCard(gap: 10, children: [
             const SectionTitle('Receiving music'),
@@ -177,15 +213,20 @@ class _ClockBanner extends ConsumerWidget {
 }
 
 class _DevicesCard extends ConsumerWidget {
-  const _DevicesCard({required this.sync});
+  const _DevicesCard({required this.sync, required this.domain});
 
   final SyncService sync;
+  final SyncDomain domain;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final peers = ref.watch(pairedPeersProvider).value ?? const <Peer>[];
-    final statuses =
-        ref.watch(peerStatusesProvider).value ?? const <String, PeerStatus>{};
+    final statuses = ref.watch(peerStatusesProvider(domain)).value ??
+        const <String, PeerStatus>{};
+    final states = ref.watch(peerDomainsProvider(domain)).value ??
+        const <String, PeerDomain>{};
+    final pending =
+        ref.watch(pendingChangesProvider(domain)).value ?? const <String, int>{};
     final now = DateTime.now();
     return UvCard(gap: 4, children: [
       const SectionTitle('Paired devices'),
@@ -203,8 +244,11 @@ class _DevicesCard extends ConsumerWidget {
       for (final p in peers)
         _DeviceRow(
             sync: sync,
+            domain: domain,
             peer: p,
             status: statuses[p.deviceId],
+            syncedAt: states[p.deviceId]?.syncedAt,
+            pending: pending[p.deviceId] ?? 0,
             now: now),
     ]);
   }
@@ -213,20 +257,32 @@ class _DevicesCard extends ConsumerWidget {
 class _DeviceRow extends StatelessWidget {
   const _DeviceRow(
       {required this.sync,
+      required this.domain,
       required this.peer,
       required this.status,
+      required this.syncedAt,
+      required this.pending,
       required this.now});
 
   final SyncService sync;
+  final SyncDomain domain;
   final Peer peer;
   final PeerStatus? status;
+  final int? syncedAt;
+
+  /// This device's changes of this sync [peer] was not sent yet.
+  final int pending;
   final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final (color, text) = describePeer(peer, status, now);
-    final review = peer.pausedReason == PauseReason.bulkDelete ||
-        peer.pausedReason == PauseReason.bulkDeleteRejected;
+    final (color, text) = describePeer(peer, status, now,
+        domain: domain, syncedAt: syncedAt);
+    final off = status?.state == PeerState.off;
+    // The deletion guard pauses the Music sync only.
+    final review = domain == SyncDomain.music &&
+        (peer.pausedReason == PauseReason.bulkDelete ||
+            peer.pausedReason == PauseReason.bulkDeleteRejected);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: const BoxDecoration(
@@ -245,6 +301,13 @@ class _DeviceRow extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(child: MutedText(text, size: 12, maxLines: 2)),
             ]),
+            if (!off && pending > 0) ...[
+              const SizedBox(height: 2),
+              MutedText(
+                  '${thousands(pending)} '
+                  '${pending == 1 ? 'change' : 'changes'} not sent yet',
+                  size: 12),
+            ],
             if (status case PeerStatus(
                   state: PeerState.syncing,
                   :final done,
@@ -261,7 +324,7 @@ class _DeviceRow extends StatelessWidget {
           onSelected: (v) async {
             switch (v) {
               case 'sync':
-                unawaited(sync.syncPeer(peer.deviceId));
+                unawaited(sync.syncPeer(peer.deviceId, domain: domain));
               case 'review':
                 await reviewDeletions(context, sync, peer);
               case 'unpair':
@@ -271,7 +334,8 @@ class _DeviceRow extends StatelessWidget {
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: 'sync', child: Text('Sync now')),
+            if (!off)
+              const PopupMenuItem(value: 'sync', child: Text('Sync now')),
             if (review)
               const PopupMenuItem(
                   value: 'review', child: Text('Review deletions')),
@@ -284,13 +348,18 @@ class _DeviceRow extends StatelessWidget {
 }
 
 class _PairCard extends ConsumerWidget {
-  const _PairCard();
+  const _PairCard({required this.domain});
+
+  final SyncDomain domain;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void open(String mode) => context.go('/sync/pair?mode=$mode');
+    void open(String mode) =>
+        context.go('${syncPathOf(domain)}/pair?mode=$mode');
     return UvCard(gap: 10, children: [
       const SectionTitle('Pair a new device'),
+      const MutedText('One pairing serves both Music and Anime sync.',
+          size: 12),
       MutedText(_isPhone
           ? 'Scan the code shown on your computer in SnyBy › Sync › Pair a '
               'new device.'
@@ -320,11 +389,14 @@ class _PairCard extends ConsumerWidget {
 }
 
 class _ActivityCard extends ConsumerWidget {
-  const _ActivityCard();
+  const _ActivityCard({required this.domain});
+
+  final SyncDomain domain;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final log = ref.watch(syncLogProvider).value ?? const <SyncLogEntry>[];
+    final log =
+        ref.watch(syncLogProvider(domain)).value ?? const <SyncLogEntry>[];
     final now = DateTime.now();
     return UvCard(gap: 4, children: [
       const SectionTitle('Recent activity'),
@@ -344,9 +416,10 @@ class _ActivityCard extends ConsumerWidget {
 }
 
 class _ThisDeviceCard extends ConsumerWidget {
-  const _ThisDeviceCard({required this.sync});
+  const _ThisDeviceCard({required this.sync, required this.domain});
 
   final SyncService sync;
+  final SyncDomain domain;
 
   Future<void> _rename(BuildContext context, WidgetRef ref, String name) async {
     final c = TextEditingController(text: name);
@@ -390,6 +463,7 @@ class _ThisDeviceCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = ref.watch(deviceNameProvider).value ?? '';
+    final music = domain == SyncDomain.music;
     final keep = ref.watch(keepFullCopyProvider).value ?? true;
     final size = ref.watch(librarySizeProvider).value;
     final manual = ref.watch(_manualPeersProvider).value ?? const <String>[];
@@ -403,14 +477,18 @@ class _ThisDeviceCard extends ConsumerWidget {
             onPressed: () => _rename(context, ref, name),
             child: const Text('Rename')),
       ),
-      CardRow(
-        label: _isPhone ? 'Keep all music offline' : 'Keep a full copy of all music',
-        sub: keep
-            ? null
-            : 'Playlists marked "Don\'t keep on this device" are not copied here',
-        trailing: Switch(
-            value: keep, onChanged: (v) => _setKeep(context, ref, v)),
-      ),
+      if (music)
+        CardRow(
+          label: _isPhone
+              ? 'Keep all music offline'
+              : 'Keep a full copy of all music',
+          sub: keep
+              ? null
+              : 'Playlists marked "Don\'t keep on this device" are not '
+                  'copied here',
+          trailing: Switch(
+              value: keep, onChanged: (v) => _setKeep(context, ref, v)),
+        ),
       CardRow(
         label: 'Address for other devices',
         sub: ref.watch(_ownAddressProvider).value ??
@@ -429,10 +507,11 @@ class _ThisDeviceCard extends ConsumerWidget {
             },
           ),
         ),
-      CardRow(
-        label: 'Storage',
-        sub: size == null ? '…' : 'Library ${formatBytes(size)}',
-      ),
+      if (music)
+        CardRow(
+          label: 'Storage',
+          sub: size == null ? '…' : 'Library ${formatBytes(size)}',
+        ),
     ]);
   }
 }

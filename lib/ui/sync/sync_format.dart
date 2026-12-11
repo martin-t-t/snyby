@@ -36,14 +36,25 @@ String formatBytes(int bytes) {
   return '$s ${units[u]}';
 }
 
-/// Status dot colour and one-line text for a paired device.
-(Color, String) describePeer(Peer peer, PeerStatus? status, DateTime now) {
-  String seen() => peer.lastSeen == null
-      ? 'not seen yet'
-      : 'last seen ${relativeTime(peer.lastSeen!, now)}';
+/// Status dot colour and one-line text for a paired device, in one sync
+/// ([domain]). [syncedAt]: when that sync last finished with it.
+(Color, String) describePeer(Peer peer, PeerStatus? status, DateTime now,
+    {SyncDomain domain = SyncDomain.music, int? syncedAt}) {
+  final synced = syncedAt;
+  String seen() => synced != null
+      ? 'last synced ${relativeTime(synced, now)}'
+      : peer.lastSeen == null
+          ? 'not seen yet'
+          : 'last seen ${relativeTime(peer.lastSeen!, now)}';
   final st = status ?? const PeerStatus(PeerState.idle);
-  final reason = st.reason ?? peer.pausedReason;
+  // The deletion guard pauses the Music sync only.
+  final reason = st.reason ??
+      (domain == SyncDomain.music || peer.pausedReason == PauseReason.revoked
+          ? peer.pausedReason
+          : null);
   switch (st.state) {
+    case PeerState.off:
+      return (Uv.muted, '${domain.label} sync is off on this device');
     case PeerState.syncing:
       return (
         Uv.accentText,
@@ -67,6 +78,9 @@ String formatBytes(int bytes) {
       );
     case PeerState.paused:
     case PeerState.idle:
+      if (reason == kOffThere) {
+        return (Uv.warning, '${domain.label} sync is off on ${peer.name}');
+      }
       if (reason == PauseReason.bulkDelete) {
         return (
           Uv.warning,

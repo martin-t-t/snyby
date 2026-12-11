@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -7,19 +8,25 @@ import 'package:logging/logging.dart';
 import '../core/hashing.dart';
 import '../core/hlc.dart';
 import '../data/db/database.dart';
+import '../data/repo/peer_repository.dart';
 import 'change_codec.dart';
 import 'credentials.dart';
 import 'merger.dart';
+import 'sync_domain.dart';
 
 final _log = Logger('sync.server');
 
 /// HTTPS server that paired devices pull from (spec §4.4):
 ///
-/// - `GET /changes?after=<seq>`: this device's change log after `seq`, in
-///   pages of [kChangePageSize];
+/// - `GET /changes?after=<seq>&domain=<music|anime>`: this device's change
+///   log after `seq`, in pages of [kChangePageSize], only the rows of that
+///   sync (plus the shared trust sets; after 0.7.9). 409 with
+///   `{"error": "domain_off"}` while that sync is off here. Without
+///   `domain` (devices on 0.7.9 and older): every row, as before;
 /// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`;
 /// - `HEAD /files/<hash>`: 200 if this device has that file, else 404;
-/// - `POST /nudge`: "I have new changes", so the caller gets pulled soon.
+/// - `POST /nudge[?domain=]`: "I have new changes" (of that sync), so the
+///   caller gets pulled soon.
 ///
 /// Mutual TLS: the TLS context trusts exactly the paired devices'
 /// certificates, and every request is checked again by fingerprint against
@@ -35,8 +42,11 @@ class PeerServer {
     this.preferredPort = 0,
     this.onNudge,
     this.resolveEpisode,
+    bool Function(SyncDomain domain)? serves,
     List<InternetAddress> Function()? localAddresses,
-  }) : _localAddresses = localAddresses ?? (() => const []);
+  })  : _localAddresses = localAddresses ?? (() => const []),
+        _serves = serves ?? ((_) => true),
+        _peers = PeerRepository(db);
 
   final AppDatabase db;
   final DeviceCredentials credentials;
@@ -54,8 +64,15 @@ class PeerServer {
   /// (0.7.8: an iPhone copies episodes from the PC).
   final Future<String?> Function(int mediaId, int episode)? resolveEpisode;
 
-  /// Called with the device id of a paired peer that sent `POST /nudge`.
-  final void Function(String deviceId)? onNudge;
+  /// Called with the device id of a paired peer that sent `POST /nudge`,
+  /// and the sync it named (null: any).
+  final void Function(String deviceId, SyncDomain? domain)? onNudge;
+
+  /// Whether a sync is on here (after 0.7.9): a peer asking for one that is off
+  /// gets 409.
+  final bool Function(SyncDomain domain) _serves;
+
+  final PeerRepository _peers;
 
   /// This device's own addresses, for the same-prefix IPv6 rule.
   final List<InternetAddress> Function() _localAddresses;
@@ -151,7 +168,8 @@ class PeerServer {
         res.statusCode = HttpStatus.forbidden;
       } else if (req.method == 'POST' && req.uri.path == '/nudge') {
         res.statusCode = HttpStatus.noContent;
-        onNudge?.call(peer.deviceId);
+        onNudge?.call(peer.deviceId,
+            SyncDomain.fromWire(req.uri.queryParameters['domain']));
       } else if (req.method == 'HEAD' &&
           req.uri.pathSegments.length == 2 &&
           req.uri.pathSegments[0] == 'files') {
@@ -165,7 +183,7 @@ class PeerServer {
       } else {
         final segments = req.uri.pathSegments;
         if (segments.length == 1 && segments[0] == 'changes') {
-          await _changes(req);
+          await _changes(req, peer);
         } else if (segments.length == 2 && segments[0] == 'files') {
           await _file(req, segments[1]);
           return; // _file closes the response itself
@@ -192,24 +210,41 @@ class PeerServer {
     await res.close();
   }
 
-  Future<void> _changes(HttpRequest req) async {
+  Future<void> _changes(HttpRequest req, Peer peer) async {
     final after = int.tryParse(req.uri.queryParameters['after'] ?? '0');
-    if (after == null || after < 0) {
+    final asked = req.uri.queryParameters['domain'];
+    final domain = SyncDomain.fromWire(asked);
+    if (after == null || after < 0 || (asked != null && domain == null)) {
       req.response.statusCode = HttpStatus.badRequest;
       return;
     }
+    req.response.headers.contentType = ContentType.json;
+    if (domain != null && !_serves(domain)) {
+      req.response.statusCode = HttpStatus.conflict;
+      req.response.write(
+          jsonEncode({'error': kDomainOff, 'domain': domain.wire}));
+      return;
+    }
     final rows = await (db.select(db.changes)
-          ..where((c) => c.seq.isBiggerThanValue(after))
+          ..where((c) => domain == null
+              ? c.seq.isBiggerThanValue(after)
+              : c.seq.isBiggerThanValue(after) & c.entity.isIn(domain.carries))
           ..orderBy([(c) => OrderingTerm(expression: c.seq)])
           ..limit(kChangePageSize + 1))
         .get();
     final more = rows.length > kChangePageSize;
     final page = more ? rows.sublist(0, kChangePageSize) : rows;
-    req.response.headers.contentType = ContentType.json;
+    final nextAfter = page.isEmpty ? after : page.last.seq;
+    // What the peer was sent, for "changes not sent yet". A device on
+    // 0.7.9 or older gets everything: both syncs.
+    for (final d in domain == null ? SyncDomain.values : [domain]) {
+      await _peers.setSeqSent(peer.deviceId, d.wire, nextAfter);
+    }
     req.response.write(ChangeCodec.encodePage(
       [for (final c in page) ChangeRow.fromChange(c)],
-      nextAfter: page.isEmpty ? after : page.last.seq,
+      nextAfter: nextAfter,
       more: more,
+      domain: domain?.wire,
     ));
   }
 
