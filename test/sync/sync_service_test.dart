@@ -211,6 +211,20 @@ void main() {
         deviceId: 'dev-unknown', name: 'X', host: '127.0.0.1', port: 1));
   });
 
+  test('a pairing left unconfirmed waits on the Sync page', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    final offered = PairedDevice(
+        deviceId: b.id, name: b.id, certPem: b.creds.certPem,
+        host: '127.0.0.1', port: 0);
+    a.sync.offerPairing(offered);
+    expect(a.sync.pendingPairing?.deviceId, b.id);
+    expect(await a.sync.peers.peer(b.id), isNull);
+    await a.sync.confirmPendingPairing();
+    expect(a.sync.pendingPairing, isNull);
+    expect(await a.sync.peers.peer(b.id), isNotNull);
+  });
+
   test('a local change reaches the other device through a nudge', () async {
     final a = device('dev-a', credsA);
     final b = device('dev-b', credsB);

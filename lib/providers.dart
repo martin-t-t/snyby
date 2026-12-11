@@ -24,6 +24,7 @@ import 'player/equalizer.dart';
 import 'player/player_service.dart';
 import 'sync/clock_repair.dart';
 import 'sync/merger.dart';
+import 'sync/pairing.dart';
 import 'sync/sync_service.dart';
 
 /// Overridden in main() (and in tests) with the real services.
@@ -113,6 +114,15 @@ final playerStateProvider = StreamProvider<PlayerState>((ref) async* {
 /// Null where sync is off (tests that don't need it).
 final syncProvider =
     Provider<SyncService?>((ref) => ref.watch(servicesProvider).sync);
+
+/// A device that joined this one's pairing code, waiting to be confirmed
+/// here (see [SyncService.pendingPairing]).
+final pendingPairingProvider = StreamProvider<PairedDevice?>((ref) async* {
+  final sync = ref.watch(syncProvider);
+  if (sync == null) return;
+  yield sync.pendingPairing;
+  yield* sync.pendingPairingStream;
+});
 
 /// Live status of one sync (music, anime) per paired device id.
 final peerStatusesProvider =

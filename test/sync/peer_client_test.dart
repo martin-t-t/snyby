@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:snyby/sync/credentials.dart';
 import 'package:snyby/sync/peer_client.dart';
+import 'package:snyby/sync/sync_domain.dart';
 
 /// A paired device that sends more than it should.
 void main() {
@@ -26,7 +27,10 @@ void main() {
     server.listen((req) async {
       final res = req.response;
       final path = req.uri.path;
-      if (path == '/changes') {
+      if (req.uri.queryParameters['domain'] == 'anime') {
+        // As a device that doesn't know this one answers.
+        res.statusCode = HttpStatus.forbidden;
+      } else if (path == '/changes') {
         res.write('{"changes": [], "nextAfter": 0, "more": false}'
             '${' ' * 5000}');
       } else if (path == '/files/declared') {
@@ -56,6 +60,11 @@ void main() {
   test('a change page over the limit is refused', () async {
     await expectLater(
         client.fetchChanges(0), throwsA(isA<PeerException>()));
+  });
+
+  test('a device that does not know this one says so', () async {
+    await expectLater(client.fetchChanges(0, domain: SyncDomain.anime),
+        throwsA(isA<NotPairedThereException>()));
   });
 
   test('a file of the expected size is kept', () async {

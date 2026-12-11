@@ -217,6 +217,35 @@ class SyncService {
   /// The sync whose statuses changed.
   Stream<SyncDomain> get statusStream => _statusController.stream;
 
+  /// A device that joined this one's pairing code and waits for you to
+  /// compare the codes and confirm here. It stays until confirmed, refused
+  /// or [kPendingPairingFor] passes, even when the pairing page is left:
+  /// until then this device doesn't know it, and refuses its syncs.
+  PairedDevice? get pendingPairing => _pending;
+  Stream<PairedDevice?> get pendingPairingStream => _pendingC.stream;
+  PairedDevice? _pending;
+  Timer? _pendingTimer;
+  final _pendingC = StreamController<PairedDevice?>.broadcast();
+
+  static const kPendingPairingFor = Duration(minutes: 30);
+
+  void offerPairing(PairedDevice? device) {
+    _pendingTimer?.cancel();
+    _pending = device;
+    if (device != null) {
+      _pendingTimer = Timer(kPendingPairingFor, () => offerPairing(null));
+    }
+    if (!_pendingC.isClosed) _pendingC.add(device);
+  }
+
+  /// Confirms [pendingPairing]: this device records it and syncs.
+  Future<void> confirmPendingPairing() async {
+    final d = _pending;
+    if (d == null) return;
+    await addPairedDevice(d);
+    offerPairing(null);
+  }
+
   /// Whether the [domain] sync is on on this device (as last read).
   bool isEnabled(SyncDomain domain) => _enabled[domain]!;
 
@@ -575,15 +604,21 @@ class SyncService {
     } on DomainOffException {
       _setStatus(d, deviceId,
           const PeerStatus(PeerState.paused, reason: kOffThere));
+    } on NotPairedThereException {
+      _log.warning('${peer.name} does not know this device');
+      _setStatus(d, deviceId,
+          const PeerStatus(PeerState.error, reason: kNotPairedThere));
     } on SocketException catch (e) {
       _log.fine('${peer.name} unreachable: $e');
       _setStatus(d, deviceId, const PeerStatus(PeerState.offline));
     } on TimeoutException {
       _setStatus(d, deviceId, const PeerStatus(PeerState.offline));
     } on HandshakeException catch (e) {
+      // It refused this device's certificate: it doesn't know this device
+      // (its side of the pairing was never confirmed, or it unpaired it).
       _log.warning('${peer.name}: TLS refused: $e');
       _setStatus(d, deviceId,
-          const PeerStatus(PeerState.error, reason: 'certificate refused'));
+          const PeerStatus(PeerState.error, reason: kNotPairedThere));
     } on Object catch (e, st) {
       _log.warning('${d.wire} sync with ${peer.name} failed', e, st);
       await peers.log(SyncLogKind.error,

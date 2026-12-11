@@ -68,13 +68,25 @@ String formatBytes(int bytes) {
             : 'Up to date · synced ${relativeTime(st.at!, now)}'
       );
     case PeerState.offline:
+      // Never synced: the likeliest cause is the other side of the pairing
+      // left unconfirmed (a device with no confirmed pairing doesn't listen).
+      if (synced == null && peer.lastSyncedSeqFromThem == 0) {
+        return (
+          Uv.muted,
+          "Not reached yet · if ${peer.name} doesn't list this device, "
+              'confirm the pairing on ${peer.name} (Sync page)'
+        );
+      }
       return (Uv.muted, 'Offline · ${seen()}');
     case PeerState.error:
       return (
         Uv.error,
         reason == 'clock'
             ? 'Its clock is more than a day off: check the date on both devices'
-            : 'Could not sync · try again later'
+            : reason == kNotPairedThere
+                ? "${peer.name} doesn't know this device: confirm the pairing "
+                    'on ${peer.name} (Sync page), or pair again'
+                : 'Could not sync · try again later'
       );
     case PeerState.paused:
     case PeerState.idle:
