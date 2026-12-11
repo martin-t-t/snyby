@@ -141,7 +141,9 @@ Future<int> moveStore(String from, String to,
         await f.delete();
       }
     }
-    onProgress?.call(++done, total);
+    // Counted outside the call: `?.` skips its arguments without a listener.
+    done++;
+    onProgress?.call(done, total);
   }
   await _removeEmptyDirs(src);
   for (final rel in readable) {
@@ -149,7 +151,8 @@ Future<int> moveStore(String from, String to,
     if (!p.isWithin(from, f.path)) continue;
     // Moved already (an interrupted move), or gone.
     if (!await f.exists()) {
-      onProgress?.call(++done, total);
+      done++;
+      onProgress?.call(done, total);
       continue;
     }
     final size = await f.length();
@@ -168,7 +171,8 @@ Future<int> moveStore(String from, String to,
     await _moveFile(f, File(p.joinAll([to, ...p.posix.split(destRel)])), size);
     if (destRel != rel) renamed?[rel] = destRel;
     await _removeEmptyParents(f.parent, from);
-    onProgress?.call(++done, total);
+    done++;
+    onProgress?.call(done, total);
   }
   return done;
 }
