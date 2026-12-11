@@ -31,10 +31,11 @@ class LibraryPage extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 12),
             child: Consumer(builder: (context, ref, _) {
-              final albums = ref.watch(albumsProvider).value?.length;
+              // The whole library, as the Tracks tab with no search shows it.
+              final tracks = ref.watch(tracksProvider('')).value?.length;
               return PageHeader(
             title: 'Library',
-            subtitle: albums == null ? null : plural(albums, 'album'),
+            subtitle: tracks == null ? null : plural(tracks, 'track'),
             padding: EdgeInsets.zero,
             actions: [
               if (wide)
