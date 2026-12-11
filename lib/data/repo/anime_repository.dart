@@ -144,5 +144,5 @@ extension AnimeShowView on AnimeShow {
       : DateTime.fromMillisecondsSinceEpoch(nextAiringAt!, isUtc: true);
 
   List<String> get synonymList =>
-      [for (final s in jsonDecode(synonyms) as List) s as String];
+      [for (final s in jsonDecode(synonyms) as List<dynamic>) s as String];
 }
