@@ -285,17 +285,20 @@ class AnimeDownloads {
 
   /// The files to download from a torrent: the video files of the episodes
   /// asked for, or all its video files when none were named. A single video
-  /// file is taken for a single episode.
+  /// file whose episode can't be read is taken for a single episode; one
+  /// named for another episode is not.
   static List<Aria2File> pickFiles(List<Aria2File> files, List<int> wanted) {
     final videos = [for (final f in files) if (_isVideo(f.path)) f];
     if (wanted.isEmpty) return videos;
+    int? ep(Aria2File f) => ReleaseName.parse(p.basename(f.path)).episode;
     final picked = [
       for (final f in videos)
-        if (ReleaseName.parse(p.basename(f.path)).episode case final e?
-            when wanted.contains(e))
-          f
+        if (ep(f) case final e? when wanted.contains(e)) f
     ];
-    if (picked.isEmpty && videos.length == 1 && wanted.length == 1) {
+    if (picked.isEmpty &&
+        videos.length == 1 &&
+        wanted.length == 1 &&
+        ep(videos.single) == null) {
       return videos;
     }
     return picked;
