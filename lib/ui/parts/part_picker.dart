@@ -380,14 +380,11 @@ class PartSwitcher extends ConsumerWidget {
                       style: TextStyle(
                           fontWeight:
                               p == part ? FontWeight.w600 : FontWeight.w400))),
-              const SizedBox(width: 16),
-              Text(
-                  switch (p) {
-                    AppPart.music => 'Ctrl+1',
-                    AppPart.anime => 'Ctrl+2',
-                    AppPart.tv => 'coming later',
-                  },
-                  style: const TextStyle(fontSize: 12, color: Uv.muted)),
+              if (!p.available) ...[
+                const SizedBox(width: 16),
+                const Text('coming later',
+                    style: TextStyle(fontSize: 12, color: Uv.muted)),
+              ],
             ]),
           ),
       ],
