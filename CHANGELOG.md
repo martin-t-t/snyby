@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.9 — 11 December 2026
+- One music folder on the PC: the folder you choose in Settings › Library is your whole library. The music already in it joins, and downloads and imports are saved there as Artist\\Album\\01 Title, in their own format, with their tags.
+- Songs saved by older versions keep playing. Settings › Library › Readable file names renames them, after asking.
+- When a song's tags change, or a better version replaces it, its file is renamed to match.
+
 ## 0.7.8 — 11 December 2026
 - The episode player has a settings menu: the gear in its bar, or a right click on the video, like VLC. Choose the audio track and its delay, the subtitles, the speed and how the picture fits the window, take a screenshot, or go to the next episode.
 - Subtitles are white with a black outline. Choose another style (Shadow, Box, Yellow), font, size and height: SnyBy remembers them.
