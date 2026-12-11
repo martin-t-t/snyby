@@ -18,6 +18,12 @@ const kMaxChangePageBytes = 32 * 1024 * 1024;
 /// Largest file accepted from a peer when its size is not known.
 const kMaxPeerFileBytes = 4 * 1024 * 1024 * 1024;
 
+/// Largest episode copied from a peer (0.7.8).
+const kMaxEpisodeBytes = 40 * 1024 * 1024 * 1024;
+
+/// Bytes received so far, and the whole size when known.
+typedef CopyProgress = void Function(int received, int? total);
+
 /// What [SyncService] needs from a connection to one peer (faked in tests).
 abstract class PeerLink {
   Future<ChangePage> fetchChanges(int after, {int? nowMillis});
@@ -26,6 +32,11 @@ abstract class PeerLink {
   /// past [maxBytes] (default [kMaxPeerFileBytes]) is deleted and the
   /// download fails.
   Future<void> downloadFile(String hash, File dest, {int? maxBytes});
+
+  /// Downloads (or resumes) the peer's own file of an anime episode into
+  /// [dest] (0.7.8).
+  Future<void> downloadEpisode(int mediaId, int episode, File dest,
+      {CopyProgress? onProgress});
 
   /// Whether the peer has a copy of the content [hash].
   Future<bool> hasFile(String hash);
@@ -111,14 +122,23 @@ class PeerClient implements PeerLink {
   /// Downloads the content [hash] into [dest]. If [dest] already holds the
   /// first bytes (an interrupted download), asks only for the rest.
   @override
-  Future<void> downloadFile(String hash, File dest, {int? maxBytes}) async {
-    final limit = maxBytes ?? kMaxPeerFileBytes;
+  Future<void> downloadFile(String hash, File dest, {int? maxBytes}) =>
+      _download('/files/$hash', dest, maxBytes ?? kMaxPeerFileBytes);
+
+  @override
+  Future<void> downloadEpisode(int mediaId, int episode, File dest,
+          {CopyProgress? onProgress}) =>
+      _download('/episodes/$mediaId/$episode', dest, kMaxEpisodeBytes,
+          onProgress: onProgress);
+
+  Future<void> _download(String path, File dest, int limit,
+      {CopyProgress? onProgress}) async {
     var have = await dest.exists() ? await dest.length() : 0;
     if (have > limit) {
       await dest.delete();
       have = 0;
     }
-    final req = await _http.getUrl(_uri('/files/$hash'));
+    final req = await _http.getUrl(_uri(path));
     if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
     final res = await req.close().timeout(idleTimeout);
     final FileMode mode;
@@ -134,13 +154,15 @@ class PeerClient implements PeerLink {
         return;
       default:
         await res.drain<void>();
-        throw PeerException('GET /files/$hash: HTTP ${res.statusCode}');
+        throw PeerException('GET $path: HTTP ${res.statusCode}');
     }
     var size = mode == FileMode.append ? have : 0;
     if (res.contentLength >= 0 && size + res.contentLength > limit) {
       await res.listen(null).cancel();
-      throw PeerException('GET /files/$hash: larger than expected');
+      throw PeerException('GET $path: larger than expected');
     }
+    final total = res.contentLength >= 0 ? size + res.contentLength : null;
+    onProgress?.call(size, total);
     final sink = dest.openWrite(mode: mode);
     var tooLarge = false;
     try {
@@ -148,9 +170,10 @@ class PeerClient implements PeerLink {
         size += chunk.length;
         if (size > limit) {
           tooLarge = true;
-          throw PeerException('GET /files/$hash: larger than expected');
+          throw PeerException('GET $path: larger than expected');
         }
         sink.add(chunk);
+        onProgress?.call(size, total);
       }
     } finally {
       await sink.close();

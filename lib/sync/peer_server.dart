@@ -34,6 +34,7 @@ class PeerServer {
     this.address,
     this.preferredPort = 0,
     this.onNudge,
+    this.resolveEpisode,
     List<InternetAddress> Function()? localAddresses,
   }) : _localAddresses = localAddresses ?? (() => const []);
 
@@ -48,6 +49,10 @@ class PeerServer {
 
   /// Port to try first, so peers' last known address stays valid.
   final int preferredPort;
+
+  /// Absolute path of this device's file of an anime episode, or null
+  /// (0.7.8: an iPhone copies episodes from the PC).
+  final Future<String?> Function(int mediaId, int episode)? resolveEpisode;
 
   /// Called with the device id of a paired peer that sent `POST /nudge`.
   final void Function(String deviceId)? onNudge;
@@ -164,6 +169,14 @@ class PeerServer {
         } else if (segments.length == 2 && segments[0] == 'files') {
           await _file(req, segments[1]);
           return; // _file closes the response itself
+        } else if (segments.length == 3 && segments[0] == 'episodes') {
+          final id = int.tryParse(segments[1]);
+          final ep = int.tryParse(segments[2]);
+          final path = id == null || ep == null
+              ? null
+              : await resolveEpisode?.call(id, ep);
+          await _send(req, path);
+          return;
         } else {
           res.statusCode = HttpStatus.notFound;
         }
@@ -201,11 +214,17 @@ class PeerServer {
   }
 
   Future<void> _file(HttpRequest req, String hash) async {
-    final res = req.response;
     final path = isHexSha256(hash) && await _isLive(hash)
         ? await resolvePath(hash)
         : null;
-    if (path == null) {
+    await _send(req, path);
+  }
+
+  /// Sends the file at [path] (null or gone: 404), from a `bytes=N-` range
+  /// when asked.
+  Future<void> _send(HttpRequest req, String? path) async {
+    final res = req.response;
+    if (path == null || !File(path).existsSync()) {
       res.statusCode = HttpStatus.notFound;
       await res.close();
       return;
