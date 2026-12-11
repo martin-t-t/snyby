@@ -4,6 +4,7 @@
 //   SNYBY_TOUR=1 flutter test --update-goldens test/tour
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -378,6 +379,17 @@ void main() {
       await settle(tester);
       await expectLater(find.byType(PartPickerPage),
           matchesGoldenFile('goldens/${sizeName}_parts.png'));
+
+      // Pointing at Anime lifts its circle and lights its name.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(find.text('anime')));
+      await settle(tester);
+      await expectLater(find.byType(PartPickerPage),
+          matchesGoldenFile('goldens/${sizeName}_parts_hover.png'));
+      await mouse.moveTo(Offset.zero);
+      await settle(tester);
     }
     tester.view.reset();
   });
