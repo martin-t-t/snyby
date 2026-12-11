@@ -27,7 +27,12 @@ import 'subtitle_look.dart';
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
 String audioPrefKey(int mediaId) => 'anime_audio_$mediaId';
 
-/// Plays one episode full window (plan 0.7.1, Task 4; spec §6): English
+/// Device pref: '1' when episodes open in full window (the sidebar
+/// hidden), as before 0.7.8.
+const fullWindowKey = 'anime_full_window';
+
+/// Plays one episode inside the app, next to the sidebar, or in full
+/// window (0.7.8; plan 0.7.1, Task 4; spec §6): English
 /// subtitles and Japanese audio first, skip the opening and ending, where
 /// you are saved, and back to the show page at the end.
 class EpisodePlayerPage extends ConsumerStatefulWidget {
@@ -52,6 +57,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   bool _tracksPicked = false;
   bool _closing = false;
   bool _keepFullscreen = false;
+
+  /// The video fills the window, the sidebar hidden (see
+  /// [WindowFrame.immersive]); full screen does it too.
+  bool _fullWindow = false;
+  GoRouter? _router;
 
   /// Settings chosen in the menus.
   SubtitleLook _look = const SubtitleLook();
@@ -78,7 +88,48 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
             ended: ended);
       },
     );
+    WindowFrame.fullscreen.addListener(_syncImmersive);
     unawaited(_openSafely());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final r = GoRouter.maybeOf(context);
+    if (r != _router) {
+      _router?.routerDelegate.removeListener(_routeChanged);
+      _router = r?..routerDelegate.addListener(_routeChanged);
+    }
+  }
+
+  /// Another section or part shows (the page is kept alive behind it):
+  /// the episode pauses and the window gets its sidebar back.
+  bool _away = false;
+  void _routeChanged() {
+    final r = _router;
+    if (r == null || !mounted || _closing) return;
+    final here = r.routerDelegate.currentConfiguration.uri.path ==
+        '/anime/play/$_id/${widget.episode}';
+    if (here == !_away) return;
+    _away = !here;
+    if (_away) {
+      final p = _player;
+      if (p != null && p.state.playing) unawaited(p.pause());
+      unawaited(_saver.flush());
+      unawaited(WindowFrame.setFullscreen(false));
+    }
+    _syncImmersive();
+  }
+
+  void _syncImmersive() {
+    WindowFrame.immersive.value =
+        !_away && !_closing && (_fullWindow || WindowFrame.fullscreen.value);
+  }
+
+  Future<void> _toggleFullWindow() async {
+    setState(() => _fullWindow = !_fullWindow);
+    _syncImmersive();
+    await ref.read(repoProvider).setPref(fullWindowKey, _fullWindow ? '1' : '0');
   }
 
   /// Opens the episode; any failure shows a message, never an endless
@@ -120,6 +171,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
     _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
+    _fullWindow = await repo.pref(fullWindowKey) == '1';
+    _syncImmersive();
     final next = await eps.fileHere(_id, widget.episode + 1);
     _hasNext = next != null && File(next.path).existsSync();
     if (!mounted) return;
@@ -228,6 +281,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   void _leave() {
     unawaited(WindowFrame.setFullscreen(false));
+    WindowFrame.immersive.value = false;
     if (context.canPop()) {
       context.pop();
     } else {
@@ -272,10 +326,12 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   Future<void> _toggleFullscreen() => WindowFrame.setFullscreen(!_full);
 
-  /// Esc leaves full screen first, then the player.
+  /// Esc leaves full screen first, then full window, then the player.
   void _escape() {
     if (_full) {
       unawaited(WindowFrame.setFullscreen(false));
+    } else if (_fullWindow) {
+      unawaited(_toggleFullWindow());
     } else {
       unawaited(_close());
     }
@@ -304,7 +360,13 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   @override
   void dispose() {
     _osdTimer?.cancel();
-    if (!_keepFullscreen) unawaited(WindowFrame.setFullscreen(false));
+    WindowFrame.fullscreen.removeListener(_syncImmersive);
+    _router?.routerDelegate.removeListener(_routeChanged);
+    if (!_keepFullscreen) {
+      unawaited(WindowFrame.setFullscreen(false));
+      // Not while the tree is being torn down: the shell rebuilds on it.
+      scheduleMicrotask(() => WindowFrame.immersive.value = false);
+    }
     for (final s in _subs) {
       unawaited(s.cancel());
     }
@@ -513,6 +575,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         const SingleActivator(LogicalKeyboardKey.keyF): () =>
             unawaited(_toggleFullscreen()),
         const SingleActivator(LogicalKeyboardKey.escape): _escape,
+        const SingleActivator(LogicalKeyboardKey.keyW): () =>
+            unawaited(_toggleFullWindow()),
         const SingleActivator(LogicalKeyboardKey.keyV): _cycleSubtitle,
         const SingleActivator(LogicalKeyboardKey.keyB): _cycleAudio,
         const SingleActivator(LogicalKeyboardKey.keyG): () =>
@@ -763,6 +827,16 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           child: Text('Episode ${widget.episode + 1}'),
         ),
       MenuItemButton(
+        leadingIcon: Icon(
+            _fullWindow
+                ? Icons.close_fullscreen_rounded
+                : Icons.open_in_full_rounded,
+            size: 18),
+        shortcut: const SingleActivator(LogicalKeyboardKey.keyW),
+        onPressed: () => unawaited(_toggleFullWindow()),
+        child: Text(_fullWindow ? 'Show the sidebar' : 'Full window'),
+      ),
+      MenuItemButton(
         leadingIcon: const Icon(Icons.keyboard_outlined, size: 18),
         shortcut: const CharacterActivator('?'),
         onPressed: () => setState(() => _help = true),
@@ -846,6 +920,12 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
               onPressed: () => menu.isOpen ? menu.close() : menu.open(),
             ),
           ),
+          MaterialDesktopCustomButton(
+            icon: Icon(_fullWindow
+                ? Icons.close_fullscreen_rounded
+                : Icons.open_in_full_rounded),
+            onPressed: () => unawaited(_toggleFullWindow()),
+          ),
           ValueListenableBuilder(
             valueListenable: WindowFrame.fullscreen,
             builder: (context, full, child) => MaterialDesktopCustomButton(
@@ -888,6 +968,7 @@ const playerKeys = <(String, String)>[
   ('↑  ↓', 'Volume'),
   ('M', 'Mute'),
   ('F  ·  Esc', 'Full screen, leave'),
+  ('W', 'Full window (hide the sidebar)'),
   ('V', 'Next subtitles'),
   ('B', 'Next audio track'),
   ('G  ·  H', 'Subtitles earlier or later'),
