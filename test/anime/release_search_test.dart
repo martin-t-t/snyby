@@ -2,82 +2,171 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/anime/feeds.dart';
+import 'package:snyby/anime/release_name.dart';
 import 'package:snyby/anime/release_search.dart';
 import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/episode_repository.dart' show RequestKind;
 
-AnimeShow _show() => const AnimeShow(
+AnimeShow _show({
+  String title = 'Tidewater Signal: Harbor Lights - 2nd STAGE',
+  String? english,
+  int episodes = 4,
+}) =>
+    AnimeShow(
       id: '1',
       hlc: '',
       deleted: false,
       mediaId: 1,
-      titleRomaji: 'Tidewater Signal',
+      titleRomaji: title,
+      titleEnglish: english,
       synonyms: '[]',
-      episodes: 12,
-      mediaStatus: 'RELEASING',
-      nextEpisode: 9,
-      progress: 4,
+      episodes: episodes,
+      mediaStatus: 'FINISHED',
+      progress: 0,
       listStatus: 'CURRENT',
       updatedAt: 0,
       onList: true,
     );
 
+const _empty = '<rss><channel></channel></rss>';
+
 void main() {
-  final xml = File('test/fixtures/feeds/nyaa_search.xml').readAsStringSync();
+  final xml = File('test/fixtures/feeds/nyaa_groups.xml').readAsStringSync();
+
+  test('search words leave out season words and punctuation', () {
+    expect(searchWords('Tidewater Signal: Harbor Lights - 2nd & 3rd STAGE'),
+        'Tidewater Signal Harbor Lights');
+    expect(searchWords('Tidewater Signal Season 2'), 'Tidewater Signal');
+    expect(searchWords('Tidewater Signal Part 2'), 'Tidewater Signal');
+    expect(searchWords("Kelp's Day Out"), 'Kelps Day Out');
+    expect(searchWords('Mob 100'), 'Mob 100');
+  });
 
   test('the search address', () {
-    const q = ReleaseQuery(
-        text: 'Tidewater Signal', from: 5, to: 8, group: 'Lanterns', resolution: 1080);
-    expect(q.words, 'Tidewater Signal Lanterns 1080p');
-    final u = nyaaSearchUrl(q.words);
+    final u = nyaaSearchUrl('Tidewater Signal Lanterns 1080p');
     expect(u.host, 'nyaa.si');
-    expect(u.queryParameters,
-        {'page': 'rss', 'q': 'Tidewater Signal Lanterns 1080p', 'c': '1_2', 'f': '0'});
+    expect(u.queryParameters, {
+      'page': 'rss',
+      'q': 'Tidewater Signal Lanterns 1080p',
+      'c': '1_2',
+      'f': '0',
+    });
   });
 
   test('nyaa seeders are read', () {
-    expect(parseFeed(xml).first.seeders, 120);
+    final old = File('test/fixtures/feeds/nyaa_search.xml').readAsStringSync();
+    expect(parseFeed(old).first.seeders, 120);
   });
 
-  test('one group, one resolution: the best single episode of each',
+  test('a release group: in front, at the end, or scene style', () {
+    String? g(String t) => releaseGroup(ReleaseName.parse(t));
+    expect(g('[Lanterns] Tidewater Signal - 05 (1080p)'), 'Lanterns');
+    expect(
+        g('Tidewater Signal - 02 [1080p][Weekly] [Driftwood]'), 'Driftwood');
+    expect(
+        g('Tidewater Signal S02E03 1080p WEB-DL H.264-KELP (Other, Multi-Subs)'),
+        'KELP');
+    expect(g('Tidewater Signal - 02 [1080p][Multi-Subs]'), isNull);
+    expect(g('Tidewater Signal - 02 (1080p)'), isNull);
+  });
+
+  test('releases by group: renumbered as on AniList, best of each, no batch',
+      () {
+    final groups = groupReleases(
+        show: _show(), items: parseFeed(xml), resolution: 1080);
+    expect([for (final g in groups) g.label], [
+      'Lanterns · 1080p · 4 episodes',
+      'KELP · 1080p · 1 episode',
+      'Driftwood · 1080p · 1 episode',
+      'Lanterns · 720p · 1 episode',
+    ]);
+    final l = groups.first;
+    // Lanterns counts from the first part: its 02 is episode 1 here, and
+    // its 01 is not of this part.
+    expect(l.offset, 1);
+    expect({for (final e in l.episodes.entries) e.key: e.value.item.link}, {
+      1: 'https://example.org/download/L2v2.torrent',
+      2: 'https://example.org/download/L3.torrent',
+      3: 'https://example.org/download/L4.torrent',
+      4: 'https://example.org/download/L5.torrent',
+    });
+    expect(groups[1].episodes.keys, [3]);
+    expect(groups[2].episodes.keys, [2]);
+    expect(groups[3].episodes.keys, [4]);
+    expect(groups.any((g) => g.name == 'Tidal'), isFalse);
+  });
+
+  test("a show's Season 2 leaves out the other seasons", () {
+    final show = _show(title: 'Tidewater Signal Season 2', episodes: 12);
+    final groups = groupReleases(show: show, items: const [
+      FeedItem(
+          title: '[A] Tidewater Signal - 03 (1080p)',
+          link: 'a3',
+          kind: RequestKind.torrent),
+      FeedItem(
+          title: '[A] Tidewater Signal S2 - 03 (1080p)',
+          link: 'a3s2',
+          kind: RequestKind.torrent),
+    ]);
+    expect(groups.single.episodes[3]!.item.link, 'a3s2');
+  });
+
+  test('the browser finds the groups, then searches the one you used last',
       () async {
     final asked = <String>[];
-    final found = await findReleases(
+    final b = ReleaseBrowser(
       show: _show(),
-      q: const ReleaseQuery(
-          text: 'Tidewater Signal', from: 5, to: 8, group: 'lanterns', resolution: 1080),
       fetch: (u) async {
         asked.add(u.queryParameters['q']!);
-        return asked.length == 1 ? xml : '<rss><channel></channel></rss>';
+        return xml;
       },
       pause: Duration.zero,
     );
-    expect([for (final f in found) f.episode], [5, 6, 7, 8]);
-    // 05: the group asked for, at 1080p (not the mirror, not 720p).
-    expect(found[0].item!.link, 'https://example.org/download/5.torrent');
-    // 06: v2 replaces the first release, even with fewer seeders.
-    expect(found[1].item!.link, 'https://example.org/download/6v2.torrent');
-    // 07 is a recap of another title; 08 isn't out: not found, each
-    // searched once more on its own.
-    expect(found[2].found, isFalse);
-    expect(found[3].found, isFalse);
-    expect(asked.skip(1), [
-      'Tidewater Signal lanterns 1080p 07',
-      'Tidewater Signal lanterns 1080p 08',
+    await b.start(group: 'driftwood', resolution: 1080);
+    expect(b.current!.name, 'Driftwood');
+    // Its own search, then each episode it lacks, by its own numbers.
+    expect(asked, [
+      'Tidewater Signal Harbor Lights',
+      'Tidewater Signal Harbor Lights Driftwood 1080p',
+      'Tidewater Signal Harbor Lights Driftwood 1080p 01',
+      'Tidewater Signal Harbor Lights Driftwood 1080p 03',
+      'Tidewater Signal Harbor Lights Driftwood 1080p 04',
     ]);
+    expect(b.searching, isFalse);
+
+    asked.clear();
+    await b.select(b.groups.firstWhere((g) => g.name == 'Lanterns').key);
+    expect(b.current!.episodes.length, 4);
+    expect(asked, ['Tidewater Signal Harbor Lights Lanterns 1080p']);
+    // Picked again: no new search.
+    await b.select(b.current!.key);
+    expect(asked.length, 1);
   });
 
-  test('any group: most seeders; episodes you have are left out; no batch',
-      () async {
-    final found = await findReleases(
-      show: _show(),
-      q: const ReleaseQuery(text: 'Tidewater Signal', from: 1, to: 6),
-      fetch: (_) async => xml,
-      have: {6},
-      maxSingle: 0,
+  test('nothing under the romaji title: the English one is tried', () async {
+    final asked = <String>[];
+    final b = ReleaseBrowser(
+      show: _show(title: 'Shiokaze no Shingou', english: 'Tidewater Signal'),
+      fetch: (u) async {
+        asked.add(u.queryParameters['q']!);
+        return asked.length == 1 ? _empty : xml;
+      },
       pause: Duration.zero,
     );
-    expect([for (final f in found) f.episode], [1, 2, 3, 4, 5]);
-    expect(found.where((f) => f.found).map((f) => f.episode), [5]);
-    expect(found.last.item!.link, 'https://example.org/download/5m.torrent');
+    await b.start(resolution: 1080);
+    expect(asked.take(2), ['Shiokaze no Shingou', 'Tidewater Signal']);
+    expect(b.current!.name, 'Lanterns');
+  });
+
+  test('nyaa.si not answering says so', () async {
+    final b = ReleaseBrowser(
+      show: _show(),
+      fetch: (_) async => throw const FeedProblem('HTTP 503'),
+      pause: Duration.zero,
+    );
+    await b.start();
+    expect(b.problem, contains('HTTP 503'));
+    expect(b.groups, isEmpty);
+    expect(b.searching, isFalse);
   });
 }
