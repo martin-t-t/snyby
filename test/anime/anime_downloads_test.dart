@@ -53,7 +53,10 @@ class FakeAria2 implements Aria2Rpc {
         }
         return gid;
       case 'aria2.tellStatus':
-        final d = downloads[params[0]! as String]!;
+        final d = downloads[params[0]! as String];
+        if (d == null || d['status'] == 'removed') {
+          throw Aria2Exception('GID ${params[0]} is not found', code: 1);
+        }
         final files = (d['files']! as List<Object?>).cast<Map<String, String>>();
         final total = files
             .where((f) => f['selected'] == 'true')
@@ -110,6 +113,7 @@ void main() {
   late AppDatabase db;
   late EpisodeRepository eps;
   late FakeAria2 fake;
+  late Aria2Client client;
   late AnimeDownloads q;
 
   setUp(() async {
@@ -119,13 +123,14 @@ void main() {
         deviceId: 'pc', nowMillis: () => _now);
     eps = EpisodeRepository(repo, nowMillis: () => _now);
     fake = FakeAria2();
-    final client = Aria2Client(fake);
+    client = Aria2Client(fake);
     q = AnimeDownloads(
       episodes: eps,
       aria2: () async => client,
       animeRoot: p.join(tmp.path, 'Anime'),
       incomingRoot: p.join(tmp.path, 'incoming'),
       showTitle: (id) async => id == 7 ? 'Tidewater Signal: Act?' : null,
+      claimDelay: Duration.zero,
     );
   });
   tearDown(() async {
@@ -175,7 +180,10 @@ void main() {
   });
 
   test('a torrent without the episode fails with a reason', () async {
-    fake.magnetFiles = {'[G] Tidewater Signal - 05.mkv': 100};
+    fake.magnetFiles = {
+      '[G] Tidewater Signal - 05.mkv': 100,
+      '[G] Tidewater Signal - 06.mkv': 100,
+    };
     await eps.addRequest(
         kind: RequestKind.magnet,
         link: 'magnet:?xt=urn:btih:${'b' * 40}',
@@ -242,6 +250,167 @@ void main() {
     expect(r.error, isNull);
   });
 
+  test('a lone video is the one episode asked for, whatever its name says',
+      () async {
+    // Released as 17 (counted from season 1); you said episode 5.
+    fake.magnetFiles = {'[G] Tidewater Signal - 17.mkv': 100};
+    await eps.addRequest(
+        kind: RequestKind.magnet,
+        link: 'magnet:?xt=urn:btih:${'c' * 40}',
+        title: 'x',
+        mediaId: 7,
+        episodes: [5]);
+    await q.tick();
+    await q.tick();
+    await q.tick();
+    fake.finish(fake.activeGid());
+    await q.tick();
+    expect((await only()).requestState, RequestState.done);
+    expect((await eps.fileHere(7, 5))!.path, endsWith('Act - 05.mkv'));
+    expect(await eps.fileHere(7, 17), isNull);
+  });
+
+  test('nothing filed: failed, and the files are kept', () async {
+    await eps.addRequest(
+        kind: RequestKind.direct,
+        link: 'https://example.org/video.mkv',
+        title: 'no show');
+    await q.tick();
+    final gid = fake.activeGid();
+    fake.finish(gid);
+    await q.tick();
+    final r = await only();
+    expect(r.requestState, RequestState.failed);
+    expect(r.error, contains('not linked to a show'));
+    expect(
+        File(p.join(tmp.path, 'incoming', r.id, 'video.mkv')).existsSync(),
+        isTrue);
+  });
+
+  test('aria2c restarting: what ran starts again', () async {
+    await eps.addRequest(
+        kind: RequestKind.direct,
+        link: 'https://example.org/a.mkv',
+        title: 'a',
+        mediaId: 7,
+        episodes: [1]);
+    await q.tick();
+    expect(fake.calls.where((c) => c == 'aria2.addUri'), hasLength(1));
+    // A new aria2c: it knows none of the old downloads.
+    fake = FakeAria2();
+    client = Aria2Client(fake);
+    await q.tick();
+    expect(fake.calls, contains('aria2.addUri'));
+    expect((await only()).requestState, RequestState.downloading);
+    fake.finish(fake.activeGid());
+    await q.tick();
+    expect((await only()).requestState, RequestState.done);
+  });
+
+  test('aria2 forgetting a download: it starts again next pass', () async {
+    await eps.addRequest(
+        kind: RequestKind.direct,
+        link: 'https://example.org/a.mkv',
+        title: 'a',
+        mediaId: 7,
+        episodes: [1]);
+    await q.tick();
+    fake.downloads.clear();
+    await q.tick(); // not found: let go
+    await q.tick(); // started again
+    expect(fake.calls.where((c) => c == 'aria2.addUri'), hasLength(2));
+    expect((await only()).requestState, RequestState.downloading);
+  });
+
+  test('a stop or removal from another device frees the slot here',
+      () async {
+    final ids = <String>[];
+    for (var i = 0; i < 3; i++) {
+      ids.add((await eps.addRequest(
+              kind: RequestKind.direct,
+              link: 'https://example.org/$i.mkv',
+              title: '$i'))
+          .id);
+    }
+    await q.tick();
+    final first = fake.activeGid();
+    // As if synced from the iPhone: the row changes, not the queue.
+    await eps.updateRequest(ids[0], state: RequestState.stopped);
+    await eps.removeRequest(ids[1]);
+    await q.tick();
+    expect(fake.downloads[first]!['status'], 'removed');
+    expect(q.liveNow.keys, isNot(contains(ids[0])));
+    final rows = await eps.watchRequests().first;
+    expect(rows.firstWhere((r) => r.id == ids[2]).requestState,
+        RequestState.downloading);
+    expect(Directory(p.join(tmp.path, 'incoming', ids[1])).existsSync(),
+        isFalse);
+    expect(Directory(p.join(tmp.path, 'incoming', ids[0])).existsSync(),
+        isTrue, reason: 'a stop keeps what was downloaded');
+  });
+
+  test('a request is claimed, then started once the claim has settled',
+      () async {
+    var now = _now;
+    final slow = AnimeDownloads(
+      episodes: eps,
+      aria2: () async => client,
+      animeRoot: p.join(tmp.path, 'Anime'),
+      incomingRoot: p.join(tmp.path, 'incoming'),
+      showTitle: (_) async => null,
+      nowMillis: () => now,
+    );
+    await eps.addRequest(
+        kind: RequestKind.direct, link: 'https://example.org/a.mkv', title: 'a');
+    await slow.tick();
+    var r = await only();
+    expect(r.requestState, RequestState.waiting);
+    expect(r.runBy, 'pc');
+    expect(fake.calls, isNot(contains('aria2.addUri')));
+
+    // Another PC's later claim won meanwhile: this one leaves it.
+    await eps.updateRequest(r.id, runBy: 'other-pc');
+    now += 60000;
+    await slow.tick();
+    expect(fake.calls, isNot(contains('aria2.addUri')));
+
+    // Try again: any PC may take it, this one included.
+    await slow.retry(r.id);
+    r = await only();
+    expect(r.runBy, isNull);
+    await slow.tick();
+    now += 60000;
+    await slow.tick();
+    expect(fake.calls, contains('aria2.addUri'));
+  });
+
+  test('a .torrent chosen as a file stays with its PC', () async {
+    final t = File(p.join(tmp.path, 'x.torrent'))..writeAsBytesSync([1]);
+    final r = await eps.addRequest(
+        kind: RequestKind.torrent, link: t.path, title: 't');
+    expect(r.runBy, 'pc');
+    await eps.updateRequest(r.id,
+        state: RequestState.failed, error: 'no peers');
+    await eps.retryRequest(r.id);
+    expect((await only()).runBy, 'pc');
+  });
+
+  test('episode files deleted by hand are forgotten', () async {
+    final f = File(p.join(tmp.path, 'Anime', 'S', 'S - 01.mkv'))
+      ..createSync(recursive: true);
+    await eps.addEpisodeFile(
+        mediaId: 7,
+        episode: 1,
+        path: f.path,
+        size: 0,
+        source: EpisodeSource.link,
+        releaseName: 'S - 01.mkv');
+    expect(await q.forgetMissing(), 0);
+    f.deleteSync();
+    expect(await q.forgetMissing(), 1);
+    expect(await eps.fileHere(7, 1), isNull);
+  });
+
   test('requests another device runs are left alone', () async {
     final r = await eps.addRequest(
         kind: RequestKind.direct, link: 'https://example.org/a.mkv', title: 'a');
@@ -276,6 +445,15 @@ void main() {
       expect(
           [for (final x in AnimeDownloads.pickFiles([f(1, 'movie.mkv')], [5])) x.index],
           [1]);
+      // One video, one episode: yours, even if its name says otherwise.
+      expect(
+          [
+            for (final x
+                in AnimeDownloads.pickFiles([f(1, 'Show - 17.mkv')], [5]))
+              x.index
+          ],
+          [1]);
+      expect(AnimeDownloads.pickFiles(files, [9]), isEmpty);
     });
 
     test('safeName', () {

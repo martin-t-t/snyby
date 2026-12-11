@@ -169,8 +169,7 @@ class _RequestRow extends ConsumerWidget {
         : eRepo.updateRequest(r.id, state: RequestState.stopped);
     Future<void> retry() async => d != null
         ? d.retry(r.id)
-        : eRepo.updateRequest(r.id,
-            state: RequestState.waiting, clearError: true);
+        : eRepo.retryRequest(r.id);
     Future<void> remove() async =>
         d != null ? d.remove(r.id) : eRepo.removeRequest(r.id);
     return Container(
