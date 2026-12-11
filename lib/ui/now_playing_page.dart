@@ -12,6 +12,7 @@ import '../providers.dart';
 import 'sound/equalizer_panel.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
+import 'widgets/volume_control.dart';
 import 'ink/shadow_figures.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
@@ -149,6 +150,8 @@ class _DesktopNowPlaying extends ConsumerWidget {
                               icon: const Icon(Icons.equalizer_rounded),
                               onPressed: () => showEqSheet(context),
                             ),
+                            const SizedBox(width: 16),
+                            const Flexible(child: VolumeControl(width: 160)),
                           ]),
                         ]),
                   ),
@@ -276,6 +279,8 @@ class _PhoneNowPlaying extends StatelessWidget {
         _SeekBar(state: state),
         const SizedBox(height: 12),
         _Transport(state: state, spread: true),
+        const SizedBox(height: 4),
+        const VolumeControl(width: null),
       ]),
     ),
     ]);

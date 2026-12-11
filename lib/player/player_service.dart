@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:logging/logging.dart';
 
 import '../data/db/database.dart';
@@ -76,6 +77,12 @@ class PlayerService {
   late final List<StreamSubscription<Object?>> _subs;
 
   static const _prefKey = 'player_queue';
+  static const volumeKey = 'player_volume';
+
+  /// The music's volume, 0 to 1, and whether it is muted (the level is
+  /// kept). Saved for the next start.
+  final volume = ValueNotifier<double>(1);
+  final muted = ValueNotifier<bool>(false);
 
   final _state = StreamController<PlayerState>.broadcast();
   final _missing = StreamController<List<String>>.broadcast();
@@ -264,8 +271,42 @@ class PlayerService {
         autoplay: _current.playing);
   }
 
-  /// Restores the last session's queue, paused.
+  /// Sets the volume (0 to 1); a level above 0 unmutes. [save] keeps it
+  /// for the next start (at the end of a drag, not at each step).
+  Future<void> setVolume(double v, {bool save = true}) async {
+    volume.value = v.clamp(0.0, 1.0);
+    if (volume.value > 0) muted.value = false;
+    await engine.setVolume(muted.value ? 0 : volume.value);
+    if (save) await saveVolume();
+  }
+
+  Future<void> toggleMute() async {
+    muted.value = !muted.value;
+    // Unmuting a volume dragged to 0 brings back something to hear.
+    if (!muted.value && volume.value == 0) volume.value = 0.5;
+    await engine.setVolume(muted.value ? 0 : volume.value);
+    await saveVolume();
+  }
+
+  Future<void> saveVolume() => repo.setPref(volumeKey,
+      jsonEncode({'level': volume.value, 'muted': muted.value}));
+
+  Future<void> _restoreVolume() async {
+    final raw = await repo.pref(volumeKey);
+    if (raw == null) return;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      volume.value = ((m['level'] as num?) ?? 1).toDouble().clamp(0.0, 1.0);
+      muted.value = m['muted'] == true;
+      await engine.setVolume(muted.value ? 0 : volume.value);
+    } catch (e) {
+      _log.warning('could not restore the volume: $e');
+    }
+  }
+
+  /// Restores the last session's volume, and its queue, paused.
   Future<void> restore() async {
+    await _restoreVolume();
     final raw = await repo.pref(_prefKey);
     if (raw == null) return;
     try {
@@ -359,6 +400,8 @@ class PlayerService {
     }
     await _state.close();
     await _missing.close();
+    volume.dispose();
+    muted.dispose();
     await engine.dispose();
   }
 }
