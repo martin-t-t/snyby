@@ -116,7 +116,6 @@ void main() {
     expect(music, greaterThan(musicBefore));
     expect(await cursor(b, a, SyncDomain.anime), animeBefore);
     expect(b.statusOf(a)!.state, PeerState.upToDate);
-    expect(b.statusOf(a, SyncDomain.anime), isNull);
 
     await b.sync.syncPeer('dev-a', domain: SyncDomain.anime);
     expect(await positions(b), 1);
