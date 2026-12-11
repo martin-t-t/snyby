@@ -231,15 +231,23 @@ class PartSwitcher extends ConsumerWidget {
           PartCircles(size: compact ? 30 : 34, active: part, outline: true),
           if (!compact) ...[
             const SizedBox(width: 10),
-            Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('SnyBy',
-                      style: serifTitle(22,
-                          weight: FontWeight.w500, spacing: 0.2)),
-                  Text(part.label.toLowerCase(), style: serifSub(14)),
-                ]),
+            Flexible(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('SnyBy',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                        style: serifTitle(22,
+                            weight: FontWeight.w500, spacing: 0.2)),
+                    Text(part.label.toLowerCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: serifSub(14)),
+                  ]),
+            ),
           ],
         ]),
       ),
