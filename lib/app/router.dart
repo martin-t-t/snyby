@@ -1,5 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../ui/anime/show_page.dart';
 import '../ui/anime/watching_page.dart';
 import '../ui/downloads/downloads_page.dart';
 import '../ui/import/import_link_page.dart';
@@ -15,9 +17,19 @@ import '../ui/shell.dart';
 import '../ui/stats/stats_page.dart';
 import '../ui/sync/pair_page.dart';
 import '../ui/sync/sync_page.dart';
+import 'part.dart';
 
 GoRouter buildRouter() => GoRouter(
       initialLocation: '/library',
+      // Anime opens on its own first page (0.7.0): the start, and any link
+      // to Music's while Anime shows.
+      redirect: (context, state) {
+        final part = ProviderScope.containerOf(context, listen: false)
+            .read(partProvider);
+        return part == AppPart.anime && state.uri.path == '/library'
+            ? AppPart.anime.home
+            : null;
+      },
       routes: [
         // One branch per section, each with its own navigator, kept alive
         // while another section is shown: the library tab, the search, an
@@ -108,7 +120,17 @@ GoRouter buildRouter() => GoRouter(
             ]),
             // Anime (0.7.0): its own sections after the shared ones.
             StatefulShellBranch(routes: [
-            GoRoute(path: '/anime', builder: (_, _) => const WatchingPage()),
+            GoRoute(
+              path: '/anime',
+              builder: (_, _) => const WatchingPage(),
+              routes: [
+                GoRoute(
+                  path: 'show/:id',
+                  builder: (_, s) => AnimeShowPage(
+                      mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
+                ),
+              ],
+            ),
             ]),
           ],
         ),

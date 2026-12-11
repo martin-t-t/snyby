@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:snyby/anime/anilist.dart';
+import 'package:snyby/anime/anime_service.dart';
 import 'package:snyby/app/app.dart';
 import 'package:snyby/app/part.dart';
 import 'package:snyby/app/router.dart';
@@ -15,6 +17,7 @@ import 'package:snyby/app/services.dart';
 import 'package:snyby/app/theme.dart';
 import 'package:snyby/core/library_location.dart';
 import 'package:snyby/data/db/tables.dart';
+import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
 import 'package:snyby/ui/parts/part_picker.dart';
@@ -164,6 +167,40 @@ const _routes = {
   'now_playing': '/now-playing',
 };
 
+/// Fictional shows for the Anime pages (as on the design canvas).
+List<AniListEntry> _tourShows() {
+  final now = DateTime.now().toUtc();
+  AniListEntry e(int id, String en, String romaji, int progress, int? eps,
+          {int? next, int inDays = 0, int ago = 0}) =>
+      AniListEntry(
+        mediaId: id,
+        titleEnglish: en,
+        titleRomaji: romaji,
+        progress: progress,
+        episodes: eps,
+        nextEpisode: next,
+        nextAiringAt: next == null ? null : now.add(Duration(days: inDays)),
+        mediaStatus: next == null ? 'FINISHED' : 'RELEASING',
+        listStatus: 'CURRENT',
+        format: 'TV',
+        season: 'FALL',
+        seasonYear: 2026,
+        updatedAt: now.subtract(Duration(hours: ago)),
+      );
+  return [
+    e(900001, 'Tidewater Signal', 'Shiosai no Shingou', 5, 12,
+        next: 8, inDays: 2, ago: 1),
+    e(900002, 'Paper Moon Club', 'Kami no Tsuki-bu', 9, 24,
+        next: 12, inDays: 5, ago: 2),
+    e(900003, 'The Ninth Lantern', 'Kokonotsume no Tourou', 2, 13, ago: 3),
+    e(900004, 'Saltwind Academy', 'Shiokaze Gakuen', 0, 25,
+        next: 4, inDays: 6, ago: 4),
+    e(900005, 'A Garden of Glass', 'Garasu no Niwa', 20, 22, ago: 5),
+    e(900006, 'Orbit Bakery', 'Kidou Bakery', 11, 12,
+        next: 12, inDays: 1, ago: 6),
+  ];
+}
+
 void main() {
   if (!_enabled) return;
 
@@ -244,12 +281,22 @@ void main() {
       router.go('/search');
       await shot('search_empty');
 
-      // Anime (0.7.0).
+      // Anime (0.7.0): fictional shows, read before; no network.
+      await tester.runAsync(() async {
+        final anime = AnimeRepository(s.repo);
+        await anime.setUserName('kaito');
+        await anime.saveWatching(_tourShows());
+        await s.repo.setPref(
+            AnimeService.updatedKey,
+            '${DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch}');
+      });
       ProviderScope.containerOf(tester.element(find.byType(Shell)))
           .read(partProvider.notifier)
           .choose(AppPart.anime);
       router.go('/anime');
       await shot('anime_watching');
+      router.go('/anime/show/900001');
+      await shot('anime_show');
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
