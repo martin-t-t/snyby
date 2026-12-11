@@ -212,6 +212,10 @@ class _ShowState extends ConsumerState<_Show> {
                     ),
                 ],
               ),
+              if (_browser.batches.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _Batches(show: show, batches: _browser.batches),
+              ],
               const SizedBox(height: 8),
               if (eps.isEmpty)
                 const MutedText('No episode has aired yet.')
@@ -396,6 +400,65 @@ class _Release extends ConsumerWidget {
   }
 }
 
+/// Batches of the show on nyaa.si (every group), each with Download.
+class _Batches extends ConsumerWidget {
+  const _Batches({required this.show, required this.batches});
+  final AnimeShow show;
+  final List<BatchRelease> batches;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const small = TextStyle(fontSize: 12, color: Uv.muted);
+    return UvCard(gap: 2, children: [
+      const Text('Batches on nyaa.si',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      for (final b in batches)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            const Icon(Icons.inventory_2_outlined, size: 18, color: Uv.muted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Tooltip(
+                      message: b.item.title,
+                      child: Text(b.item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13)),
+                    ),
+                    Text(
+                        [
+                          b.range,
+                          b.group,
+                          if (b.release.resolution != null)
+                            '${b.release.resolution}p',
+                          if (b.item.size != null) formatBytes(b.item.size!),
+                          if (b.item.seeders != null)
+                            '${b.item.seeders} seeders',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: small),
+                  ]),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact),
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: const Text('Download'),
+              onPressed: () =>
+                  unawaited(confirmBatchDownload(context, ref, show, b)),
+            ),
+          ]),
+        ),
+    ]);
+  }
+}
+
 /// Above the episodes: the nyaa.si group whose releases they show.
 class _ReleasePicker extends StatelessWidget {
   const _ReleasePicker(
@@ -433,7 +496,11 @@ class _ReleasePicker extends StatelessWidget {
           const Text('Searching nyaa.si…', style: small),
         ] else ...[
           Flexible(
-            child: Text(b.problem ?? 'No single-episode release on nyaa.si',
+            child: Text(
+                b.problem ??
+                    (b.batches.isEmpty
+                        ? 'No release on nyaa.si'
+                        : 'No single-episode release · batches below'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: b.problem != null

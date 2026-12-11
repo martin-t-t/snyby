@@ -43,6 +43,8 @@ void main() {
   });
 
   test('the search address', () {
+    expect(nyaaSearchUrl('x', bySeeders: true).queryParameters,
+        containsPair('s', 'seeders'));
     final u = nyaaSearchUrl('Tidewater Signal Lanterns 1080p');
     expect(u.host, 'nyaa.si');
     expect(u.queryParameters, {
@@ -96,6 +98,26 @@ void main() {
     expect(groups.any((g) => g.name == 'Tidal'), isFalse);
   });
 
+  test('batches: ranges, season packs and complete series, most seeders first',
+      () {
+    FeedItem item(String title, int seeders) => FeedItem(
+        title: title,
+        link: title,
+        kind: RequestKind.torrent,
+        seeders: seeders);
+    final batches = batchReleases(show: _show(), items: [
+      item('[Lanterns] Tidewater Signal Harbor Lights - 03 (1080p)', 900),
+      item('[Tidal] Tidewater Signal Harbor Lights (01-04) [1080p]', 50),
+      item('[Kelp] Tidewater Signal Harbor Lights S01 (BD 1080p)', 300),
+      item('Tidewater Signal Harbor Lights Complete 720p-REEF', 10),
+      item('[Tidal] Tidewater Signal Harbor Lights (01-04) [1080p]', 50),
+    ]);
+    expect([for (final b in batches) b.group], ['Kelp', 'Tidal', 'REEF']);
+    expect(batches[0].episodes, isEmpty);
+    expect(batches[0].range, 'all episodes');
+    expect(batches[1].episodes, [1, 2, 3, 4]);
+  });
+
   test("a show's Season 2 leaves out the other seasons", () {
     final show = _show(title: 'Tidewater Signal Season 2', episodes: 12);
     final groups = groupReleases(show: show, items: const [
@@ -117,7 +139,10 @@ void main() {
     final b = ReleaseBrowser(
       show: _show(),
       fetch: (u) async {
-        asked.add(u.queryParameters['q']!);
+        asked.add([
+          u.queryParameters['q']!,
+          if (u.queryParameters['s'] != null) '(${u.queryParameters['s']})',
+        ].join(' '));
         return xml;
       },
       pause: Duration.zero,
@@ -127,12 +152,16 @@ void main() {
     // Its own search, then each episode it lacks, by its own numbers.
     expect(asked, [
       'Tidewater Signal Harbor Lights',
+      // The most shared too: batches come up there.
+      'Tidewater Signal Harbor Lights (seeders)',
       'Tidewater Signal Harbor Lights Driftwood 1080p',
       'Tidewater Signal Harbor Lights Driftwood 1080p 01',
       'Tidewater Signal Harbor Lights Driftwood 1080p 03',
       'Tidewater Signal Harbor Lights Driftwood 1080p 04',
     ]);
     expect(b.searching, isFalse);
+    expect([for (final x in b.batches) x.group], ['Tidal']);
+    expect(b.batches.single.range, 'episodes 1–4');
 
     asked.clear();
     await b.select(b.groups.firstWhere((g) => g.name == 'Lanterns').key);
