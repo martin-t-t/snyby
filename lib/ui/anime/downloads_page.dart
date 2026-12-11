@@ -17,7 +17,8 @@ import '../widgets/uv_widgets.dart';
 import 'add_link.dart';
 
 /// Anime › Downloads (plan 0.7.1, Task 9): what you asked for, running,
-/// waiting, done and failed. The PC runs them; the iPhone sees them wait.
+/// waiting, done and failed. The PC runs them, and since 0.7.10 the
+/// iPhone runs the ones meant for it.
 class AnimeDownloadsPage extends ConsumerWidget {
   const AnimeDownloadsPage({super.key});
 
@@ -64,10 +65,15 @@ class AnimeDownloadsPage extends ConsumerWidget {
         Expanded(
           child: ListView(padding: pagePadding(context), children: [
             if (!Platform.isWindows)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 16),
-                child: MutedText('Your PC downloads these when SnyBy runs '
-                    'there; episodes stay on the PC.'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: MutedText(torrents == null
+                    ? 'Your PC downloads these when SnyBy runs there; '
+                        'episodes stay on the PC.'
+                    : 'Episodes you ask for here download on this iPhone '
+                        'while SnyBy is open (Settings › Anime). The phone '
+                        'and computer buttons move one between the iPhone '
+                        'and your PC.'),
               ),
             if (requests.isEmpty)
               const MutedText('Add a link, or click Download on an episode '
@@ -133,9 +139,17 @@ class _RequestRow extends ConsumerWidget {
     ].join(' · ');
     final l = live;
     final share = r.share;
+    final eRepo = ref.read(episodeRepoProvider);
+    final me = eRepo.deviceId;
+    final mine = r.runBy == me;
+    // The iPhone with its own engine (0.7.10).
+    final phone = !Platform.isWindows && torrents != null;
     final line = switch (state) {
-      RequestState.waiting =>
-        Platform.isWindows ? 'waiting for a free slot' : 'waiting for your PC',
+      RequestState.waiting => Platform.isWindows
+          ? 'waiting for a free slot'
+          : mine
+              ? 'waiting to start on this iPhone'
+              : 'waiting for your PC',
       RequestState.downloading => [
           if (l?.seeding ?? false)
             'sharing back'
@@ -148,7 +162,8 @@ class _RequestRow extends ConsumerWidget {
             '↑ ${speed(l.status.uploadSpeed)}',
             '${l.status.connections} peers',
           ],
-          if (r.runBy != null && torrents == null) 'on your PC',
+          if (!Platform.isWindows && r.runBy != null && !mine) 'on your PC',
+          if (phone && mine) 'on this iPhone',
         ].join(' · '),
       RequestState.done => 'done',
       RequestState.failed => 'failed · ${r.error ?? 'unknown error'}',
@@ -160,16 +175,25 @@ class _RequestRow extends ConsumerWidget {
       RequestState.downloading => Inks.orange,
       _ => Uv.muted,
     };
-    final eRepo = ref.read(episodeRepoProvider);
     final d = torrents?.downloads;
     // On the PC the queue stops aria2's part; elsewhere the row changes and
     // the PC follows.
     Future<void> stop() async => d != null
         ? d.stop(r.id)
         : eRepo.updateRequest(r.id, state: RequestState.stopped);
-    Future<void> retry() async => d != null
-        ? d.retry(r.id)
-        : eRepo.retryRequest(r.id);
+    // One the iPhone ran stays on it.
+    Future<void> retry() async => phone && mine
+        ? eRepo.updateRequest(r.id,
+            state: RequestState.waiting, clearError: true, runBy: me)
+        : d != null
+            ? d.retry(r.id)
+            : eRepo.retryRequest(r.id);
+    // Moves it between this iPhone and the PC: the other side lets go.
+    Future<void> takeHere() => eRepo.updateRequest(r.id, runBy: me);
+    Future<void> giveToPc() => eRepo.updateRequest(r.id,
+        state: RequestState.waiting, clearRunBy: true);
+    final active =
+        state == RequestState.waiting || state == RequestState.downloading;
     Future<void> remove() async =>
         d != null ? d.remove(r.id) : eRepo.removeRequest(r.id);
     return Container(
@@ -207,8 +231,17 @@ class _RequestRow extends ConsumerWidget {
               ]),
         ),
         const SizedBox(width: 12),
-        if (state == RequestState.waiting ||
-            state == RequestState.downloading)
+        if (phone && active && !mine)
+          IconButton(
+              tooltip: 'Download on this iPhone',
+              onPressed: () => unawaited(takeHere()),
+              icon: const Icon(Icons.phone_iphone_rounded)),
+        if (phone && active && mine)
+          IconButton(
+              tooltip: 'Let your PC download it',
+              onPressed: () => unawaited(giveToPc()),
+              icon: const Icon(Icons.computer_rounded)),
+        if (active)
           IconButton(
               tooltip: 'Stop',
               onPressed: () => unawaited(stop()),

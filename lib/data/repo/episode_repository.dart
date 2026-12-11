@@ -255,6 +255,7 @@ class EpisodeRepository {
     required String title,
     int? mediaId,
     List<int> episodes = const [],
+    String? runBy,
   }) =>
       db.transaction(() async {
         final now = _now();
@@ -271,8 +272,9 @@ class EpisodeRepository {
           sizeBytes: null,
           doneBytes: 0,
           error: null,
-          // A .torrent chosen as a file is only on this PC: it runs here.
-          runBy: isLocalTorrent(kind, link) ? deviceId : null,
+          // A .torrent chosen as a file is only on this device: it runs
+          // here. So does one added on an iPhone that downloads its own.
+          runBy: isLocalTorrent(kind, link) ? deviceId : runBy,
           createdAt: now,
           updatedAt: now,
         );

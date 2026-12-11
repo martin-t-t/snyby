@@ -583,7 +583,10 @@ class _Progress extends ConsumerWidget {
     final share = request.share;
     final waiting = request.requestState == RequestState.waiting;
     final text = waiting
-        ? (Platform.isWindows ? 'waiting' : 'waiting for your PC')
+        ? (Platform.isWindows ||
+                request.runBy == ref.read(episodeRepoProvider).deviceId
+            ? 'waiting'
+            : 'waiting for your PC')
         : share == null
             ? 'starting'
             : 'downloading · ${(share * 100).floor()} %';
