@@ -382,13 +382,12 @@ void main() {
 
       // Pointing at Anime lifts its circle and lights its name.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      addTearDown(mouse.removePointer);
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(tester.getCenter(find.text('anime')));
       await settle(tester);
       await expectLater(find.byType(PartPickerPage),
           matchesGoldenFile('goldens/${sizeName}_parts_hover.png'));
-      await mouse.moveTo(Offset.zero);
+      await mouse.removePointer();
       await settle(tester);
     }
     tester.view.reset();
