@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart'
     show
+        PointerDeviceKind,
         PointerDownEvent,
         kDoubleTapTimeout,
         kPrimaryMouseButton,
@@ -175,7 +176,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
     _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
     final next = await eps.fileHere(_id, widget.episode + 1);
-    _hasNext = next != null && File(next.path).existsSync();
+    // Found the same way as this one, after a folder move too.
+    _hasNext = next != null &&
+        episodeFileHere(ref.read(servicesProvider).paths.animeRoot, next) !=
+            null;
     if (!mounted) return;
     final player = mk.Player();
     _player = player;
@@ -342,7 +346,12 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       _menuHost.currentState?.openAt(e.localPosition);
       return;
     }
-    if (e.buttons != kPrimaryMouseButton) return;
+    // A mouse only: a finger reports the same button, and on the iPhone a
+    // double tap already seeks 10 s.
+    if (e.kind != PointerDeviceKind.mouse ||
+        e.buttons != kPrimaryMouseButton) {
+      return;
+    }
     final now = DateTime.now();
     final last = _lastDown;
     if (last != null && now.difference(last) < kDoubleTapTimeout) {

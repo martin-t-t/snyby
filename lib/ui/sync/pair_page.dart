@@ -204,7 +204,18 @@ class _PairPageState extends ConsumerState<PairPage> {
   Future<void> _confirm() async {
     final device = _found!;
     setState(() => _busy = true);
-    await _sync.addPairedDevice(device);
+    try {
+      await _sync.addPairedDevice(device);
+    } on Object catch (e) {
+      _log.warning('pairing: could not save ${device.name}', e);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not save the pairing: $e';
+        });
+      }
+      return;
+    }
     if (_sync.pendingPairing?.deviceId == device.deviceId) {
       _sync.offerPairing(null);
     }
@@ -373,6 +384,8 @@ class _PairPageState extends ConsumerState<PairPage> {
             onPressed: _busy ? null : _reject,
             child: const Text('They don\'t match')),
       ]),
+      if (_error != null)
+        Text(_error!, style: const TextStyle(color: Uv.error)),
     ]);
   }
 }
