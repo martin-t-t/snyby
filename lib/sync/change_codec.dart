@@ -28,6 +28,8 @@ abstract final class SyncEntity {
   static const plays = 'plays';
   static const trustedDevices = 'trusted_devices';
   static const revokedDevices = 'revoked_devices';
+  static const animeShows = 'anime_shows';
+  static const animeSettings = 'anime_settings';
 
   static const all = {
     tracks,
@@ -39,6 +41,8 @@ abstract final class SyncEntity {
     plays,
     trustedDevices,
     revokedDevices,
+    animeShows,
+    animeSettings,
   };
 }
 
@@ -255,6 +259,9 @@ abstract final class ChangeCodec {
               : (RejectReason.badPayload, 'certFingerprint'),
       SyncEntity.revokedDevices =>
         clean['deviceId'] == id ? null : (RejectReason.idMismatch, id),
+      SyncEntity.animeShows => clean['id'] == id && '${clean['mediaId']}' == id
+          ? null
+          : (RejectReason.idMismatch, id),
       _ => clean['id'] == id ? null : (RejectReason.idMismatch, id),
     };
     if (problem != null) return reject(problem.$1, problem.$2);
@@ -437,5 +444,37 @@ const Map<String, Map<String, _T>> _schemas = {
     'deviceId': _id,
     'revokedBy': _id,
     'hlc': _hlc,
+  },
+  SyncEntity.animeShows: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'mediaId': _count,
+    'idMal': _countN,
+    'titleRomaji': _str,
+    'titleEnglish': _strN,
+    'titleNative': _strN,
+    'synonyms': _str,
+    'episodes': _countN,
+    'mediaStatus': _strN,
+    'nextEpisode': _countN,
+    'nextAiringAt': _countN,
+    'coverUrl': _strN,
+    'color': _strN,
+    'bannerUrl': _strN,
+    'season': _strN,
+    'seasonYear': _countN,
+    'format': _strN,
+    'duration': _countN,
+    'progress': _count,
+    'listStatus': _str,
+    'updatedAt': _count,
+    'onList': _bool,
+  },
+  SyncEntity.animeSettings: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'value': _str,
   },
 };

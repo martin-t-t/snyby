@@ -214,6 +214,12 @@ class LibraryRepository {
         ));
   }
 
+  /// Logs a synced row written by another repository (AnimeRepository),
+  /// inside its transaction.
+  Future<void> recordChange(
+          String entity, String id, String hlc, Map<String, dynamic> json) =>
+      _recordChange(entity, id, hlc, json);
+
   Future<void> _recordTrack(Track t) => _recordChange(
       'tracks', t.id, _max([t.hlc, t.tagsHlc, t.mbHlc]), t.toJson());
 
