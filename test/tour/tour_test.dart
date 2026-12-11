@@ -18,6 +18,7 @@ import 'package:snyby/app/theme.dart';
 import 'package:snyby/core/library_location.dart';
 import 'package:snyby/data/db/tables.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
+import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
 import 'package:snyby/ui/parts/part_picker.dart';
@@ -240,6 +241,40 @@ void main() {
         await all.repo.setPref(
             AnimeService.updatedKey,
             '${DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch}');
+        // Episodes (0.7.1): one on the PC, one downloading there, one
+        // waiting, one failed, and a feed.
+        final eps = EpisodeRepository(all.repo);
+        await eps.addEpisodeFile(
+            mediaId: 900001,
+            episode: 6,
+            path: '/anime/Tidewater Signal - 06.mkv',
+            size: 1450000000,
+            source: EpisodeSource.feed);
+        Future<void> req(int id, int ep, String title, RequestState st,
+            {int? size, int done = 0, String? error}) async {
+          final r = await eps.addRequest(
+              kind: RequestKind.magnet,
+              link: 'magnet:?xt=urn:btih:${'$ep' * 40}'.substring(0, 60),
+              title: title,
+              mediaId: id,
+              episodes: [ep]);
+          await eps.updateRequest(r.id,
+              state: st,
+              sizeBytes: size,
+              doneBytes: done,
+              error: error,
+              runBy: st == RequestState.waiting ? null : 'peer-pc');
+        }
+        await req(900002, 10, '[Lanterns] Kami no Tsuki-bu - 10 (1080p).mkv',
+            RequestState.downloading,
+            size: 1400000000, done: 560000000);
+        await req(900006, 12, '[Lanterns] Kidou Bakery - 12 (1080p).mkv',
+            RequestState.waiting);
+        await req(900004, 1, '[Other] Shiokaze Gakuen - 01 (720p).mkv',
+            RequestState.failed,
+            error: 'No peers after 10 minutes.');
+        final feed = await eps.addFeed('Lanterns', 'https://example.org/rss');
+        await eps.feedChecked(feed.id, matches: 3);
         return (all, sync);
       }))!;
 
@@ -296,6 +331,13 @@ void main() {
       await shot('anime_watching');
       router.go('/anime/show/900001');
       await shot('anime_show');
+      // Episodes (0.7.1).
+      router.go('/anime/show/900002');
+      await shot('anime_show_downloading');
+      router.go('/anime/downloads');
+      await shot('anime_downloads');
+      router.go('/settings');
+      await shot('anime_settings');
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
