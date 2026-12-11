@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.3 — 11 December 2026
+- Find episodes, on a show's page: SnyBy searches nyaa.si for the episodes you don't have yet, in the group and quality you choose, and offers the best release for each. Tick the ones you want and they join your downloads.
+- The part picker: the circle you point at lifts and brightens, and its name lights up in its colour. Instant when Reduce motion is on.
+
 ## 0.7.2 — 11 December 2026
 - Sync: changes from a device whose clock is more than a day off are no longer lost; they arrive once the clocks agree. A device you unpaired can be paired again, and syncs again everywhere.
 - Anime downloads across devices: Stop and Remove from the iPhone now stop the download on the PC, and the PC's progress no longer undoes them. A feed you turn off stays off.
