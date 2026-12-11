@@ -250,7 +250,7 @@ class Merger {
       await db
           .into(db.revokedDevices)
           .insertOnConflictUpdate(RevokedDevice.fromJson(p));
-      if (wasActive && !await _isActiveTrusted(deviceId)) {
+      if (!await _isActiveTrusted(deviceId)) {
         _newlyRevoked.add(deviceId);
       }
     }
