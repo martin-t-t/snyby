@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.1 — 11 December 2026
+- iPhone downloads no longer stay "waiting to start on this iPhone" or "starting" for ever, after moving one to the PC and back. A download that can't start now stops with a message saying why.
+- Pairing: if a device scanned this one's code but you left the pairing page before confirming, the Sync page shows "… wants to pair" with the code, to confirm there. Until then, the other device says this one doesn't know it yet, instead of "try again later".
+- Library shows how many tracks it holds, not albums.
+
 ## 0.8.0 — 11 December 2026
 - The iPhone downloads anime itself: torrents, magnets and direct links run on the iPhone while SnyBy is open, and pick up where they were when you come back. Settings › Anime › Download on this iPhone chooses whether what you ask for there downloads there or waits for your PC. In Downloads, move a download between the iPhone and the PC.
 - Music and Anime sync apart: each has its own switch, status and Sync now, on its own Sync page. Pairing stays the same for both.
