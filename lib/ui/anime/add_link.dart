@@ -126,7 +126,7 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
         dialogTitle: 'Choose a .torrent file',
         type: FileType.custom,
         allowedExtensions: const ['torrent']);
-    final path = r?.files.singleOrNull?.path;
+    final path = r.map((f) => f.path).whereType<String>().firstOrNull;
     if (path == null) return;
     _link.text = path;
     _read(path);
