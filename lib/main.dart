@@ -13,6 +13,7 @@ import 'package:smtc_windows/smtc_windows.dart';
 import 'anime/anime_downloads.dart';
 import 'anime/anime_providers.dart';
 import 'anime/aria2.dart';
+import 'anime/feeds.dart';
 import 'app/part.dart';
 import 'app/app.dart';
 import 'app/font_licenses.dart';
@@ -140,6 +141,13 @@ Future<void> main() async {
       )..start(),
     );
   }
+  // Anime release feeds (0.7.1): checked every 30 min on the PC.
+  final feeds = Platform.isWindows
+      ? (FeedService(
+          episodes: EpisodeRepository(services.repo),
+          anime: AnimeRepository(services.repo),
+        )..start())
+      : null;
 
   final part = await loadPart(services.repo.pref);
   runApp(ProviderScope(
@@ -147,6 +155,7 @@ Future<void> main() async {
       servicesProvider.overrideWithValue(services),
       initialPartProvider.overrideWithValue(part),
       animeTorrentsProvider.overrideWithValue(torrents),
+      feedServiceProvider.overrideWithValue(feeds),
     ],
     child: const SnyByApp(),
   ));
