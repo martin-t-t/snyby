@@ -89,10 +89,10 @@ void main() {
           items: parseFeed(xml),
           shows: await shows(),
           have: {(1, 5)});
-      expect([for (final o in offers) (o.mediaId, o.episodes)], [
-        (1, [6]),
-        (1, [6]),
-        (3, [10]),
+      expect([for (final o in offers) '${o.mediaId}:${o.episodes}'], [
+        '1:[6]',
+        '1:[6]',
+        '3:[10]',
       ]);
     });
 
