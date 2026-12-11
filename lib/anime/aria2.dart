@@ -239,7 +239,9 @@ class Aria2Client implements TorrentEngine {
           'version'] as String?) ??
       '?';
 
-  Future<void> shutdown() => rpc.call('aria2.shutdown', const []);
+  // Force: a plain shutdown first tells every torrent's trackers, which
+  // held SnyBy's quit for seconds. The session is saved either way.
+  Future<void> shutdown() => rpc.call('aria2.forceShutdown', const []);
 }
 
 /// Limits and seeding, from Settings › Anime (E4).

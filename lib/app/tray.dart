@@ -75,14 +75,21 @@ class DesktopTray with TrayListener, WindowListener {
   }
 
   Future<void> _quit() async {
+    // The window goes at once; what is left to stop stops behind it, all
+    // together, for 3 s at most in all (it used to be one after the other,
+    // 3 s each, with the window still there).
+    await windowManager.hide();
     final d = downloads;
-    for (final step in [...beforeQuit, if (d != null) d.dispose]) {
-      try {
-        await step().timeout(const Duration(seconds: 3));
-      } on Object catch (e) {
-        _log.info('did not stop cleanly: $e');
-      }
-    }
+    await Future.wait([
+      for (final step in [...beforeQuit, if (d != null) d.dispose])
+        () async {
+          try {
+            await step().timeout(const Duration(seconds: 3));
+          } on Object catch (e) {
+            _log.info('did not stop cleanly: $e');
+          }
+        }(),
+    ]);
     await trayManager.destroy();
     await windowManager.setPreventClose(false);
     await windowManager.destroy();
