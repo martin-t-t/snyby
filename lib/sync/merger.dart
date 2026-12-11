@@ -229,7 +229,9 @@ class Merger {
       await db
           .into(db.trustedDevices)
           .insertOnConflictUpdate(TrustedDevice.fromJson(p));
-      if (!wasActive && await _isActiveTrusted(deviceId)) {
+      // Only a device trusted again after a revocation changes anything
+      // for sync and the server; a new member arrives through pairing.
+      if (revoked && !wasActive && await _isActiveTrusted(deviceId)) {
         _newlyTrusted.add(deviceId);
       }
     } else {

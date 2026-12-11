@@ -43,15 +43,19 @@ void main() {
     expect(await db.select(db.changes).get(), hasLength(1));
   });
 
-  test('revocation is permanent and wins over trust', () async {
+  test('revocation wins over the older trust; pairing again wins over it',
+      () async {
     await trustB();
     expect(await repo.revokeDevice('dev-b'), isTrue);
     expect(await repo.revokeDevice('dev-b'), isFalse);
     expect(await repo.isRevoked('dev-b'), isTrue);
     expect(await repo.isTrusted('dev-b', 'fp-b'), isFalse);
     expect(await repo.activeTrustedDevices(), isEmpty);
-    // Re-trusting a revoked device is refused.
-    expect(await trustB(), isFalse);
+    // Paired again: a newer trusted entry, active again.
+    expect(await trustB(), isTrue);
+    expect(await repo.isRevoked('dev-b'), isFalse);
+    expect(await repo.isTrusted('dev-b', 'fp-b'), isTrue);
+    expect(await repo.activeTrustedDevices(), hasLength(1));
     final changes = await db.select(db.changes).get();
     expect(changes.map((c) => c.entity),
         unorderedEquals(['trusted_devices', 'revoked_devices']));
