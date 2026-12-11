@@ -84,7 +84,7 @@ class _CirclesPainter extends CustomPainter {
       if (q != p && _t(q) > others) others = _t(q);
     }
     final c = Color.lerp(baseInk(p), const Color(0xFFFFFFFF), .14 * _t(p))!;
-    return Inks.dim(c, 1 - .38 * others);
+    return Inks.dim(c, 1 - .22 * others);
   }
 
   @override
