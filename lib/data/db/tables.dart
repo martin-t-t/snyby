@@ -166,6 +166,49 @@ class LocalFiles extends Table {
   Set<Column> get primaryKey => {path};
 }
 
+// ------------------------------------------------------------ anime (0.7.0)
+
+/// A show on the user's AniList Watching list (spec §4.2), id = AniList's
+/// media id. Synced as a whole row: the newest refresh, from any device,
+/// wins. A show that left the list stays with [onList] false.
+class AnimeShows extends Table with Synced {
+  IntColumn get mediaId => integer()();
+  IntColumn get idMal => integer().nullable()();
+  TextColumn get titleRomaji => text()();
+  TextColumn get titleEnglish => text().nullable()();
+  TextColumn get titleNative => text().nullable()();
+
+  /// JSON list of strings.
+  TextColumn get synonyms => text().withDefault(const Constant('[]'))();
+  IntColumn get episodes => integer().nullable()();
+  TextColumn get mediaStatus => text().nullable()();
+  IntColumn get nextEpisode => integer().nullable()();
+
+  /// Epoch ms.
+  IntColumn get nextAiringAt => integer().nullable()();
+  TextColumn get coverUrl => text().nullable()();
+  TextColumn get color => text().nullable()();
+  TextColumn get bannerUrl => text().nullable()();
+  TextColumn get season => text().nullable()();
+  IntColumn get seasonYear => integer().nullable()();
+  TextColumn get format => text().nullable()();
+  IntColumn get duration => integer().nullable()();
+  IntColumn get progress => integer().withDefault(const Constant(0))();
+
+  /// CURRENT or REPEATING.
+  TextColumn get listStatus => text()();
+
+  /// When the user last changed it on AniList, epoch ms.
+  IntColumn get updatedAt => integer()();
+  BoolColumn get onList => boolean().withDefault(const Constant(true))();
+}
+
+/// Anime settings shared by every device (the AniList username), one row
+/// per key. Synced; the newest write wins.
+class AnimeSettings extends Table with Synced {
+  TextColumn get value => text()();
+}
+
 class DevicePrefs extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();

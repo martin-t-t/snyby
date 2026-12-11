@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snyby/anime/anilist.dart';
 import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
 
@@ -37,6 +39,19 @@ void main() {
     await repo.recordPlay(t.id, playedAt: _now - 60000, listenedMs: 30000);
     await repo.trustDevice(deviceId: 'dev-b', certFingerprint: _fp, name: 'PC');
     await repo.revokeDevice('dev-c');
+    final anime = AnimeRepository(repo);
+    await anime.setUserName('kaito');
+    await anime.saveWatching([
+      AniListEntry(
+          mediaId: 900001,
+          titleRomaji: 'Shiosai no Shingou',
+          progress: 5,
+          listStatus: 'CURRENT',
+          nextEpisode: 8,
+          nextAiringAt:
+              DateTime.fromMillisecondsSinceEpoch(_now + 3600000, isUtc: true),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(_now, isUtc: true)),
+    ]);
     final changes = await db.select(db.changes).get()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     rows = [for (final c in changes) ChangeRow.fromChange(c)];

@@ -27,6 +27,8 @@ const _idxPlaysTrack = 'CREATE INDEX idx_plays_track ON plays(track_id)';
   SyncLog,
   WantedSongs,
   Plays,
+  AnimeShows,
+  AnimeSettings,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -37,7 +39,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -91,6 +93,15 @@ class AppDatabase extends _$AppDatabase {
             // Playlist cover colours.
             await m.addColumn(playlists, playlists.coverHlc);
             await m.addColumn(playlists, playlists.coverStyle);
+          }
+          if (from < 7) {
+            // 0.7.0 Anime.
+            await m.createTable(animeShows);
+            await m.createTable(animeSettings);
+            // Peers on 0.7.0 may have sent anime rows this device skipped
+            // as unknown: pull everything again (the merge is idempotent).
+            await customStatement(
+                'UPDATE peers SET last_synced_seq_from_them = 0');
           }
         },
         beforeOpen: (details) async {

@@ -545,4 +545,35 @@ final Map<String, _Entity> _entities = {
         .insertOnConflictUpdate(
             TrackPlayCount.fromJson(r).toCompanion(false)),
   ),
+  // The AniList list (0.7.0): the newest refresh wins, row by row.
+  SyncEntity.animeShows: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted', 'mediaId', 'idMal', 'titleRomaji', 'titleEnglish',
+        'titleNative', 'synonyms', 'episodes', 'mediaStatus', 'nextEpisode',
+        'nextAiringAt', 'coverUrl', 'color', 'bannerUrl', 'season',
+        'seasonYear', 'format', 'duration', 'progress', 'listStatus',
+        'updatedAt', 'onList',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.animeShows)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeShows)
+        .insertOnConflictUpdate(AnimeShow.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.animeSettings: _Entity(
+    groups: const {
+      'hlc': ['deleted', 'value'],
+    },
+    load: (db, p) async => (await (db.select(db.animeSettings)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeSettings)
+        .insertOnConflictUpdate(AnimeSetting.fromJson(r).toCompanion(false)),
+  ),
 };

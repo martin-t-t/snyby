@@ -1,8 +1,17 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.6 (v6)
+/// layout: no anime tables. Rows are kept.
+Future<void> downgradeToV6(AppDatabase db) async {
+  await db.customStatement('DROP TABLE anime_shows');
+  await db.customStatement('DROP TABLE anime_settings');
+  await db.customStatement('PRAGMA user_version = 6');
+}
+
 /// Turns a database built with today's schema back into the 0.5 (v5)
 /// layout: playlists without cover colours. Rows are kept.
 Future<void> downgradeToV5(AppDatabase db) async {
+  await downgradeToV6(db);
   await db.customStatement('ALTER TABLE playlists DROP COLUMN cover_style');
   await db.customStatement('ALTER TABLE playlists DROP COLUMN cover_hlc');
   await db.customStatement('PRAGMA user_version = 5');
