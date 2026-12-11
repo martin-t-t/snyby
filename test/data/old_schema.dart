@@ -1,8 +1,23 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.7.0 (v7)
+/// layout: no episode tables. Rows are kept.
+Future<void> downgradeToV7(AppDatabase db) async {
+  for (final t in [
+    'anime_episodes',
+    'anime_watch',
+    'anime_sources',
+    'anime_requests'
+  ]) {
+    await db.customStatement('DROP TABLE $t');
+  }
+  await db.customStatement('PRAGMA user_version = 7');
+}
+
 /// Turns a database built with today's schema back into the 0.6 (v6)
 /// layout: no anime tables. Rows are kept.
 Future<void> downgradeToV6(AppDatabase db) async {
+  await downgradeToV7(db);
   await db.customStatement('DROP TABLE anime_shows');
   await db.customStatement('DROP TABLE anime_settings');
   await db.customStatement('PRAGMA user_version = 6');

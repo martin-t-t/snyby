@@ -5,6 +5,7 @@ import 'package:snyby/anime/anilist.dart';
 import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
+import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
 
@@ -52,6 +53,21 @@ void main() {
               DateTime.fromMillisecondsSinceEpoch(_now + 3600000, isUtc: true),
           updatedAt: DateTime.fromMillisecondsSinceEpoch(_now, isUtc: true)),
     ]);
+    final eps = EpisodeRepository(repo, nowMillis: () => _now);
+    await eps.addEpisodeFile(
+        mediaId: 900001,
+        episode: 6,
+        path: r'D:\Anime\Tidewater Signal - 06.mkv',
+        size: 1400000000,
+        source: EpisodeSource.link);
+    await eps.savePosition(900001, 6, positionMs: 60000, durationMs: 1420000);
+    await eps.addFeed('My feed', 'https://example.org/rss');
+    await eps.addRequest(
+        kind: RequestKind.magnet,
+        link: 'magnet:?xt=urn:btih:${'a' * 40}',
+        title: 'Tidewater Signal - 06',
+        mediaId: 900001,
+        episodes: [6]);
     final changes = await db.select(db.changes).get()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     rows = [for (final c in changes) ChangeRow.fromChange(c)];
