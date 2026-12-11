@@ -238,3 +238,12 @@ int? matchShow(ReleaseName r, Iterable<ShowTitles> shows) {
   }
   return hits.length == 1 ? hits.single : null;
 }
+
+/// Whether [path] names a video file SnyBy plays (by its extension).
+bool isVideoPath(String path) {
+  final name = path.split(RegExp(r'[/\\]')).last;
+  final dot = name.lastIndexOf('.');
+  return dot > 0 &&
+      ReleaseName.videoExtensions
+          .contains(name.substring(dot + 1).toLowerCase());
+}

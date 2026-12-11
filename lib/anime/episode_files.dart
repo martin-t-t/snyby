@@ -6,6 +6,7 @@ import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
 import 'episode_copy.dart';
+import 'release_name.dart';
 
 final _log = Logger('anime.files');
 
@@ -69,6 +70,12 @@ Future<List<AnimeEpisode>> deleteEpisodeFiles(
     if (f.deviceId != eps.deviceId) continue;
     // On the iPhone the recorded path may be stale: look again.
     final path = episodeFileHere(animeRoot, f);
+    if (path != null && !isVideoPath(path)) {
+      // Never a file other than a video, whatever the row says.
+      _log.warning('not deleting $path: not a video');
+      failed.add(f);
+      continue;
+    }
     if (path != null) {
       try {
         await File(path).delete();

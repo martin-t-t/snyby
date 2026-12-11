@@ -51,6 +51,44 @@ void main() {
     await phone.db.close();
   });
 
+  test('no other device writes this device\'s episode files', () async {
+    // A row naming a file on the PC, sent by another device, would make
+    // the PC serve or delete whatever path it says.
+    await pc.eps.addEpisodeFile(
+        mediaId: 7,
+        episode: 1,
+        path: r'D:\Anime\Show\Show - 01.mkv',
+        size: 10,
+        source: EpisodeSource.link);
+    final mine = (await pc.changes())
+        .lastWhere((c) => c.entity == SyncEntity.animeEpisodes);
+    final hlc = phone.clock.send().toString();
+    final forged = ChangeRow(
+        seq: 999,
+        entity: mine.entity,
+        entityId: mine.entityId,
+        hlc: hlc,
+        originDevice: 'phone',
+        payload: {
+          ...mine.payload,
+          'hlc': hlc,
+          'path': r'C:\Users\me\.ssh\id_rsa',
+        });
+    await pc.merger.apply([forged], fromPeer: 'phone');
+    final row = (await pc.db.select(pc.db.animeEpisodes).get()).single;
+    expect(row.path, r'D:\Anime\Show\Show - 01.mkv');
+
+    // Another device's own rows still arrive.
+    await phone.eps.addEpisodeFile(
+        mediaId: 7,
+        episode: 2,
+        path: '/var/Anime/7/ep2.mkv',
+        size: 10,
+        source: EpisodeSource.link);
+    await pc.pull(phone);
+    expect(await pc.db.select(pc.db.animeEpisodes).get(), hasLength(2));
+  });
+
   test('a stop on the iPhone survives the PC\'s later progress', () async {
     final r = await pc.eps.addRequest(
         kind: RequestKind.magnet, link: 'magnet:?xt=urn:btih:x', title: 'x');

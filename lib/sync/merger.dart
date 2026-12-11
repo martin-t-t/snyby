@@ -318,6 +318,13 @@ class Merger {
     }
 
     final incoming = row.payload;
+    // This device's episode files are its own to record: a row about them
+    // from elsewhere would make it serve or delete any path a peer names.
+    if (row.entity == SyncEntity.animeEpisodes &&
+        incoming['deviceId'] == clock.deviceId) {
+      result.skipped++;
+      return;
+    }
     final local = await entity.load(db, incoming);
     final Map<String, dynamic> merged;
     if (local == null) {

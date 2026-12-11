@@ -213,6 +213,23 @@ class _MagnetJob extends _Job {
   Future<void> stop() async => _md?.stop();
 }
 
+/// The first of a torrent's [name] and file [paths] that would reach
+/// outside its download folder (`..` or a root), or null. Anyone can
+/// make a torrent: its paths are checked before anything is written.
+String? unsafeTorrentPath(String name, Iterable<String> paths) {
+  for (final path in [name, ...paths]) {
+    if (path.isEmpty ||
+        path.startsWith('/') ||
+        path.startsWith(r'\')) {
+      return path;
+    }
+    for (final part in path.split(RegExp(r'[/\\]'))) {
+      if (part == '..') return path;
+    }
+  }
+  return null;
+}
+
 /// A torrent whose files are known: paused until [begin], then
 /// downloading the [selected] files only.
 class _TorrentJob extends _Job {
@@ -249,6 +266,14 @@ class _TorrentJob extends _Job {
 
   Future<void> begin() async {
     if (_task != null || _done) return;
+    final unsafe = unsafeTorrentPath(model.name, [
+      for (final f in model.files) f.path,
+    ]);
+    if (unsafe != null) {
+      _error = 'This torrent names a file outside its folder ($unsafe): '
+          'it is not downloaded.';
+      return;
+    }
     try {
       final task = TorrentTask.newTask(model, dir);
       _task = task;
