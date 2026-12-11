@@ -73,7 +73,8 @@ class FakeEngine implements AudioEngine {
   @override
   Future<void> setRepeat(RepeatMode mode) async => repeat = mode;
   @override
-  Future<void> setVolume(double v) async {}
+  Future<void> setVolume(double v) async => volumes.add(v);
+  final volumes = <double>[];
   List<String?> albumKeys = [];
   @override
   Future<void> setAlbumKeys(List<String?> keys) async => albumKeys = keys;
@@ -293,5 +294,36 @@ void main() {
     await player.playNext([ids[2]]);
     expect(player.state.queue.order, [ids[0], ids[2], ids[1]]);
     expect(engine.paths, ['/music/A.mp3', '/music/C.mp3', '/music/B.mp3']);
+  });
+
+  test('volume: set, muted, saved and restored at the next start', () async {
+    await player.setVolume(0.4);
+    expect(engine.volumes.last, 0.4);
+    await player.toggleMute();
+    expect(player.muted.value, isTrue);
+    expect(engine.volumes.last, 0);
+    // The level is kept while muted.
+    expect(player.volume.value, 0.4);
+
+    final next = PlayerService(
+        repo: repo, engine: FakeEngine(), resolvePath: (h) async => null);
+    await next.restore();
+    expect(next.volume.value, 0.4);
+    expect(next.muted.value, isTrue);
+    expect((next.engine as FakeEngine).volumes.last, 0);
+
+    // Moving the slider unmutes.
+    await next.setVolume(0.7);
+    expect(next.muted.value, isFalse);
+    expect((next.engine as FakeEngine).volumes.last, 0.7);
+  });
+
+  test('unmuting a volume dragged to 0 brings some back', () async {
+    await player.setVolume(0);
+    await player.toggleMute();
+    await player.toggleMute();
+    expect(player.muted.value, isFalse);
+    expect(player.volume.value, 0.5);
+    expect(engine.volumes.last, 0.5);
   });
 }

@@ -17,6 +17,7 @@ import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
+import 'widgets/volume_control.dart';
 
 /// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
 /// screens; floating mini player + bottom navigation on narrow ones.
@@ -358,6 +359,8 @@ class PlayerBar extends ConsumerWidget {
         Expanded(
           flex: 10,
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            const Flexible(child: VolumeControl()),
+            const SizedBox(width: 4),
             IconButton(
               tooltip: 'Now playing',
               color: Uv.muted,
