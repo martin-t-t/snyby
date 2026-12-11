@@ -16,7 +16,7 @@ class ShowFiles {
 
   final int mediaId;
 
-  /// The show's title, or "Show <id>" when SnyBy doesn't know it.
+  /// The show's title, or "Show 123" (its id) when SnyBy doesn't know it.
   final String title;
 
   /// By episode.
