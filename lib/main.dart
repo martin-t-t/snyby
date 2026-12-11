@@ -126,7 +126,10 @@ Future<void> main() async {
     }
   }
 
-  await DesktopTray.start(repo: services.repo, downloads: downloads);
+  final tray =
+      await DesktopTray.start(repo: services.repo, downloads: downloads);
+  // Quitting saves the queue first.
+  tray?.beforeQuit.add(services.player.dispose);
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
   // Anime downloads (0.7.1): aria2 starts when a download needs it; the
@@ -153,6 +156,8 @@ Future<void> main() async {
       )..start(),
     );
   }
+  final aria2 = torrents?.daemon;
+  if (aria2 != null) tray?.beforeQuit.add(aria2.stop);
   // Anime release feeds (0.7.1): checked every 30 min on the PC.
   final feeds = Platform.isWindows
       ? (FeedService(
