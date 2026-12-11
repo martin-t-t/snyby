@@ -198,6 +198,7 @@ const sectionPaths = [
   '/stats',
   '/sync',
   '/settings',
+  '/anime',
 ];
 
 /// Shows the section at [path] as it was left (its page, scroll and state),

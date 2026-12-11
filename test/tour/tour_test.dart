@@ -5,9 +5,11 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/app.dart';
+import 'package:snyby/app/part.dart';
 import 'package:snyby/app/router.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/app/theme.dart';
@@ -15,7 +17,9 @@ import 'package:snyby/core/library_location.dart';
 import 'package:snyby/data/db/tables.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
+import 'package:snyby/ui/parts/part_picker.dart';
 import 'package:snyby/ui/setup/library_setup.dart';
+import 'package:snyby/ui/shell.dart';
 
 import '../ui/search_page_test.dart' show FakeCatalog;
 import '../ui/sync_page_test.dart' show FakeSync;
@@ -240,6 +244,13 @@ void main() {
       router.go('/search');
       await shot('search_empty');
 
+      // Anime (0.7.0).
+      ProviderScope.containerOf(tester.element(find.byType(Shell)))
+          .read(partProvider.notifier)
+          .choose(AppPart.anime);
+      router.go('/anime');
+      await shot('anime_watching');
+
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
       await tester.runAsync(() async {
@@ -267,6 +278,18 @@ void main() {
       await settle(tester);
       await expectLater(find.byType(LibrarySetupPage),
           matchesGoldenFile('goldens/${sizeName}_first_start.png'));
+
+      // Then the part picker (0.7.0).
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildUltravioletTheme(),
+          home: const PartPickerPage(),
+        ),
+      ));
+      await settle(tester);
+      await expectLater(find.byType(PartPickerPage),
+          matchesGoldenFile('goldens/${sizeName}_parts.png'));
     }
     tester.view.reset();
   });

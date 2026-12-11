@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:smtc_windows/smtc_windows.dart';
 
+import 'app/part.dart';
 import 'app/app.dart';
 import 'app/font_licenses.dart';
 import 'app/services.dart';
@@ -109,8 +110,12 @@ Future<void> main() async {
   await DesktopTray.start(repo: services.repo, downloads: downloads);
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
+  final part = await loadPart(services.repo.pref);
   runApp(ProviderScope(
-    overrides: [servicesProvider.overrideWithValue(services)],
+    overrides: [
+      servicesProvider.overrideWithValue(services),
+      initialPartProvider.overrideWithValue(part),
+    ],
     child: const SnyByApp(),
   ));
 }
