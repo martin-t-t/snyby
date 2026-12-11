@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.5 — 11 December 2026
+- A volume control: a slider and a mute button in the player bar on the PC and on Now playing, on the PC and the iPhone. The mouse wheel over it turns it up or down. SnyBy remembers your volume for the next start.
+
 ## 0.7.4 — 11 December 2026
 - nyaa.si on a show's page: pick a group above the episodes (the groups that released the show, with their quality and how many episodes they have) and each episode shows that group's release, with Download. Your last group comes first.
 - The search finds shows whose AniList title has season words, like "2nd & 3rd STAGE", and tries the English title when the Japanese one finds nothing.
