@@ -53,7 +53,10 @@ class AnimeDownloads {
   /// Set while the iPhone is in the background: nothing is followed or
   /// started until it's cleared.
   bool hold = false;
-  final String animeRoot;
+
+  /// Where finished episodes go; changed by Settings › Episodes folder,
+  /// for the downloads that finish after.
+  String animeRoot;
   final String incomingRoot;
 
   /// The show's title, for its folder and file names.

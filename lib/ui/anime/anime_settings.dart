@@ -391,7 +391,7 @@ class _TorrentsState extends ConsumerState<AnimeTorrentsCard> {
     return UvCard(gap: 4, children: [
       const SectionTitle('Torrents'),
       const MutedText('At most two download at a time. Finished episodes '
-          'go to Anime in your library folder.'),
+          'go to your episodes folder.'),
       if (s != null) ...[
         CardRow(
             label: 'Download speed',

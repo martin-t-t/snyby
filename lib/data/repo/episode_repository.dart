@@ -77,6 +77,21 @@ class EpisodeRepository {
         return row;
       });
 
+  /// Records that this device's file of [row]'s episode moved to [path]
+  /// (the episodes folder changed); the rest of the row is kept.
+  Future<void> moveEpisodeFile(AnimeEpisode row, String path) =>
+      db.transaction(() async {
+        final old = await (db.select(db.animeEpisodes)
+              ..where((e) => e.id.equals(row.id)))
+            .getSingleOrNull();
+        if (old == null || old.deleted) return;
+        final moved = old.copyWith(hlc: _stamp(), path: path);
+        await db
+            .into(db.animeEpisodes)
+            .insertOnConflictUpdate(moved.toCompanion(false));
+        await repo.recordChange(_episodes, moved.id, moved.hlc, moved.toJson());
+      });
+
   /// Forgets this device's file for an episode (the file itself is the
   /// caller's business).
   Future<void> removeEpisodeFile(int mediaId, int episode) =>

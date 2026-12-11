@@ -13,6 +13,7 @@ import '../core/format_bytes.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
 import 'anime/anime_settings.dart';
+import 'anime/episodes_folder_card.dart';
 import 'downloads/download_settings.dart';
 import 'library/file_names_settings.dart';
 import 'library/file_tag_settings.dart';
@@ -168,6 +169,8 @@ class SettingsPage extends ConsumerWidget {
         gap,
         const AnimeFeedsCard(),
         if (Platform.isWindows) ...[
+          gap,
+          const EpisodesFolderCard(),
           gap,
           const AnimeFoldersCard(),
           gap,
