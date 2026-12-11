@@ -85,19 +85,24 @@ class AnimeDownloads {
         for (final r in reqs)
           if (r.requestState == RequestState.downloading && r.runBy == _me) r
       ];
+      // aria2 restarted (or SnyBy did): what was running here starts again
+      // where it was (--continue). Decided before following, so a download
+      // that ends in this pass isn't started again.
+      final orphans = [
+        for (final r in running)
+          if (!_gids.containsKey(r.id)) r
+      ];
       for (final r in running) {
+        if (orphans.contains(r)) continue;
         try {
           await _follow(r);
         } on Object catch (e) {
           _log.warning('${r.id}: $e');
         }
       }
-      // aria2 restarted (or SnyBy did): what was running here starts again
-      // where it was (--continue).
-      var slots = maxActive -
-          running.where((r) => _gids.containsKey(r.id)).length;
+      var slots = maxActive - _gids.length;
       for (final r in [
-        ...running.where((r) => !_gids.containsKey(r.id)),
+        ...orphans,
         ...reqs.where((r) =>
             r.requestState == RequestState.waiting &&
             (r.runBy == null || r.runBy == _me)),
