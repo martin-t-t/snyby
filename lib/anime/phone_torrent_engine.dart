@@ -95,14 +95,29 @@ class PhoneTorrentEngine implements TorrentEngine {
   @override
   Future<void> unpause(String gid) async {
     final job = _job(gid);
-    if (job is _TorrentJob) await job.begin();
+    // Started in the background: the queue sees it as running, and an
+    // engine that never finishes starting shows as failed (see begin).
+    if (job is _TorrentJob) job.beginSoon();
   }
 
   @override
   Future<void> remove(String gid) async {
     final job = _jobs.remove(gid);
-    await job?.stop();
+    // Stopping can hang in the engine (trackers, peers): it's let go in
+    // the background, so the queue goes on at once.
+    if (job != null) unawaited(_stopQuietly(job));
   }
+
+  static Future<void> _stopQuietly(_Job job) async {
+    try {
+      await job.stop().timeout(stopTimeout);
+    } on Object catch (e) {
+      _log.info('stopping a download: $e');
+    }
+  }
+
+  /// How long stopping one download may take before it's left behind.
+  static const stopTimeout = Duration(seconds: 10);
 
   /// Stops everything, saving where each torrent was. A gid asked about
   /// afterwards is not found.
@@ -112,7 +127,7 @@ class PhoneTorrentEngine implements TorrentEngine {
     _jobs.clear();
     for (final j in jobs) {
       try {
-        await j.stop().timeout(const Duration(seconds: 5));
+        await j.stop().timeout(stopTimeout);
       } on Object catch (e) {
         _log.fine('stopping: $e');
       }
@@ -135,6 +150,10 @@ class _MagnetJob extends _Job {
   MetadataDownloader? _md;
   _TorrentJob? _became;
   String? _error;
+  final _since = DateTime.now();
+
+  /// How long peers have to send a magnet's file list.
+  static const metadataTimeout = Duration(minutes: 4);
 
   @override
   _Job? get becomes => _became;
@@ -172,13 +191,23 @@ class _MagnetJob extends _Job {
   }
 
   @override
-  Future<Aria2Status> status(String gid) async =>
-      Aria2Status(
-        gid: gid,
-        status: _error != null ? 'error' : 'active',
-        errorMessage: _error,
-        connections: _md?.activePeers.length ?? 0,
-      );
+  Future<Aria2Status> status(String gid) async {
+    if (_error == null &&
+        _became == null &&
+        DateTime.now().difference(_since) > metadataTimeout) {
+      _error = 'No peer sent the file list of this magnet in '
+          '${metadataTimeout.inMinutes} minutes. Try again later, or add '
+          'its .torrent link instead.';
+      final md = _md;
+      if (md != null) unawaited(PhoneTorrentEngine._stopQuietly(this));
+    }
+    return Aria2Status(
+      gid: gid,
+      status: _error != null ? 'error' : 'active',
+      errorMessage: _error,
+      connections: _md?.activePeers.length ?? 0,
+    );
+  }
 
   @override
   Future<void> stop() async => _md?.stop();
@@ -199,6 +228,24 @@ class _TorrentJob extends _Job {
   String? _error;
 
   bool _wants(int i) => selected?.contains(i) ?? true;
+
+  /// True from [beginSoon] until the engine has started (or failed).
+  bool _starting = false;
+
+  /// How long the engine may take to start a torrent.
+  static const startTimeout = Duration(seconds: 90);
+
+  void beginSoon() {
+    if (_task != null || _done || _starting) return;
+    _starting = true;
+    unawaited(begin()
+        .timeout(startTimeout, onTimeout: () {
+          _error ??= 'The torrent did not start on this iPhone within '
+              '${startTimeout.inSeconds} s. Try again, or let your PC '
+              'download it.';
+        })
+        .whenComplete(() => _starting = false));
+  }
 
   Future<void> begin() async {
     if (_task != null || _done) return;
@@ -274,7 +321,7 @@ class _TorrentJob extends _Job {
       _done = true;
       _task = null;
       try {
-        await task.stop();
+        await task.stop().timeout(PhoneTorrentEngine.stopTimeout);
       } on Object catch (e) {
         _log.fine('stopping a finished torrent: $e');
       }
@@ -285,7 +332,7 @@ class _TorrentJob extends _Job {
           ? 'error'
           : _done
               ? 'complete'
-              : task == null
+              : task == null && !_starting
                   ? 'paused'
                   : 'active',
       errorMessage: _error,
@@ -336,9 +383,11 @@ class _LinkJob extends _Job {
     if (uri.scheme != 'https' && uri.scheme != 'http') {
       throw Aria2Exception('Only http and https links download here.');
     }
-    final client = _client = _http();
-    final req = await client.getUrl(uri);
-    final res = await req.close();
+    final client = _client = _http()
+      ..connectionTimeout = const Duration(seconds: 30)
+      ..idleTimeout = const Duration(seconds: 30);
+    final req = await client.getUrl(uri).timeout(const Duration(seconds: 45));
+    final res = await req.close().timeout(const Duration(seconds: 45));
     if (res.statusCode != 200) {
       throw Aria2Exception('The site answered ${res.statusCode}.');
     }
