@@ -715,16 +715,17 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                     () => unawaited(_setLook(_look.copyWith(font: f))),
                     style: TextStyle(fontFamily: f)),
             ]),
-            sub(Icons.format_size, 'Size', SubtitleLook.sizes[_look.size], [
-              for (final e in SubtitleLook.sizes.entries)
-                pick(_look.size == e.key, e.value,
-                    () => unawaited(_setLook(_look.copyWith(size: e.key)))),
+            sub(Icons.format_size, 'Size',
+                SubtitleLook.nameOf(SubtitleLook.sizes, _look.size), [
+              for (final (v, name) in SubtitleLook.sizes)
+                pick(_look.size == v, name,
+                    () => unawaited(_setLook(_look.copyWith(size: v)))),
             ]),
             sub(Icons.vertical_align_bottom, 'Position',
-                SubtitleLook.lifts[_look.lift], [
-              for (final e in SubtitleLook.lifts.entries)
-                pick(_look.lift == e.key, e.value,
-                    () => unawaited(_setLook(_look.copyWith(lift: e.key)))),
+                SubtitleLook.nameOf(SubtitleLook.lifts, _look.lift), [
+              for (final (v, name) in SubtitleLook.lifts)
+                pick(_look.lift == v, name,
+                    () => unawaited(_setLook(_look.copyWith(lift: v)))),
             ]),
             const Divider(height: 8),
             keep('Delay earlier', () => unawaited(_setSubDelay(_subDelay - 0.1)),

@@ -58,18 +58,22 @@ class SubtitleLook {
     'Comic Sans MS',
   ];
 
-  static const sizes = <double, String>{
-    0.8: 'Small',
-    1.0: 'Medium',
-    1.25: 'Large',
-    1.5: 'Larger',
-  };
+  static const sizes = <(double, String)>[
+    (0.8, 'Small'),
+    (1.0, 'Medium'),
+    (1.25, 'Large'),
+    (1.5, 'Larger'),
+  ];
 
-  static const lifts = <double, String>{
-    0: 'Bottom',
-    0.5: 'Higher',
-    1: 'Highest',
-  };
+  static const lifts = <(double, String)>[
+    (0, 'Bottom'),
+    (0.5, 'Higher'),
+    (1, 'Highest'),
+  ];
+
+  /// The name of [value] in [names] (sizes or lifts), if it's one of them.
+  static String? nameOf(List<(double, String)> names, double value) =>
+      names.where((e) => e.$1 == value).firstOrNull?.$2;
 
   SubtitleLook copyWith(
           {SubtitleStyle? style, String? font, double? size, double? lift}) =>
