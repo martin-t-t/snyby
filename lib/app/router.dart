@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../ui/anime/episode_player.dart';
+import '../ui/anime/downloads_page.dart';
 import '../ui/anime/show_page.dart';
 import '../ui/anime/watching_page.dart';
 import '../ui/downloads/downloads_page.dart';
@@ -132,6 +133,11 @@ GoRouter buildRouter() => GoRouter(
                 ),
               ],
             ),
+            ]),
+            StatefulShellBranch(routes: [
+            GoRoute(
+                path: '/anime/downloads',
+                builder: (_, _) => const AnimeDownloadsPage()),
             ]),
           ],
         ),

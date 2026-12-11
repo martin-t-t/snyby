@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,9 +8,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../anime/anilist.dart';
 import '../../anime/anime_providers.dart';
 import '../../anime/anime_service.dart';
+import '../../anime/episode_views.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
+import '../../providers.dart';
 import '../ink/motion.dart';
 import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';
@@ -137,15 +140,24 @@ class _List extends StatelessWidget {
   }
 }
 
-/// One show on the list: cover, titles, progress, airing and its state.
-class AnimeShowCard extends StatelessWidget {
+/// One show on the list: cover, titles, progress, airing and its state;
+/// in 0.7.1 its next episode (ready, downloading, available) and Watch /
+/// Get.
+class AnimeShowCard extends ConsumerWidget {
   const AnimeShowCard({super.key, required this.show, required this.now});
 
   final AnimeShow show;
   final DateTime now;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final next = nextEpisode(
+      show: show,
+      deviceId: ref.watch(repoProvider).deviceId,
+      files: ref.watch(allEpisodesProvider).value ?? const [],
+      requests: ref.watch(animeRequestsProvider).value ?? const [],
+      offers: ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
+    );
     final native = show.titleNative ?? show.titleRomaji;
     final sub = show.title == show.titleRomaji ? native : show.titleRomaji;
     return Material(
@@ -193,9 +205,11 @@ class AnimeShowCard extends StatelessWidget {
                           MutedText(airingLine(show, now), maxLines: 1),
                           const Spacer(),
                           Row(children: [
-                            Expanded(child: AnimeStateChip(show)),
-                            const Icon(Icons.chevron_right_rounded,
-                                size: 18, color: Uv.muted),
+                            Expanded(
+                                child: next == null
+                                    ? AnimeStateChip(show)
+                                    : NextEpisodeChip(next)),
+                            NextEpisodeAction(show: show, next: next),
                           ]),
                         ]),
                   ),
@@ -270,5 +284,80 @@ class _ConnectState extends ConsumerState<AniListConnectCard> {
           'list must be public on AniList.'),
       field,
     ]);
+  }
+}
+
+/// "ep 6 ready", "ep 6 · 40 %", "ep 6 available".
+class NextEpisodeChip extends StatelessWidget {
+  const NextEpisodeChip(this.next, {super.key});
+
+  final NextEpisode next;
+
+  static (String, Color) of(NextEpisode n) => switch (n) {
+        NextReady(here: true) => ('ep ${n.episode} ready', Uv.success),
+        NextReady() => ('ep ${n.episode} on your PC', Uv.success),
+        NextDownloading(:final share) => (
+            share == null
+                ? 'ep ${n.episode} · waiting'
+                : 'ep ${n.episode} · ${(share * 100).floor()} %',
+            Inks.orange
+          ),
+        NextAvailable() => ('ep ${n.episode} available', Inks.blue),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final (text, color) = of(next);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+      ),
+    ]);
+  }
+}
+
+/// Watch (ready on this PC) or Get (a feed has it); else the chevron.
+class NextEpisodeAction extends ConsumerWidget {
+  const NextEpisodeAction({super.key, required this.show, this.next});
+
+  final AnimeShow show;
+  final NextEpisode? next;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const chevron =
+        Icon(Icons.chevron_right_rounded, size: 18, color: Uv.muted);
+    if (!Platform.isWindows) return chevron;
+    final style = FilledButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 12));
+    return switch (next) {
+      NextReady(here: true, :final episode) => FilledButton.tonalIcon(
+          style: style,
+          icon: const Icon(Icons.play_arrow_rounded, size: 16),
+          label: const Text('Watch'),
+          onPressed: () =>
+              context.push('/anime/play/${show.mediaId}/$episode'),
+        ),
+      NextAvailable(:final offer) => OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 12)),
+          icon: const Icon(Icons.download_rounded, size: 16),
+          label: const Text('Get'),
+          onPressed: () =>
+              unawaited(ref.read(feedServiceProvider)?.download(offer)),
+        ),
+      _ => chevron,
+    };
   }
 }

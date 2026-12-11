@@ -46,9 +46,11 @@ class Shell extends ConsumerWidget {
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
-  /// Anime (0.7.0): Watching, then the shared Sync and Settings.
+  /// Anime: Watching, Downloads (0.7.1), then the shared Sync and
+  /// Settings.
   static const _animeTabs = [
     ('/anime', Icons.video_library_outlined, Icons.video_library, 'Watching'),
+    ('/anime/downloads', Icons.download_outlined, Icons.download, 'Downloads'),
     ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
@@ -72,7 +74,14 @@ class Shell extends ConsumerWidget {
             : location.startsWith('/stats')
                 ? '/library'
                 : location;
-    final i = tabs.indexWhere((t) => loc.startsWith(t.$1));
+    // The longest match: /anime/downloads isn't Watching.
+    var i = -1;
+    for (var j = 0; j < tabs.length; j++) {
+      if (loc.startsWith(tabs[j].$1) &&
+          (i < 0 || tabs[j].$1.length > tabs[i].$1.length)) {
+        i = j;
+      }
+    }
     return i < 0 ? 0 : i;
   }
 

@@ -6,11 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../anime/anime_downloads.dart';
 import '../../anime/anime_providers.dart';
+import '../../anime/aria2.dart';
 import '../../anime/anime_service.dart';
 import '../../app/theme.dart';
+import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
+import '../../providers.dart';
 import '../widgets/uv_widgets.dart';
+import 'add_link.dart';
 import 'show_page.dart';
 import 'watching_page.dart';
 
@@ -199,5 +204,208 @@ class _UnmatchedDialogState extends ConsumerState<_UnmatchedDialog> {
         ),
       ],
     );
+  }
+}
+
+/// "checked 12 min ago · 3 matches", or the error.
+String feedLine(AnimeSource f, DateTime now) {
+  if (!f.enabled) return 'off';
+  final at = f.checkedAt;
+  if (at == null) return 'not checked yet';
+  final d = now.difference(DateTime.fromMillisecondsSinceEpoch(at));
+  final when = d.inMinutes < 1
+      ? 'just now'
+      : d.inHours < 1
+          ? '${d.inMinutes} min ago'
+          : d.inDays < 1
+              ? '${d.inHours} h ago'
+              : '${d.inDays} d ago';
+  final err = f.error;
+  if (err != null) return 'checked $when · failed: $err';
+  return 'checked $when · ${f.matches} '
+      '${f.matches == 1 ? 'match' : 'matches'}';
+}
+
+/// Settings › Anime › Release feeds (0.7.1, E5): RSS feeds you add. Shared
+/// with your devices; the PC reads them every 30 min. Nothing downloads
+/// until you click.
+class AnimeFeedsCard extends ConsumerWidget {
+  const AnimeFeedsCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feeds = ref.watch(animeFeedsProvider).value ?? const [];
+    final repo = ref.read(episodeRepoProvider);
+    final service = ref.watch(feedServiceProvider);
+    final now = DateTime.now();
+    return UvCard(gap: 4, children: [
+      const SectionTitle('Release feeds'),
+      MutedText(Platform.isWindows
+          ? 'RSS feeds of releases you add. Every 30 minutes SnyBy looks '
+              'for the episodes you need; nothing downloads until you click.'
+          : 'RSS feeds of releases you add. Your PC reads them; nothing '
+              'downloads until you click.'),
+      for (final f in feeds)
+        CardRow(
+          label: f.name,
+          sub: '${f.url}\n${feedLine(f, now)}',
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            Switch(
+                value: f.enabled,
+                onChanged: (v) => unawaited(repo.setFeedEnabled(f.id, v))),
+            IconButton(
+                tooltip: 'Remove',
+                onPressed: () => unawaited(repo.removeFeed(f.id)),
+                icon: const Icon(Icons.close_rounded, size: 18)),
+          ]),
+        ),
+      const SizedBox(height: 8),
+      Row(children: [
+        OutlinedButton.icon(
+            onPressed: () => unawaited(_add(context, ref)),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Add a feed')),
+        if (service != null && feeds.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          TextButton(
+              onPressed: () => unawaited(service.check()),
+              child: const Text('Check now')),
+        ],
+      ]),
+    ]);
+  }
+
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    if (!await confirmAnimeNotice(context, ref)) return;
+    if (!context.mounted) return;
+    final name = TextEditingController();
+    final url = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Add a feed'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+                controller: url,
+                autofocus: true,
+                decoration:
+                    const InputDecoration(labelText: 'RSS address (https://…)')),
+            const SizedBox(height: 12),
+            TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Name')),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Add')),
+        ],
+      ),
+    );
+    final u = Uri.tryParse(url.text.trim());
+    final n = name.text.trim();
+    name.dispose();
+    url.dispose();
+    if (ok != true || u == null || !u.hasScheme || u.host.isEmpty) return;
+    await ref
+        .read(episodeRepoProvider)
+        .addFeed(n.isEmpty ? u.host : n, u.toString());
+    unawaited(ref.read(feedServiceProvider)?.check());
+  }
+}
+
+/// Settings › Anime › Torrents (0.7.1, PC, E4): speed limits and sharing
+/// back once done. This PC's own.
+class AnimeTorrentsCard extends ConsumerStatefulWidget {
+  const AnimeTorrentsCard({super.key});
+
+  @override
+  ConsumerState<AnimeTorrentsCard> createState() => _TorrentsState();
+}
+
+class _TorrentsState extends ConsumerState<AnimeTorrentsCard> {
+  TorrentSettings? _s;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final s = await TorrentPrefs.load(ref.read(repoProvider).pref);
+    if (mounted) setState(() => _s = s);
+  }
+
+  Future<void> _save(TorrentSettings s) async {
+    setState(() => _s = s);
+    await TorrentPrefs.save(ref.read(repoProvider).setPref, s);
+    await ref.read(animeTorrentsProvider)?.daemon.apply(s);
+  }
+
+  static const _limits = [0, 512, 1024, 2048, 5120, 10240];
+  static String _limit(int k) => k == 0
+      ? 'no limit'
+      : k < 1024
+          ? '$k KB/s'
+          : '${k ~/ 1024} MB/s';
+
+  Widget _pick(int value, ValueChanged<int> on) => DropdownButton<int>(
+        value: _limits.contains(value) ? value : null,
+        hint: Text(_limit(value)),
+        underline: const SizedBox.shrink(),
+        items: [
+          for (final k in _limits)
+            DropdownMenuItem(value: k, child: Text(_limit(k))),
+        ],
+        onChanged: (v) {
+          if (v != null) on(v);
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    return UvCard(gap: 4, children: [
+      const SectionTitle('Torrents'),
+      const MutedText('At most two download at a time. Finished episodes '
+          'go to Anime in your library folder.'),
+      if (s != null) ...[
+        CardRow(
+            label: 'Download speed',
+            trailing: _pick(
+                s.downloadKiBs,
+                (v) => unawaited(_save(TorrentSettings(
+                    downloadKiBs: v,
+                    uploadKiBs: s.uploadKiBs,
+                    seedRatio: s.seedRatio))))),
+        CardRow(
+            label: 'Upload speed',
+            trailing: _pick(
+                s.uploadKiBs,
+                (v) => unawaited(_save(TorrentSettings(
+                    downloadKiBs: s.downloadKiBs,
+                    uploadKiBs: v,
+                    seedRatio: s.seedRatio))))),
+        CardRow(
+          label: 'Share back once done',
+          sub: s.seedRatio > 0
+              ? 'until as much is uploaded as was downloaded'
+              : 'off: stops as soon as the episode is here',
+          trailing: Switch(
+              value: s.seedRatio > 0,
+              onChanged: (v) => unawaited(_save(TorrentSettings(
+                  downloadKiBs: s.downloadKiBs,
+                  uploadKiBs: s.uploadKiBs,
+                  seedRatio: v ? 1.0 : 0)))),
+        ),
+      ],
+    ]);
   }
 }
