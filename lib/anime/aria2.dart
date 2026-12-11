@@ -37,14 +37,14 @@ class HttpAria2Rpc implements Aria2Rpc {
         .timeout(const Duration(seconds: 10));
     req.headers.contentType = ContentType.json;
     // With its length: aria2 can't read a chunked body ("Parse error.").
-    final body = utf8.encode(jsonEncode({
+    final payload = utf8.encode(jsonEncode({
       'jsonrpc': '2.0',
       'id': '${++_id}',
       'method': method,
       'params': ['token:$secret', ...params],
     }));
-    req.contentLength = body.length;
-    req.add(body);
+    req.contentLength = payload.length;
+    req.add(payload);
     final res = await req.close().timeout(const Duration(seconds: 30));
     final body = await res.transform(utf8.decoder).join();
     final Object? j;
