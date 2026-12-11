@@ -202,12 +202,14 @@ class Aria2Client {
       rpc.call('aria2.changeOption', [gid, options]);
 
   /// The downloads running or seeding now.
-  Future<List<String>> activeGids() async => [
-        for (final d in (await rpc.call('aria2.tellActive', [
-          ['gid']
-        ]) as List<Object?>)
-          (d! as Map<String, dynamic>)['gid'] as String
-      ];
+  Future<List<String>> activeGids() async {
+    final active = await rpc.call('aria2.tellActive', const [
+      ['gid']
+    ]) as List<Object?>;
+    return [
+      for (final d in active) (d! as Map<String, dynamic>)['gid'] as String
+    ];
+  }
 
   Future<String> version() async =>
       ((await rpc.call('aria2.getVersion', const []) as Map<String, dynamic>)[
