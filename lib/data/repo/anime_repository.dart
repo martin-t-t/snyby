@@ -39,7 +39,9 @@ class AnimeRepository {
         final v = name?.trim() ?? '';
         final row = AnimeSetting(
             id: userKey, hlc: _stamp(), deleted: v.isEmpty, value: v);
-        await db.into(db.animeSettings).insertOnConflictUpdate(row);
+        await db
+            .into(db.animeSettings)
+            .insertOnConflictUpdate(row.toCompanion(false));
         await repo.recordChange(_settings, row.id, row.hlc, row.toJson());
         if (v.isEmpty) await _dropAllFromList();
       });
@@ -88,7 +90,8 @@ class AnimeRepository {
 
   Future<void> _write(AnimeShow row) async {
     final r = row.copyWith(hlc: _stamp());
-    await db.into(db.animeShows).insertOnConflictUpdate(r);
+    // toCompanion(false): a value that became null is written too.
+    await db.into(db.animeShows).insertOnConflictUpdate(r.toCompanion(false));
     await repo.recordChange(_shows, r.id, r.hlc, r.toJson());
   }
 

@@ -69,7 +69,9 @@ class EpisodeRepository {
           releaseName: releaseName,
           addedAt: _now(),
         );
-        await db.into(db.animeEpisodes).insertOnConflictUpdate(row);
+        await db
+            .into(db.animeEpisodes)
+            .insertOnConflictUpdate(row.toCompanion(false));
         await repo.recordChange(_episodes, row.id, row.hlc, row.toJson());
         return row;
       });
@@ -84,7 +86,9 @@ class EpisodeRepository {
             .getSingleOrNull();
         if (old == null || old.deleted) return;
         final row = old.copyWith(hlc: _stamp(), deleted: true);
-        await db.into(db.animeEpisodes).insertOnConflictUpdate(row);
+        await db
+            .into(db.animeEpisodes)
+            .insertOnConflictUpdate(row.toCompanion(false));
         await repo.recordChange(_episodes, row.id, row.hlc, row.toJson());
       });
 
@@ -150,7 +154,9 @@ class EpisodeRepository {
           watchedHere: watched,
           playedAt: _now(),
         );
-        await db.into(db.animeWatch).insertOnConflictUpdate(row);
+        await db
+            .into(db.animeWatch)
+            .insertOnConflictUpdate(row.toCompanion(false));
         await repo.recordChange(_watch, row.id, row.hlc, row.toJson());
         return row;
       });
@@ -222,7 +228,9 @@ class EpisodeRepository {
       });
 
   Future<void> _writeSource(AnimeSource row) async {
-    await db.into(db.animeSources).insertOnConflictUpdate(row);
+    await db
+        .into(db.animeSources)
+        .insertOnConflictUpdate(row.toCompanion(false));
     await repo.recordChange(_sources, row.id, row.hlc, row.toJson());
   }
 
@@ -308,7 +316,9 @@ class EpisodeRepository {
           .get();
 
   Future<void> _writeRequest(AnimeRequest row) async {
-    await db.into(db.animeRequests).insertOnConflictUpdate(row);
+    await db
+        .into(db.animeRequests)
+        .insertOnConflictUpdate(row.toCompanion(false));
     await repo.recordChange(_requests, row.id, row.hlc, row.toJson());
   }
 }

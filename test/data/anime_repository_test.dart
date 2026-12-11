@@ -88,6 +88,15 @@ void main() {
     expect(changed.map((c) => c.entityId), ['1']);
   });
 
+  test('a show that stops airing loses its next episode', () async {
+    await a.anime.saveWatching([entry(1, 'A', progress: 3, next: 8)]);
+    expect((await a.anime.watchShow(1).first)!.nextEpisode, 8);
+    await a.anime.saveWatching([entry(1, 'A', progress: 3)]);
+    final s = (await a.anime.watchShow(1).first)!;
+    expect(s.nextEpisode, isNull);
+    expect(s.aired, 12);
+  });
+
   test('a show that leaves the list drops off it but stays saved', () async {
     await a.anime.saveWatching([entry(1, 'A'), entry(2, 'B')]);
     await a.anime.saveWatching([entry(2, 'B')]);
