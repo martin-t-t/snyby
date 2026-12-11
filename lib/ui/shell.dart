@@ -18,6 +18,7 @@ import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 import 'widgets/volume_control.dart';
+import 'window_frame.dart';
 
 /// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
 /// screens; floating mini player + bottom navigation on narrow ones.
@@ -97,6 +98,8 @@ class Shell extends ConsumerWidget {
         ? child as StatefulNavigationShell
         : null;
     void go(int i) => goSection(context, tabs[i].$1, shell: shell);
+    // Music's player shows in Music only: each part is apart (0.7.8).
+    final music = part == AppPart.music;
     if (wide) {
       void to(AppPart p) => choosePart(context, ref, p);
       return CallbackShortcuts(
@@ -108,48 +111,68 @@ class Shell extends ConsumerWidget {
         },
         child: Focus(
           autofocus: true,
-          child: Scaffold(
-        body: Column(children: [
-          Expanded(
-            child: Row(children: [
-              _Sidebar(
-                  tabs: tabs,
-                  index: _indexIn(tabs, location),
-                  onSelect: go),
-              Expanded(
-                child: Column(children: [
-                  const UpdateBanner(),
-                  Expanded(child: SyncPrompts(child: child)),
-                ]),
-              ),
-            ]),
+          // A video can fill the window: the sidebar and bars hide, but
+          // stay in the tree so the page (and the video) keep their state.
+          child: ValueListenableBuilder(
+            valueListenable: WindowFrame.immersive,
+            builder: (context, immersive, _) => Scaffold(
+              backgroundColor: immersive ? Colors.black : null,
+              body: Column(children: [
+                Expanded(
+                  child: Row(children: [
+                    Visibility(
+                      visible: !immersive,
+                      child: _Sidebar(
+                          tabs: tabs,
+                          index: _indexIn(tabs, location),
+                          onSelect: go),
+                    ),
+                    Expanded(
+                      child: Column(children: [
+                        Visibility(
+                            visible: !immersive, child: const UpdateBanner()),
+                        Expanded(child: SyncPrompts(child: child)),
+                      ]),
+                    ),
+                  ]),
+                ),
+                Visibility(
+                    visible: music && !immersive, child: const PlayerBar()),
+              ]),
+            ),
           ),
-          const PlayerBar(),
-        ]),
-      ),
         ),
       );
     }
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(children: [
-          Expanded(child: SyncPrompts(child: child)),
-          const MiniPlayer(),
-        ]),
-      ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: Uv.border))),
-        child: NavigationBar(
-          selectedIndex: _indexIn(tabs, location),
-          onDestinationSelected: go,
-          destinations: [
-            for (final d in tabs)
-              NavigationDestination(
-                  icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: d.$4),
-          ],
+    return ValueListenableBuilder(
+      valueListenable: WindowFrame.immersive,
+      builder: (context, immersive, _) => Scaffold(
+        backgroundColor: immersive ? Colors.black : null,
+        body: SafeArea(
+          bottom: false,
+          top: !immersive,
+          child: Column(children: [
+            Expanded(child: SyncPrompts(child: child)),
+            Visibility(visible: music && !immersive, child: const MiniPlayer()),
+          ]),
         ),
+        bottomNavigationBar: immersive
+            ? null
+            : DecoratedBox(
+                decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: Uv.border))),
+                child: NavigationBar(
+                  selectedIndex: _indexIn(tabs, location),
+                  onDestinationSelected: go,
+                  destinations: [
+                    for (final d in tabs)
+                      NavigationDestination(
+                          icon: Icon(d.$2),
+                          selectedIcon: Icon(d.$3),
+                          label: d.$4),
+                  ],
+                ),
+              ),
       ),
     );
   }

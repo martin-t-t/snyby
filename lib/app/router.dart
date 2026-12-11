@@ -131,6 +131,14 @@ GoRouter buildRouter() => GoRouter(
                   builder: (_, s) => AnimeShowPage(
                       mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
                 ),
+                // An episode plays inside the app, next to the sidebar;
+                // its Full window button hides the rest (0.7.8).
+                GoRoute(
+                  path: 'play/:id/:ep',
+                  builder: (_, s) => EpisodePlayerPage(
+                      mediaId: int.tryParse(s.pathParameters['id']!) ?? 0,
+                      episode: int.tryParse(s.pathParameters['ep']!) ?? 0),
+                ),
               ],
             ),
             ]),
@@ -142,12 +150,5 @@ GoRouter buildRouter() => GoRouter(
           ],
         ),
         GoRoute(path: '/now-playing', builder: (_, _) => const NowPlayingPage()),
-        // An episode plays full window, outside the shell (0.7.1).
-        GoRoute(
-          path: '/anime/play/:id/:ep',
-          builder: (_, s) => EpisodePlayerPage(
-              mediaId: int.tryParse(s.pathParameters['id']!) ?? 0,
-              episode: int.tryParse(s.pathParameters['ep']!) ?? 0),
-        ),
       ],
     );

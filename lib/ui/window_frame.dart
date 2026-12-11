@@ -23,6 +23,10 @@ class WindowFrame extends StatelessWidget {
   /// Full screen (the episode player): the title bar is hidden.
   static final fullscreen = ValueNotifier(false);
 
+  /// A video fills the window: the shell hides its sidebar, bars and
+  /// players (0.7.8).
+  static final immersive = ValueNotifier(false);
+
   /// Puts the window in or out of full screen.
   static Future<void> setFullscreen(bool on) async {
     if (fullscreen.value == on) return;
