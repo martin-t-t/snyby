@@ -344,16 +344,18 @@ class Importer {
     return null;
   }
 
-  final _hashLocks = <String, Future<void>>{};
+  final _hashLocks = <String, Completer<void>>{};
 
   /// Runs [f] alone for [hash]: two imports of the same content at once
   /// make one copy.
   Future<T> _locked<T>(String hash, Future<T> Function() f) async {
-    while (_hashLocks[hash] case final pending?) {
-      await pending;
+    for (var pending = _hashLocks[hash];
+        pending != null;
+        pending = _hashLocks[hash]) {
+      await pending.future;
     }
     final done = Completer<void>();
-    _hashLocks[hash] = done.future;
+    _hashLocks[hash] = done;
     try {
       return await f();
     } finally {

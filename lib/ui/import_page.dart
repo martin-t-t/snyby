@@ -4,7 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
+import 'package:path/path.dart' as paths;
 
 import '../app/theme.dart';
 import '../library/importer.dart';
@@ -102,7 +102,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final roots = [
       libraryRoot,
       for (final r in ref.watch(_rootsProvider).value ?? <String>[])
-        if (!p.equals(r, libraryRoot)) r,
+        if (!paths.equals(r, libraryRoot)) r,
     ];
     int count(ImportStatus st) => _counts[st] ?? 0;
     final failed = _failed;
