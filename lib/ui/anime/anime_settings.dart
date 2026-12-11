@@ -107,7 +107,7 @@ class AnimeFoldersCard extends ConsumerWidget {
           onPressed: () async {
             final dir = await FilePicker.pickDirectory(
                 dialogTitle: 'Choose a folder of episodes');
-            if (dir != null) await scanner.add(dir);
+            if (dir != null) await scanner.add(dir.toFilePath());
           },
         ),
         if (st.folders.isNotEmpty)
