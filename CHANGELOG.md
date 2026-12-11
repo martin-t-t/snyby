@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.6 — 11 December 2026
+- Anime downloads start again on the PC: aria2 couldn't understand SnyBy's requests, and every download ended with "aria2c did not start". Press Try again on the ones that failed.
+- Pairing a phone with a PC that has WSL, Hyper-V or a VPN: the code now gives the PC's real network address, and the phone tries its other addresses too. When it still can't reach the PC, it says which address it tried, and that Windows blocks SnyBy on a network set to Public.
+
 ## 0.7.5 — 11 December 2026
 - A volume control: a slider and a mute button in the player bar on the PC and on Now playing, on the PC and the iPhone. The mouse wheel over it turns it up or down. SnyBy remembers your volume for the next start.
 
