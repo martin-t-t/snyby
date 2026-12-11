@@ -251,8 +251,60 @@ class _ShowState extends ConsumerState<_Show> {
         ]),
       ]),
       const SizedBox(height: 16),
-      const MutedText('Progress comes from AniList: change it there.'),
+      const MutedText('Progress comes from AniList: change it there. Click '
+          "an episode's circle to mark it watched in SnyBy only: AniList "
+          "isn't told."),
     ]);
+  }
+}
+
+/// The width of an episode's "Ep 12" label (up to "Ep 1100").
+const episodeLabelWidth = 56.0;
+
+/// What clicking an episode's status icon does: mark it watched or not
+/// in SnyBy (never on AniList), or nothing (already watched on AniList,
+/// or not aired yet).
+enum WatchedToggle { mark, unmark, none }
+
+WatchedToggle watchedToggle(EpisodeView v) => v.watchedOnAniList || !v.aired
+    ? WatchedToggle.none
+    : v.watchedHere
+        ? WatchedToggle.unmark
+        : WatchedToggle.mark;
+
+/// An episode's status icon; a click marks it watched or not, in SnyBy
+/// only: AniList isn't told, your other devices are (by sync).
+class _WatchedMark extends ConsumerWidget {
+  const _WatchedMark(
+      {required this.mediaId, required this.view, required this.icon});
+  final int mediaId;
+  final EpisodeView view;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final v = view;
+    final toggle = watchedToggle(v);
+    const box = BoxConstraints.tightFor(width: 32, height: 32);
+    if (toggle == WatchedToggle.none) {
+      return Tooltip(
+        message: v.watchedOnAniList ? 'Watched on AniList' : 'Not aired yet',
+        child: ConstrainedBox(constraints: box, child: Center(child: icon)),
+      );
+    }
+    final mark = toggle == WatchedToggle.mark;
+    return IconButton(
+      tooltip: mark
+          ? 'Mark as watched (in SnyBy only)'
+          : 'Mark as not watched',
+      constraints: box,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      icon: icon,
+      onPressed: () => unawaited(ref
+          .read(episodeRepoProvider)
+          .setWatched(mediaId, v.episode, mark)),
+    );
   }
 }
 
@@ -291,14 +343,18 @@ class EpisodeRow extends ConsumerWidget {
       EpisodeWhere.here when plays => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-                [
-                  if (v.resumeAt != null)
-                    'stopped at ${formatDuration(v.resumeAt!)}',
-                  if (v.watchedHere) 'watched here',
-                  formatBytes(v.fileHere!.size),
-                ].join(' · '),
-                style: const TextStyle(fontSize: 12, color: Uv.muted)),
+            Flexible(
+              child: Text(
+                  [
+                    if (v.resumeAt != null)
+                      'stopped at ${formatDuration(v.resumeAt!)}',
+                    if (v.watchedHere) 'watched here',
+                    formatBytes(v.fileHere!.size),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Uv.muted)),
+            ),
             const SizedBox(width: 10),
             FilledButton.tonalIcon(
               style: FilledButton.styleFrom(
@@ -347,16 +403,26 @@ class EpisodeRow extends ConsumerWidget {
         ),
       ),
       child: Row(children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Text('Episode ${v.episode}',
-              style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: v.next ? FontWeight.w600 : FontWeight.w400,
-                  color: watched || !v.aired ? Uv.muted : Uv.text)),
+        _WatchedMark(
+            mediaId: show.mediaId, view: v, icon: Icon(icon, size: 18, color: color)),
+        const SizedBox(width: 6),
+        // Narrow: the release's name gets the room.
+        Tooltip(
+          message: 'Episode ${v.episode}',
+          child: SizedBox(
+            width: episodeLabelWidth,
+            child: Text('Ep ${v.episode}',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: v.next ? FontWeight.w600 : FontWeight.w400,
+                    color: watched || !v.aired ? Uv.muted : Uv.text)),
+          ),
         ),
-        Flexible(child: Align(alignment: Alignment.centerRight, child: trailing)),
+        const SizedBox(width: 8),
+        Expanded(child: Align(alignment: Alignment.centerRight, child: trailing)),
       ]),
     );
   }
@@ -583,7 +649,10 @@ class _Progress extends ConsumerWidget {
     final share = request.share;
     final waiting = request.requestState == RequestState.waiting;
     final text = waiting
-        ? (Platform.isWindows ? 'waiting' : 'waiting for your PC')
+        ? (Platform.isWindows ||
+                request.runBy == ref.read(episodeRepoProvider).deviceId
+            ? 'waiting'
+            : 'waiting for your PC')
         : share == null
             ? 'starting'
             : 'downloading · ${(share * 100).floor()} %';

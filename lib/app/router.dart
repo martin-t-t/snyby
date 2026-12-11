@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../ui/anime/episode_player.dart';
 import '../ui/anime/downloads_page.dart';
+import '../ui/anime/files_page.dart';
 import '../ui/anime/show_page.dart';
 import '../ui/anime/watching_page.dart';
 import '../ui/downloads/downloads_page.dart';
@@ -147,6 +148,11 @@ GoRouter buildRouter() => GoRouter(
             GoRoute(
                 path: '/anime/downloads',
                 builder: (_, _) => const AnimeDownloadsPage()),
+            ]),
+            StatefulShellBranch(routes: [
+            GoRoute(
+                path: '/anime/files',
+                builder: (_, _) => const AnimeFilesPage()),
             ]),
             // Anime's own sync (after 0.7.9); pairing is shared with Music's.
             StatefulShellBranch(routes: [

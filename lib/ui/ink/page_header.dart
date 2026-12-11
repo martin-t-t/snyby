@@ -29,13 +29,16 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = isWide(context);
     final pad = padding ?? pagePadding(context).copyWith(bottom: 0);
-    final trioH = wide ? 104.0 : 58.0;
+    // Kept low (0.7.10) so the page itself gets the room.
+    final trioH = wide ? 56.0 : 40.0;
+    final maxTop = wide ? 16.0 : 12.0;
+    final top = pad.top < maxTop ? pad.top : maxTop;
     return InkTexture(
       child: DecoratedBox(
         decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: Uv.border))),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 0),
+          padding: EdgeInsets.fromLTRB(pad.left, top, pad.right, 0),
           child: LayoutBuilder(builder: (context, c) {
             // With buttons, the figures need room: a phone with two or
             // more buttons, or a narrow window, leaves them out.
@@ -45,20 +48,20 @@ class PageHeader extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(bottom: wide ? 22 : 16),
+                padding: EdgeInsets.only(bottom: wide ? 12 : 10),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      PageTitle(title, size: wide ? 50 : 38),
+                      PageTitle(title, size: wide ? 34 : 28),
                       if (subtitle != null) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Text(subtitle!.toLowerCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textScaler: MediaQuery.textScalerOf(context)
                                 .clamp(maxScaleFactor: 1.6),
-                            style: serifSub(wide ? 19 : 16)),
+                            style: serifSub(wide ? 15 : 14)),
                       ],
                     ]),
               ),
@@ -70,13 +73,13 @@ class PageHeader extends StatelessWidget {
             if (!wide) ...[
               const SizedBox(width: 8),
               const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
+                  padding: EdgeInsets.only(bottom: 8),
                   child: PartSwitcher(compact: true)),
             ],
             if (actions.isNotEmpty) ...[
               SizedBox(width: wide ? 24 : 12),
               Padding(
-                padding: EdgeInsets.only(bottom: wide ? 26 : 18),
+                padding: EdgeInsets.only(bottom: wide ? 12 : 10),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   for (final (i, a) in actions.indexed) ...[
                     if (i > 0) const SizedBox(width: 8),

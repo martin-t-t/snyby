@@ -110,6 +110,7 @@ Future<bool> confirmReleaseDownload(BuildContext context, WidgetRef ref,
         title: r.item.title,
         mediaId: mediaId,
         episodes: [r.episode],
+        runBy: await newRequestRunBy(ref),
       );
   if (group.name != noGroup) {
     await ref.read(repoProvider).setPref(FeedService.groupKey(mediaId), group.name);
@@ -172,6 +173,7 @@ Future<bool> confirmBatchDownload(
         title: b.item.title,
         mediaId: show.mediaId,
         episodes: b.episodes,
+        runBy: await newRequestRunBy(ref),
       );
   if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(

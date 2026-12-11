@@ -140,6 +140,67 @@ void main() {
     });
   });
 
+  group('watched by hand', () {
+    test('marking keeps where you stopped; unmarking undoes it', () async {
+      await pc.eps.savePosition(7, 6, positionMs: 60000, durationMs: 1400000);
+      var w = await pc.eps.setWatched(7, 6, true);
+      expect(w.watchedHere, isTrue);
+      expect(w.positionMs, 60000);
+      expect(w.durationMs, 1400000);
+      w = await pc.eps.setWatched(7, 6, false);
+      expect(w.watchedHere, isFalse);
+      expect((await pc.eps.position(7, 6))!.positionMs, 60000);
+    });
+
+    test('an episode never played can be marked', () async {
+      final w = await pc.eps.setWatched(7, 3, true);
+      expect(w.watchedHere, isTrue);
+      expect(w.positionMs, 0);
+      expect(w.playedAt, _now);
+      expect((await pc.eps.watchPositions(7).first).single.episode, 3);
+    });
+
+    test('a mark syncs to your other devices, and so does unmarking',
+        () async {
+      final phone = Device('phone');
+      addTearDown(phone.db.close);
+      await pc.eps.setWatched(7, 6, true);
+      await phone.pull(pc);
+      expect((await phone.eps.position(7, 6))!.watchedHere, isTrue);
+      phone.now = _now + 5000;
+      await phone.eps.setWatched(7, 6, false);
+      await pc.pull(phone);
+      expect((await pc.eps.position(7, 6))!.watchedHere, isFalse);
+    });
+
+    test('played to the end after unmarking: watched again', () async {
+      await pc.eps.setWatched(7, 6, true);
+      await pc.eps.setWatched(7, 6, false);
+      final w = await pc.eps
+          .savePosition(7, 6, positionMs: 1300000, durationMs: 1400000);
+      expect(w.watchedHere, isTrue);
+    });
+  });
+
+  group('files here', () {
+    test('this device only, by show then episode, removals gone', () async {
+      final other = Device('pc2');
+      addTearDown(other.db.close);
+      await other.eps.addEpisodeFile(
+          mediaId: 1, episode: 1, path: 'o.mkv', size: 1,
+          source: EpisodeSource.folder);
+      await pc.pull(other);
+      for (final (m, e) in [(9, 2), (3, 5), (9, 1), (3, 4)]) {
+        await pc.eps.addEpisodeFile(
+            mediaId: m, episode: e, path: '$m-$e.mkv', size: 1,
+            source: EpisodeSource.feed);
+      }
+      await pc.eps.removeEpisodeFile(3, 4);
+      expect([for (final f in await pc.eps.watchFilesHere().first) f.id],
+          ['pc|3|5', 'pc|9|1', 'pc|9|2']);
+    });
+  });
+
   group('feeds', () {
     test('add, check, disable and remove', () async {
       final f = await pc.eps.addFeed(' My feed ', ' https://example.org/rss ');

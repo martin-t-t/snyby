@@ -200,6 +200,7 @@ const sectionPaths = [
   '/settings',
   '/anime',
   '/anime/downloads',
+  '/anime/files',
   '/anime/sync',
 ];
 

@@ -124,6 +124,16 @@ class EpisodeRepository {
             }))
           .get();
 
+  /// This device's files, all shows, by show then episode (the Downloaded
+  /// page).
+  Stream<List<AnimeEpisode>> watchFilesHere() => (db.select(db.animeEpisodes)
+        ..where((e) => e.deviceId.equals(deviceId) & e.deleted.equals(false))
+        ..orderBy([
+          (e) => OrderingTerm.asc(e.mediaId),
+          (e) => OrderingTerm.asc(e.episode),
+        ]))
+      .watch();
+
   // ------------------------------------------------------------ positions
 
   /// Saves where you are in an episode. It becomes watched here at
@@ -154,6 +164,34 @@ class EpisodeRepository {
           durationMs: durationMs < 0 ? 0 : durationMs,
           watchedHere: watched,
           playedAt: _now(),
+        );
+        await db
+            .into(db.animeWatch)
+            .insertOnConflictUpdate(row.toCompanion(false));
+        await repo.recordChange(_watch, row.id, row.hlc, row.toJson());
+        return row;
+      });
+
+  /// Marks an episode watched (or not) by hand. Like a watch in SnyBy it
+  /// stays in SnyBy and syncs to your devices; AniList is never told.
+  /// Where you stopped is kept.
+  Future<AnimeWatchData> setWatched(int mediaId, int episode, bool watched) =>
+      db.transaction(() async {
+        final id = watchId(mediaId, episode);
+        final old = await (db.select(db.animeWatch)
+              ..where((w) => w.id.equals(id)))
+            .getSingleOrNull();
+        final live = old == null || old.deleted ? null : old;
+        final row = AnimeWatchData(
+          id: id,
+          hlc: _stamp(),
+          deleted: false,
+          mediaId: mediaId,
+          episode: episode,
+          positionMs: live?.positionMs ?? 0,
+          durationMs: live?.durationMs ?? 0,
+          watchedHere: watched,
+          playedAt: live?.playedAt ?? _now(),
         );
         await db
             .into(db.animeWatch)
@@ -255,6 +293,7 @@ class EpisodeRepository {
     required String title,
     int? mediaId,
     List<int> episodes = const [],
+    String? runBy,
   }) =>
       db.transaction(() async {
         final now = _now();
@@ -271,8 +310,9 @@ class EpisodeRepository {
           sizeBytes: null,
           doneBytes: 0,
           error: null,
-          // A .torrent chosen as a file is only on this PC: it runs here.
-          runBy: isLocalTorrent(kind, link) ? deviceId : null,
+          // A .torrent chosen as a file is only on this device: it runs
+          // here. So does one added on an iPhone that downloads its own.
+          runBy: isLocalTorrent(kind, link) ? deviceId : runBy,
           createdAt: now,
           updatedAt: now,
         );

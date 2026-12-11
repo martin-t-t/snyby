@@ -49,11 +49,12 @@ class Shell extends ConsumerWidget {
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
-  /// Anime: Watching, Downloads (0.7.1), its own Sync (after 0.7.9), then the
-  /// shared Settings.
+  /// Anime: Watching, Downloads (0.7.1), Downloaded (the files here), its
+  /// own Sync (after 0.7.9), then the shared Settings.
   static const _animeTabs = [
     ('/anime', Icons.video_library_outlined, Icons.video_library, 'Watching'),
     ('/anime/downloads', Icons.download_outlined, Icons.download, 'Downloads'),
+    ('/anime/files', Icons.folder_outlined, Icons.folder, 'Downloaded'),
     ('/anime/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
@@ -306,12 +307,17 @@ class _NavItem extends StatelessWidget {
               child: Row(children: [
                 Icon(icon, size: 18, color: color),
                 const SizedBox(width: 12),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 14,
-                        color: color,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500)),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14,
+                          color: color,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500)),
+                ),
               ]),
             ),
           ),
