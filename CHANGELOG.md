@@ -3,6 +3,19 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.0 — 11 December 2026
+- The iPhone downloads anime itself: torrents, magnets and direct links run on the iPhone while SnyBy is open, and pick up where they were when you come back. Settings › Anime › Download on this iPhone chooses whether what you ask for there downloads there or waits for your PC. In Downloads, move a download between the iPhone and the PC.
+- Music and Anime sync apart: each has its own switch, status and Sync now, on its own Sync page. Pairing stays the same for both.
+- Choose where episodes go on the PC: Settings › Anime › Episodes folder, with an offer to move the episodes already there. A new PC uses Videos\\Anime, outside the music folder.
+- Anime › Downloaded lists the episodes on this device by show, with the space they take, and removes them from the disk after asking.
+- Mark an episode watched, or not, with a click on its circle. It stays in SnyBy and syncs to your devices, and AniList is left as it is.
+- Episode rows are narrower on the left ("Ep 4"), so the release name has more room.
+- The player's full screen covers the whole screen, taskbar included (F, double click, Esc to leave). The Full window button is gone.
+- The player's settings menu stays open while you use it, and the gear and the right click open the same menu.
+- Skip opening and Skip ending are removed.
+- The close button quits SnyBy. To keep it running in the tray, turn on Settings › Downloads › Keep running in the system tray.
+- A shorter header on every page, so lists start higher. The Music / Anime menu no longer shows Ctrl+1 / Ctrl+2.
+
 ## 0.7.9 — 11 December 2026
 - One music folder on the PC: the folder you choose in Settings › Library is your whole library. The music already in it joins, and downloads and imports are saved there as Artist\\Album\\01 Title, in their own format, with their tags.
 - Songs saved by older versions keep playing. Settings › Library › Readable file names renames them, after asking.
