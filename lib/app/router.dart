@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../ui/anime/watching_page.dart';
 import '../ui/downloads/downloads_page.dart';
 import '../ui/import/import_link_page.dart';
 import '../ui/import_page.dart';
@@ -104,6 +105,10 @@ GoRouter buildRouter() => GoRouter(
             ]),
             StatefulShellBranch(routes: [
             GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+            ]),
+            // Anime (0.7.0): its own sections after the shared ones.
+            StatefulShellBranch(routes: [
+            GoRoute(path: '/anime', builder: (_, _) => const WatchingPage()),
             ]),
           ],
         ),

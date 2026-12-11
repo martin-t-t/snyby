@@ -1,14 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
+import '../app/part.dart';
 import '../app/theme.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
 import '../sync/sync_service.dart';
+import 'parts/part_picker.dart';
 import 'sync/sync_format.dart';
 import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
@@ -17,7 +20,7 @@ import 'widgets/uv_widgets.dart';
 
 /// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
 /// screens; floating mini player + bottom navigation on narrow ones.
-class Shell extends StatelessWidget {
+class Shell extends ConsumerWidget {
   const Shell({super.key, required this.location, required this.child});
 
   final String location;
@@ -43,6 +46,21 @@ class Shell extends StatelessWidget {
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
+  /// Anime (0.7.0): Watching, then the shared Sync and Settings.
+  static const _animeTabs = [
+    ('/anime', Icons.video_library_outlined, Icons.video_library, 'Watching'),
+    ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
+    ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
+  ];
+
+  static List<(String, IconData, IconData, String)> tabsFor(
+          AppPart part, bool wide) =>
+      part == AppPart.anime
+          ? _animeTabs
+          : wide
+              ? _wideTabs
+              : _narrowTabs;
+
   static int _indexIn(
       List<(String, IconData, IconData, String)> tabs, String location) {
     // On the phone /downloads belongs to Search, /stats to Library.
@@ -59,19 +77,35 @@ class Shell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final part = ref.watch(partProvider);
+    // First start: choose a part before anything else.
+    if (part == null) return const PartPickerPage();
     final wide = MediaQuery.sizeOf(context).width >= 720;
-    final tabs = wide ? _wideTabs : _narrowTabs;
+    final tabs = tabsFor(part, wide);
     final shell = child is StatefulNavigationShell
         ? child as StatefulNavigationShell
         : null;
     void go(int i) => goSection(context, tabs[i].$1, shell: shell);
     if (wide) {
-      return Scaffold(
+      void to(AppPart p) => choosePart(context, ref, p);
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.digit1, control: true):
+              () => to(AppPart.music),
+          const SingleActivator(LogicalKeyboardKey.digit2, control: true):
+              () => to(AppPart.anime),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
         body: Column(children: [
           Expanded(
             child: Row(children: [
-              _Sidebar(index: _indexIn(tabs, location), onSelect: go),
+              _Sidebar(
+                  tabs: tabs,
+                  index: _indexIn(tabs, location),
+                  onSelect: go),
               Expanded(
                 child: Column(children: [
                   const UpdateBanner(),
@@ -82,6 +116,8 @@ class Shell extends StatelessWidget {
           ),
           const PlayerBar(),
         ]),
+      ),
+        ),
       );
     }
     return Scaffold(
@@ -110,8 +146,10 @@ class Shell extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.index, required this.onSelect});
+  const _Sidebar(
+      {required this.tabs, required this.index, required this.onSelect});
 
+  final List<(String, IconData, IconData, String)> tabs;
   final int index;
   final ValueChanged<int> onSelect;
 
@@ -126,10 +164,11 @@ class _Sidebar extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Padding(
-          padding: EdgeInsets.fromLTRB(12, 4, 12, 18),
-          child: SnyByBrand(),
+          padding: EdgeInsets.fromLTRB(8, 0, 8, 14),
+          child: Align(
+              alignment: Alignment.centerLeft, child: PartSwitcher()),
         ),
-        for (final (i, d) in Shell._wideTabs.indexed)
+        for (final (i, d) in tabs.indexed)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _NavItem(

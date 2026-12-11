@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../parts/part_picker.dart';
 import '../widgets/uv_widgets.dart';
 import 'texture.dart';
 import 'trio.dart';
@@ -39,7 +40,7 @@ class PageHeader extends StatelessWidget {
             // With buttons, the figures need room: a phone with two or
             // more buttons, or a narrow window, leaves them out.
             final figures = actions.isEmpty ||
-                (wide ? c.maxWidth >= 720 : actions.length < 2);
+                (wide ? c.maxWidth >= 720 : actions.isEmpty);
             return Row(
                 crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
@@ -65,6 +66,13 @@ class PageHeader extends StatelessWidget {
             if (figures)
               ExcludeSemantics(
                   child: FigureTrio(width: trioH * 1.6, height: trioH)),
+            // The phone has no sidebar: the part switcher sits here.
+            if (!wide) ...[
+              const SizedBox(width: 8),
+              const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: PartSwitcher(compact: true)),
+            ],
             if (actions.isNotEmpty) ...[
               SizedBox(width: wide ? 24 : 12),
               Padding(
