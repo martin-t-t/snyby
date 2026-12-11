@@ -21,9 +21,11 @@ class LiveDownload {
   final bool seeding;
 }
 
-/// Runs the downloads asked for (plan 0.7.1, Task 6; E3, E4) on this PC:
-/// at most [maxActive] at a time, only the episodes asked for from a
-/// batch, and finished files moved to `Anime/<Show>/<Show> - 06.mkv`.
+/// Runs the downloads asked for (plan 0.7.1, Task 6; E3, E4) on this
+/// device: at most [maxActive] at a time, only the episodes asked for from
+/// a batch, and finished files moved to `Anime/<Show>/<Show> - 06.mkv`.
+/// The PC runs them with aria2; the iPhone with its own engine, and only
+/// those meant for it (see [takeUnclaimed]).
 class AnimeDownloads {
   AnimeDownloads({
     required this.episodes,
@@ -31,6 +33,7 @@ class AnimeDownloads {
     required this.animeRoot,
     required this.incomingRoot,
     required this.showTitle,
+    this.takeUnclaimed = true,
     this.maxActive = 2,
     this.every = const Duration(seconds: 2),
     this.claimDelay = const Duration(seconds: 10),
@@ -38,7 +41,18 @@ class AnimeDownloads {
   }) : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final EpisodeRepository episodes;
-  final Future<Aria2Client> Function() aria2;
+
+  /// The engine: aria2 on the PC. A new one (aria2 restarted, or the
+  /// iPhone back from the background) knows none of the gids.
+  final Future<TorrentEngine> Function() aria2;
+
+  /// Whether this device takes requests no device has claimed yet: the
+  /// PC does; the iPhone runs only the ones meant for it.
+  final bool takeUnclaimed;
+
+  /// Set while the iPhone is in the background: nothing is followed or
+  /// started until it's cleared.
+  bool hold = false;
   final String animeRoot;
   final String incomingRoot;
 
@@ -54,7 +68,7 @@ class AnimeDownloads {
   final int Function() _now;
 
   /// The aria2 run the gids belong to: a new one knows none of them.
-  Aria2Client? _client;
+  TorrentEngine? _client;
 
   /// Request id → when this PC claimed it (this run of SnyBy).
   final _claimedAt = <String, int>{};
@@ -104,7 +118,7 @@ class AnimeDownloads {
   /// One pass: lets go of what was stopped or removed (here or on another
   /// device), follows what runs, then claims and starts what waits.
   Future<void> tick() async {
-    if (_ticking) return;
+    if (_ticking || hold) return;
     _ticking = true;
     try {
       final reqs = await episodes
@@ -141,7 +155,7 @@ class AnimeDownloads {
       final waiting = [
         for (final r in reqs)
           if (r.requestState == RequestState.waiting &&
-              (r.runBy == null || r.runBy == _me))
+              ((takeUnclaimed && r.runBy == null) || r.runBy == _me))
             r
       ];
       _claimedAt.removeWhere((id, _) => !waiting.any((r) => r.id == id));
@@ -180,7 +194,7 @@ class AnimeDownloads {
 
   /// aria2's client. When aria2c started again it knows none of the gids:
   /// they're dropped, and what ran here starts again.
-  Future<Aria2Client> _aria2() async {
+  Future<TorrentEngine> _aria2() async {
     final c = await aria2();
     if (!identical(c, _client)) {
       if (_client != null) _log.info('aria2c restarted; resuming downloads');
@@ -327,7 +341,7 @@ class AnimeDownloads {
   /// filed then.
   final _moved = <String, _Filed>{};
 
-  Future<void> _finish(AnimeRequest r, Aria2Status st, Aria2Client c) async {
+  Future<void> _finish(AnimeRequest r, Aria2Status st, TorrentEngine c) async {
     final filed = _moved[r.id] ?? await _file(r, st, move: true);
     _moved.remove(r.id);
     _gids.remove(r.id);
@@ -456,6 +470,15 @@ String safeName(String s) {
 
 // ------------------------------------------------------------ settings
 
+/// iPhone (0.7.10): whether the episodes you ask for there download on the
+/// iPhone itself (on by default) or wait for your PC.
+abstract final class PhoneDownloadPrefs {
+  static const key = 'anime_dl_on_phone';
+
+  static Future<bool> onPhone(Future<String?> Function(String key) pref) async =>
+      await pref(key) != '0';
+}
+
 /// Device prefs for torrents (E4): this PC's own.
 abstract final class TorrentPrefs {
   static const download = 'anime_dl_kibs';
@@ -481,9 +504,10 @@ abstract final class TorrentPrefs {
   }
 }
 
-/// aria2 and the queue, on the PC.
+/// The download queue and what runs it: aria2 on the PC, the built-in
+/// engine on the iPhone (no [daemon] there).
 class AnimeTorrents {
   AnimeTorrents(this.daemon, this.downloads);
-  final Aria2Daemon daemon;
+  final Aria2Daemon? daemon;
   final AnimeDownloads downloads;
 }

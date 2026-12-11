@@ -158,32 +158,52 @@ class Aria2Status {
   }
 }
 
+/// What the download queue drives: aria2 on the PC, the built-in engine
+/// on the iPhone (`PhoneTorrentEngine`). A gid it doesn't know makes
+/// [tellStatus] throw an [Aria2Exception] that says "is not found".
+abstract interface class TorrentEngine {
+  Future<String> addUri(List<String> uris, Map<String, String> options);
+  Future<String> addTorrent(List<int> torrent, Map<String, String> options);
+  Future<Aria2Status> tellStatus(String gid);
+
+  /// [indexes] are 1-based, as [Aria2File.index].
+  Future<void> selectFiles(String gid, List<int> indexes);
+  Future<void> unpause(String gid);
+  Future<void> remove(String gid);
+}
+
 /// The calls SnyBy makes.
-class Aria2Client {
+class Aria2Client implements TorrentEngine {
   Aria2Client(this.rpc);
   final Aria2Rpc rpc;
 
+  @override
   Future<String> addUri(List<String> uris, Map<String, String> options) async =>
       await rpc.call('aria2.addUri', [uris, options]) as String;
 
+  @override
   Future<String> addTorrent(List<int> torrent, Map<String, String> options) async =>
       await rpc.call(
           'aria2.addTorrent', [base64Encode(torrent), <String>[], options]) as String;
 
+  @override
   Future<Aria2Status> tellStatus(String gid) async => Aria2Status.fromJson(
       await rpc.call('aria2.tellStatus', [gid]) as Map<String, dynamic>);
 
   /// Downloads only these files (1-based indexes).
+  @override
   Future<void> selectFiles(String gid, List<int> indexes) =>
       rpc.call('aria2.changeOption', [
         gid,
         {'select-file': indexes.join(',')}
       ]);
 
+  @override
   Future<void> unpause(String gid) => rpc.call('aria2.unpause', [gid]);
   Future<void> pause(String gid) => rpc.call('aria2.forcePause', [gid]);
 
   /// Stops it and forgets it.
+  @override
   Future<void> remove(String gid) async {
     try {
       await rpc.call('aria2.forceRemove', [gid]);

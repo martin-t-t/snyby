@@ -346,7 +346,7 @@ class _TorrentsState extends ConsumerState<AnimeTorrentsCard> {
   Future<void> _save(TorrentSettings s) async {
     setState(() => _s = s);
     await TorrentPrefs.save(ref.read(repoProvider).setPref, s);
-    await ref.read(animeTorrentsProvider)?.daemon.apply(s);
+    await ref.read(animeTorrentsProvider)?.daemon?.apply(s);
   }
 
   static const _limits = [0, 512, 1024, 2048, 5120, 10240];

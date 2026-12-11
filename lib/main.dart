@@ -14,6 +14,7 @@ import 'anime/anime_downloads.dart';
 import 'anime/anime_providers.dart';
 import 'anime/aria2.dart';
 import 'anime/feeds.dart';
+import 'anime/phone_torrent_engine.dart';
 import 'app/part.dart';
 import 'app/app.dart';
 import 'app/font_licenses.dart';
@@ -151,6 +152,34 @@ Future<void> main() async {
         incomingRoot: incoming,
         showTitle: (id) async => (await anime.watchShow(id).first)?.title,
       )..start(),
+    );
+  } else if (Platform.isIOS) {
+    // The iPhone downloads the episodes meant for it itself (0.7.10),
+    // while SnyBy is open; the PC still takes the others.
+    final phone = PhoneTorrents(
+        metadataCache: p.join(paths.appSupport, 'torrent_metadata'));
+    final anime = AnimeRepository(services.repo);
+    final queue = AnimeDownloads(
+      episodes: EpisodeRepository(services.repo),
+      aria2: phone.client,
+      animeRoot: paths.animeRoot,
+      incomingRoot: p.join(paths.appSupport, 'anime_incoming'),
+      showTitle: (id) async => (await anime.watchShow(id).first)?.title,
+      takeUnclaimed: false,
+      maxActive: 1,
+    )..start();
+    torrents = AnimeTorrents(null, queue);
+    AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.resumed) {
+          queue.hold = false;
+          unawaited(queue.tick());
+        } else if (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) {
+          queue.hold = true;
+          unawaited(phone.suspend());
+        }
+      },
     );
   }
   // Anime release feeds (0.7.1): checked every 30 min on the PC.
