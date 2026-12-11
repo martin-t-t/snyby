@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/db/database.dart';
@@ -5,6 +7,7 @@ import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
 import '../providers.dart';
 import 'anilist.dart';
+import 'anime_folders.dart';
 import 'anime_service.dart';
 
 final animeRepoProvider =
@@ -60,3 +63,61 @@ final watchingProvider = StreamProvider.autoDispose<List<AnimeShow>>(
 
 final animeShowProvider = StreamProvider.autoDispose.family<AnimeShow?, int>(
     (ref, id) => ref.watch(animeRepoProvider).watchShow(id));
+
+/// Folders you already have (0.7.1), this device's own.
+final animeFoldersProvider = Provider<AnimeFolders>((ref) =>
+    AnimeFolders(ref.watch(repoProvider), ref.watch(episodeRepoProvider)));
+
+class FolderScanState {
+  const FolderScanState({this.folders = const [], this.scan, this.scanning = false});
+  final List<String> folders;
+  final FolderScan? scan;
+  final bool scanning;
+}
+
+/// The folders and the last scan; [FolderScanner.rescan] runs one.
+final folderScanProvider =
+    NotifierProvider<FolderScanner, FolderScanState>(FolderScanner.new);
+
+class FolderScanner extends Notifier<FolderScanState> {
+  @override
+  FolderScanState build() {
+    unawaited(Future(() async {
+      final f = await ref.read(animeFoldersProvider).folders();
+      if (ref.mounted) state = FolderScanState(folders: f, scan: state.scan);
+    }));
+    return const FolderScanState();
+  }
+
+  AnimeFolders get _folders => ref.read(animeFoldersProvider);
+
+  Future<void> add(String folder) async {
+    await _folders.addFolder(folder);
+    await rescan();
+  }
+
+  Future<void> remove(String folder) async {
+    await _folders.removeFolder(folder);
+    await rescan();
+  }
+
+  Future<void> matchByHand(String path, int mediaId, int episode) async {
+    await _folders.matchByHand(path, mediaId, episode);
+    await rescan();
+  }
+
+  /// Reads the folders again against the shows on your list.
+  Future<void> rescan() async {
+    if (state.scanning) return;
+    final folders = await _folders.folders();
+    state = FolderScanState(folders: folders, scan: state.scan, scanning: true);
+    try {
+      final shows = await ref.read(animeRepoProvider).watchWatching().first;
+      final scan = await _folders.rescan(shows);
+      if (ref.mounted) state = FolderScanState(folders: folders, scan: scan);
+    } on Object {
+      if (ref.mounted) state = FolderScanState(folders: folders, scan: state.scan);
+      rethrow;
+    }
+  }
+}
