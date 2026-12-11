@@ -3,6 +3,15 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.8 — 11 December 2026
+- The episode player has a settings menu: the gear in its bar, or a right click on the video, like VLC. Choose the audio track and its delay, the subtitles, the speed and how the picture fits the window, take a screenshot, or go to the next episode.
+- Subtitles are white with a black outline. Choose another style (Shadow, Box, Yellow), font, size and height: SnyBy remembers them.
+- Keyboard shortcuts in the player: press ? to see them all. A short note over the video shows each change of volume, speed or delay.
+- A clearer control bar: bigger buttons, the time in white, and the show's title and episode at the top.
+- Music and Anime are apart: Music's player bar shows in Music only, and going to Anime pauses the song. Settings shows the settings of the part you're in.
+- Episodes play inside SnyBy, next to the sidebar. Full window (W) hides the sidebar as before, and SnyBy remembers your choice.
+- The iPhone plays episodes: Copy to iPhone on a show's page brings an episode over from your PC, and a delete button frees the space. The player works with touch, and full screen turns to landscape.
+
 ## 0.7.7 — 11 December 2026
 - Batches on nyaa.si: a show's page lists the most shared batches of every group (a range of episodes, a season or the whole series) above its episodes, with Download. Single episodes stay in the group menu. A show with only batches now offers them instead of saying there's nothing.
 
