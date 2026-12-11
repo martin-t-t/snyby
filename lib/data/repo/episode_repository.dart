@@ -265,7 +265,8 @@ class EpisodeRepository {
           sizeBytes: null,
           doneBytes: 0,
           error: null,
-          runBy: null,
+          // A .torrent chosen as a file is only on this PC: it runs here.
+          runBy: isLocalTorrent(kind, link) ? deviceId : null,
           createdAt: now,
           updatedAt: now,
         );
@@ -284,14 +285,18 @@ class EpisodeRepository {
     String? error,
     bool clearError = false,
     String? runBy,
+    bool clearRunBy = false,
   }) =>
       db.transaction(() async {
         final old = await (db.select(db.animeRequests)
               ..where((r) => r.id.equals(id)))
             .getSingleOrNull();
         if (old == null || old.deleted) return;
-        final main =
-            state != null || error != null || clearError || runBy != null;
+        final main = state != null ||
+            error != null ||
+            clearError ||
+            runBy != null ||
+            clearRunBy;
         final progress = sizeBytes != null || doneBytes != null;
         if (!main && !progress) return;
         await _writeRequest(old.copyWith(
@@ -303,10 +308,33 @@ class EpisodeRepository {
           error: clearError
               ? const Value(null)
               : (error == null ? const Value.absent() : Value(error)),
-          runBy: runBy == null ? const Value.absent() : Value(runBy),
+          runBy: clearRunBy
+              ? const Value(null)
+              : (runBy == null ? const Value.absent() : Value(runBy)),
           updatedAt: main ? _now() : old.updatedAt,
         ));
       });
+
+  /// Puts a stopped or failed download back in the queue, for any PC to
+  /// run: the one that failed may not be the one to try again. A .torrent
+  /// chosen as a file stays with the PC that has it.
+  Future<void> retryRequest(String id) async {
+    final old = await request(id);
+    if (old == null) return;
+    await updateRequest(id,
+        state: RequestState.waiting,
+        clearError: true,
+        clearRunBy: !isLocalTorrent(old.requestKind, old.link));
+  }
+
+  Future<AnimeRequest?> request(String id) =>
+      (db.select(db.animeRequests)
+            ..where((r) => r.id.equals(id) & r.deleted.equals(false)))
+          .getSingleOrNull();
+
+  /// A .torrent given as a path on the PC that added it, not as a link.
+  static bool isLocalTorrent(RequestKind kind, String link) =>
+      kind == RequestKind.torrent && !link.startsWith(RegExp('https?://'));
 
   Future<void> removeRequest(String id) => db.transaction(() async {
         final old = await (db.select(db.animeRequests)

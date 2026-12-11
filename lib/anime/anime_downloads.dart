@@ -33,7 +33,9 @@ class AnimeDownloads {
     required this.showTitle,
     this.maxActive = 2,
     this.every = const Duration(seconds: 2),
-  });
+    this.claimDelay = const Duration(seconds: 10),
+    int Function()? nowMillis,
+  }) : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final EpisodeRepository episodes;
   final Future<Aria2Client> Function() aria2;
@@ -44,6 +46,18 @@ class AnimeDownloads {
   final Future<String?> Function(int mediaId) showTitle;
   final int maxActive;
   final Duration every;
+
+  /// How long a request this PC claimed waits before it starts, so another
+  /// PC that claimed it at the same time is heard from first (the later
+  /// claim wins everywhere, and the other PC leaves it).
+  final Duration claimDelay;
+  final int Function() _now;
+
+  /// The aria2 run the gids belong to: a new one knows none of them.
+  Aria2Client? _client;
+
+  /// Request id → when this PC claimed it (this run of SnyBy).
+  final _claimedAt = <String, int>{};
 
   String get _me => episodes.deviceId;
 
@@ -65,7 +79,20 @@ class AnimeDownloads {
 
   void start() {
     _timer ??= Timer.periodic(every, (_) => unawaited(tick()));
-    unawaited(tick());
+    unawaited(forgetMissing().then((_) => tick()));
+  }
+
+  /// Forgets the episodes on this PC whose file was deleted or moved away,
+  /// so they stop showing as ready and feeds offer them again.
+  Future<int> forgetMissing() async {
+    var n = 0;
+    for (final f in await episodes.filesHere()) {
+      if (await File(f.path).exists()) continue;
+      await episodes.removeEpisodeFile(f.mediaId, f.episode);
+      n++;
+    }
+    if (n > 0) _log.info('forgot $n episode file(s) no longer on disk');
+    return n;
   }
 
   void dispose() {
@@ -74,7 +101,8 @@ class AnimeDownloads {
     unawaited(_liveC.close());
   }
 
-  /// One pass: follows what runs, then starts what waits.
+  /// One pass: lets go of what was stopped or removed (here or on another
+  /// device), follows what runs, then claims and starts what waits.
   Future<void> tick() async {
     if (_ticking) return;
     _ticking = true;
@@ -85,6 +113,16 @@ class AnimeDownloads {
         for (final r in reqs)
           if (r.requestState == RequestState.downloading && r.runBy == _me) r
       ];
+      final runningIds = {for (final r in running) r.id};
+      // Stopped or removed on another device, or taken by another PC: its
+      // slot is free again and aria2 lets it go.
+      for (final id in [
+        for (final id in _gids.keys)
+          if (!runningIds.contains(id)) id
+      ]) {
+        await _letGo(id);
+      }
+      if (running.isNotEmpty) await _aria2();
       // aria2 restarted (or SnyBy did): what was running here starts again
       // where it was (--continue). Decided before following, so a download
       // that ends in this pass isn't started again.
@@ -100,17 +138,22 @@ class AnimeDownloads {
           _log.warning('${r.id}: $e');
         }
       }
+      final waiting = [
+        for (final r in reqs)
+          if (r.requestState == RequestState.waiting &&
+              (r.runBy == null || r.runBy == _me))
+            r
+      ];
+      _claimedAt.removeWhere((id, _) => !waiting.any((r) => r.id == id));
       var slots = maxActive - _gids.length;
-      for (final r in [
-        ...orphans,
-        ...reqs.where((r) =>
-            r.requestState == RequestState.waiting &&
-            (r.runBy == null || r.runBy == _me)),
-      ]) {
+      for (final r in [...orphans, ...waiting]) {
         if (slots <= 0) break;
+        slots--;
         try {
+          if (r.requestState == RequestState.waiting && !await _claimed(r)) {
+            continue;
+          }
           await _start(r);
-          slots--;
         } on Object catch (e) {
           await episodes.updateRequest(r.id,
               state: RequestState.failed, error: _short(e));
@@ -122,6 +165,60 @@ class AnimeDownloads {
     }
   }
 
+  /// Claims [r] for this PC; true once the claim has had [claimDelay] to
+  /// reach the other devices. A request claimed before SnyBy restarted is
+  /// ready at once.
+  Future<bool> _claimed(AnimeRequest r) async {
+    final now = _now();
+    if (r.runBy == null) {
+      await episodes.updateRequest(r.id, runBy: _me);
+      _claimedAt[r.id] = now;
+    }
+    final at = _claimedAt[r.id];
+    return at == null || now - at >= claimDelay.inMilliseconds;
+  }
+
+  /// aria2's client. When aria2c started again it knows none of the gids:
+  /// they're dropped, and what ran here starts again.
+  Future<Aria2Client> _aria2() async {
+    final c = await aria2();
+    if (!identical(c, _client)) {
+      if (_client != null) _log.info('aria2c restarted; resuming downloads');
+      _client = c;
+      _gids.clear();
+      _live.clear();
+      _moved.clear();
+      _written.clear();
+    }
+    return c;
+  }
+
+  /// Lets go of a download this PC no longer runs. Its incoming files go
+  /// when it was removed; a stop keeps them for a later start.
+  Future<void> _letGo(String id) async {
+    final gid = _gids.remove(id);
+    _live.remove(id);
+    _moved.remove(id);
+    _written.remove(id);
+    if (gid != null) {
+      try {
+        await (await _aria2()).remove(gid);
+      } on Object catch (e) {
+        _log.fine('$id: $e');
+      }
+    }
+    if (await episodes.request(id) == null) await _deleteIncoming(id);
+  }
+
+  Future<void> _deleteIncoming(String id) async {
+    final dir = Directory(_dir(id));
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on FileSystemException {
+      // Left behind; harmless.
+    }
+  }
+
   static String _short(Object e) {
     final s = e is Aria2Exception ? e.message : '$e';
     return s.length > 200 ? '${s.substring(0, 200)}…' : s;
@@ -130,7 +227,7 @@ class AnimeDownloads {
   String _dir(String id) => p.join(incomingRoot, id);
 
   Future<void> _start(AnimeRequest r) async {
-    final c = await aria2();
+    final c = await _aria2();
     final dir = _dir(r.id);
     await Directory(dir).create(recursive: true);
     final String gid;
@@ -141,13 +238,19 @@ class AnimeDownloads {
         if (r.link.startsWith(RegExp('https?://'))) {
           gid = await c.addUri([r.link], {'dir': dir});
         } else {
-          final bytes = await File(r.link).readAsBytes();
+          final file = File(r.link);
+          if (!await file.exists()) {
+            throw Aria2Exception('The .torrent file is not on this PC '
+                'any more: ${p.basename(r.link)}');
+          }
+          final bytes = await file.readAsBytes();
           gid = await c.addTorrent(bytes, {'dir': dir, 'pause': 'true'});
         }
       case RequestKind.direct:
         gid = await c.addUri([r.link], {'dir': dir});
     }
     _gids[r.id] = gid;
+    _claimedAt.remove(r.id);
     await episodes.updateRequest(r.id,
         state: RequestState.downloading, runBy: _me, clearError: true);
   }
@@ -155,8 +258,20 @@ class AnimeDownloads {
   Future<void> _follow(AnimeRequest r) async {
     final gid = _gids[r.id];
     if (gid == null) return;
-    final c = await aria2();
-    final st = await c.tellStatus(gid);
+    final c = await _aria2();
+    final Aria2Status st;
+    try {
+      st = await c.tellStatus(gid);
+    } on Aria2Exception catch (e) {
+      // aria2 forgot it (removed by hand, or restarted under us): it
+      // starts again next pass, where it was.
+      if (e.message.contains('is not found')) {
+        _gids.remove(r.id);
+        _live.remove(r.id);
+        return;
+      }
+      rethrow;
+    }
 
     // A magnet's or a .torrent link's file list: the real download follows.
     if (st.complete && st.followedBy.isNotEmpty) {
@@ -194,10 +309,9 @@ class AnimeDownloads {
         st.completedLength >= st.totalLength &&
         st.status == 'active';
     _live[r.id] = LiveDownload(st, seeding: seeding);
-    if (seeding && !_moved.contains(r.id)) {
+    if (seeding && !_moved.containsKey(r.id)) {
       // Seeding (a ratio was chosen): the episodes are already whole.
-      await _file(r, st);
-      _moved.add(r.id);
+      _moved[r.id] = await _file(r, st);
     }
     final permille = st.totalLength == 0
         ? 0
@@ -209,44 +323,54 @@ class AnimeDownloads {
     }
   }
 
-  /// Requests whose files were copied out while they seed.
-  final _moved = <String>{};
+  /// Requests whose files were copied out while they seed → what was
+  /// filed then.
+  final _moved = <String, _Filed>{};
 
   Future<void> _finish(AnimeRequest r, Aria2Status st, Aria2Client c) async {
-    if (!_moved.contains(r.id)) await _file(r, st, move: true);
+    final filed = _moved[r.id] ?? await _file(r, st, move: true);
     _moved.remove(r.id);
     _gids.remove(r.id);
     _live.remove(r.id);
     _written.remove(r.id);
     await c.remove(st.gid);
-    final dir = Directory(_dir(r.id));
-    try {
-      if (await dir.exists()) await dir.delete(recursive: true);
-    } on FileSystemException {
-      // Left for the next start.
-    }
+    // Files that couldn't be filed stay in the incoming folder.
+    if (filed.count > 0 && filed.kept == 0) await _deleteIncoming(r.id);
     await episodes.updateRequest(r.id,
-        state: RequestState.done,
-        sizeBytes: st.totalLength,
-        doneBytes: st.totalLength);
+        sizeBytes: st.totalLength, doneBytes: st.totalLength);
+    if (filed.count == 0) {
+      await episodes.updateRequest(r.id,
+          state: RequestState.failed,
+          error: r.mediaId == null
+              ? 'Downloaded, but not linked to a show. The files are in '
+                  '${_dir(r.id)}.'
+              : 'Downloaded, but no episode could be told from the file '
+                  'names. The files are in ${_dir(r.id)}.');
+      return;
+    }
+    await episodes.updateRequest(r.id, state: RequestState.done);
   }
 
   /// Puts the finished episodes in the Anime folder and records them.
   /// While seeding they're copied (aria2 still reads them); else moved.
-  Future<void> _file(AnimeRequest r, Aria2Status st, {bool move = false}) async {
+  /// A lone video for a lone episode asked for is that episode, whatever
+  /// its name says: you may have corrected the number when adding it.
+  Future<_Filed> _file(AnimeRequest r, Aria2Status st,
+      {bool move = false}) async {
     final files = [
       for (final f in st.files)
         if (f.selected && _isVideo(f.path) && f.length > 0) f
     ];
     final mediaId = r.mediaId;
+    var count = 0, kept = 0;
     for (final f in files) {
       final name = ReleaseName.parse(p.basename(f.path));
-      final ep = name.episode ??
-          (r.episodeList.length == 1 && files.length == 1
-              ? r.episodeList.single
-              : null);
+      final ep = r.episodeList.length == 1 && files.length == 1
+          ? r.episodeList.single
+          : name.episode;
       if (mediaId == null || ep == null) {
         _log.info('${r.id}: kept ${f.path}, no episode for it');
+        kept++;
         continue;
       }
       final title = safeName(await showTitle(mediaId) ?? r.title);
@@ -267,7 +391,9 @@ class AnimeDownloads {
         source: EpisodeSource.link,
         releaseName: p.basename(f.path),
       );
+      count++;
     }
+    return (count: count, kept: kept);
   }
 
   static Future<void> _moveFile(File src, String to) async {
@@ -284,50 +410,39 @@ class AnimeDownloads {
       .contains(p.extension(path).replaceFirst('.', '').toLowerCase());
 
   /// The files to download from a torrent: the video files of the episodes
-  /// asked for, or all its video files when none were named. A single video
-  /// file whose episode can't be read is taken for a single episode; one
-  /// named for another episode is not.
+  /// asked for, or all its video files when none were named. A torrent
+  /// with a single video is taken for a single episode asked for, whatever
+  /// its name says: you may have corrected the number when adding it.
   static List<Aria2File> pickFiles(List<Aria2File> files, List<int> wanted) {
     final videos = [for (final f in files) if (_isVideo(f.path)) f];
     if (wanted.isEmpty) return videos;
+    if (videos.length == 1 && wanted.length == 1) return videos;
     int? ep(Aria2File f) => ReleaseName.parse(p.basename(f.path)).episode;
-    final picked = [
+    return [
       for (final f in videos)
         if (ep(f) case final e? when wanted.contains(e)) f
     ];
-    if (picked.isEmpty &&
-        videos.length == 1 &&
-        wanted.length == 1 &&
-        ep(videos.single) == null) {
-      return videos;
-    }
-    return picked;
   }
 
   /// Stops a download here; you can start it again.
   Future<void> stop(String id) async {
-    final gid = _gids.remove(id);
-    _live.remove(id);
-    if (gid != null) await (await aria2()).remove(gid);
     await episodes.updateRequest(id, state: RequestState.stopped);
+    await _letGo(id);
     _liveC.add(liveNow);
   }
 
-  Future<void> retry(String id) => episodes.updateRequest(id,
-      state: RequestState.waiting, clearError: true);
+  /// Back in the queue, for any PC (see [EpisodeRepository.retryRequest]).
+  Future<void> retry(String id) => episodes.retryRequest(id);
 
   /// Stops it and takes it off the list; what was downloaded so far goes.
   Future<void> remove(String id) async {
-    if (_gids.containsKey(id)) await stop(id);
     await episodes.removeRequest(id);
-    final dir = Directory(_dir(id));
-    try {
-      if (await dir.exists()) await dir.delete(recursive: true);
-    } on FileSystemException {
-      // Left behind; harmless.
-    }
+    await _letGo(id);
+    _liveC.add(liveNow);
   }
 }
+
+typedef _Filed = ({int count, int kept});
 
 /// A show title as a folder and file name on Windows.
 String safeName(String s) {
