@@ -152,13 +152,18 @@ void main() {
   testWidgets('a submenu opens on hover and stays while you move into it',
       (tester) async {
     await pump(tester);
-    await tester.tapAt(const Offset(300, 200),
-        buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
-    await tester.pumpAndSettle();
-
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    // One mouse for the right click and the hover.
+    final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
     addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: tester.getCenter(find.text('Play')));
+    await mouse.addPointer(location: const Offset(300, 200));
+    await mouse.down(const Offset(300, 200));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Play'), findsOneWidget);
+
+    await mouse.moveTo(tester.getCenter(find.text('Play')));
+    await tester.pumpAndSettle();
     await mouse.moveTo(tester.getCenter(find.text('Subtitles')));
     await tester.pumpAndSettle();
     expect(find.text('English'), findsOneWidget);
