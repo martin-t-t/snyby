@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../anime/anime_links.dart' show animeNoticeKey;
 import '../../anime/anime_providers.dart';
 import '../../anime/episode_views.dart';
 import '../../anime/feeds.dart';
+import '../../anime/release_search.dart';
 import '../../app/theme.dart';
 import '../../core/format_bytes.dart';
 import '../../data/db/database.dart';
@@ -20,7 +22,6 @@ import '../widgets/uv_widgets.dart';
 import 'add_link.dart';
 import 'anime_widgets.dart';
 import 'feed_download.dart';
-import 'find_episodes.dart';
 
 final _log = Logger('anime');
 
@@ -78,13 +79,76 @@ class AnimeShowPage extends ConsumerWidget {
   }
 }
 
-class _Show extends ConsumerWidget {
+/// Each show's nyaa.si releases, kept while SnyBy runs (searched again
+/// after half an hour).
+final _browsers = <int, ReleaseBrowser>{};
+
+class _Show extends ConsumerStatefulWidget {
   const _Show({required this.show});
 
   final AnimeShow show;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Show> createState() => _ShowState();
+}
+
+class _ShowState extends ConsumerState<_Show> {
+  late ReleaseBrowser _browser;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.show.mediaId;
+    final old = _browsers[id];
+    // A new browser when the show changed on AniList (more episodes).
+    _browser = old != null && old.show.aired == widget.show.aired
+        ? old
+        : ReleaseBrowser(show: widget.show, fetch: fetchFeedOverHttp);
+    if (old != null && old != _browser) old.dispose();
+    _browsers[id] = _browser;
+    unawaited(_autoSearch());
+  }
+
+  /// Searches by itself once you've accepted the notice and the show has
+  /// aired.
+  Future<void> _autoSearch() async {
+    final b = _browser;
+    final fresh = b.startedAt != null &&
+        DateTime.now().difference(b.startedAt!) < const Duration(minutes: 30);
+    if (b.searching || fresh || (widget.show.aired ?? 0) < 1) return;
+    final repo = ref.read(repoProvider);
+    if (await repo.pref(animeNoticeKey) != '1') return;
+    await _search();
+  }
+
+  Future<void> _search() async {
+    final repo = ref.read(repoProvider);
+    final res = int.tryParse(await repo.pref(FeedService.resolutionKey) ?? '');
+    final group = await repo.pref(FeedService.groupKey(widget.show.mediaId));
+    await _browser.start(group: group, resolution: res ?? 1080);
+  }
+
+  Future<void> _searchAsked() async {
+    if (!await confirmAnimeNotice(context, ref)) return;
+    await _search();
+  }
+
+  Future<void> _pick(String key) async {
+    final g = [
+      for (final x in _browser.groups)
+        if (x.key == key) x
+    ].firstOrNull;
+    if (g != null && g.name != noGroup) {
+      await ref
+          .read(repoProvider)
+          .setPref(FeedService.groupKey(widget.show.mediaId), g.name);
+    }
+    await _browser.select(key);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final show = widget.show;
     final meta = [
       if (show.titleNative != null) show.titleNative!,
       if (show.title != show.titleRomaji) show.titleRomaji,
@@ -126,28 +190,54 @@ class _Show extends ConsumerWidget {
         ],
       ),
       const SizedBox(height: 28),
-      const SectionTitle('Episodes'),
-      const SizedBox(height: 8),
-      if (eps.isEmpty)
-        const MutedText('No episode has aired yet.')
-      else
-        for (final v in eps) EpisodeRow(show: show, view: v),
+      ListenableBuilder(
+        listenable: _browser,
+        builder: (context, _) {
+          final group = _browser.current;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  const SectionTitle('Episodes'),
+                  if ((show.aired ?? 0) > 0)
+                    _ReleasePicker(
+                      browser: _browser,
+                      onSearch: () => unawaited(_searchAsked()),
+                      onPick: (k) => unawaited(_pick(k)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (eps.isEmpty)
+                const MutedText('No episode has aired yet.')
+              else
+                for (final v in eps)
+                  EpisodeRow(
+                    show: show,
+                    view: v,
+                    group: group,
+                    release: group?.episodes[v.episode],
+                  ),
+            ],
+          );
+        },
+      ),
       const SizedBox(height: 20),
       UvCard(gap: 6, children: [
         const SectionTitle('Getting episodes'),
         MutedText(windows
-            ? 'From your feeds, your folders, a search on nyaa.si and links '
-                'you add. Nothing downloads until you click.'
+            ? 'From nyaa.si (pick a group above the episodes), your feeds, '
+                'your folders and links you add. Nothing downloads until you '
+                'click.'
             : 'Episodes play on your PC for now. A link you add here is '
                 'downloaded by your PC.'),
         const SizedBox(height: 6),
         Wrap(spacing: 10, runSpacing: 8, children: [
-          OutlinedButton.icon(
-            icon: const Icon(Icons.search_rounded, size: 18),
-            label: const Text('Find episodes'),
-            onPressed: () =>
-                unawaited(showFindEpisodesDialog(context, ref, show)),
-          ),
           OutlinedButton.icon(
             icon: const Icon(Icons.add_link_rounded, size: 18),
             label: const Text('Add a link'),
@@ -164,10 +254,20 @@ class _Show extends ConsumerWidget {
 
 /// One episode: its state, and Play, Download or its progress.
 class EpisodeRow extends ConsumerWidget {
-  const EpisodeRow({super.key, required this.show, required this.view});
+  const EpisodeRow(
+      {super.key,
+      required this.show,
+      required this.view,
+      this.group,
+      this.release});
 
   final AnimeShow show;
   final EpisodeView view;
+
+  /// The nyaa.si group picked above the episodes, and its release of this
+  /// episode.
+  final ReleaseGroup? group;
+  final GroupRelease? release;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -207,6 +307,9 @@ class EpisodeRow extends ConsumerWidget {
       EpisodeWhere.here || EpisodeWhere.elsewhere => _label(
           windows ? 'on another device' : 'on your PC', Inks.blue),
       EpisodeWhere.downloading => _Progress(v.request!),
+      EpisodeWhere.none || EpisodeWhere.offered
+          when release != null && group != null =>
+        _Release(mediaId: show.mediaId, group: group!, release: release!),
       EpisodeWhere.offered when windows => _Offer(v.offer!),
       EpisodeWhere.offered => _label('available · get it on your PC', Uv.muted),
       EpisodeWhere.none => _label(
@@ -249,6 +352,125 @@ class EpisodeRow extends ConsumerWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(fontSize: 12, color: color));
+}
+
+/// The group's release of an episode, and Download.
+class _Release extends ConsumerWidget {
+  const _Release(
+      {required this.mediaId, required this.group, required this.release});
+  final int mediaId;
+  final ReleaseGroup group;
+  final GroupRelease release;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final it = release.item;
+    final info = [
+      if (it.size != null) formatBytes(it.size!),
+      if (it.seeders != null) '${it.seeders} seeders',
+    ].join(' · ');
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(
+        child: Tooltip(
+          message: info.isEmpty ? it.title : '${it.title}\n$info',
+          child: Text(it.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Uv.muted)),
+        ),
+      ),
+      if (it.size != null) ...[
+        const SizedBox(width: 10),
+        Text(formatBytes(it.size!),
+            style: const TextStyle(fontSize: 12, color: Uv.muted)),
+      ],
+      const SizedBox(width: 10),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+        icon: const Icon(Icons.download_rounded, size: 16),
+        label: const Text('Download'),
+        onPressed: () => unawaited(confirmReleaseDownload(context, ref,
+            mediaId: mediaId, group: group, r: release)),
+      ),
+    ]);
+  }
+}
+
+/// Above the episodes: the nyaa.si group whose releases they show.
+class _ReleasePicker extends StatelessWidget {
+  const _ReleasePicker(
+      {required this.browser, required this.onSearch, required this.onPick});
+  final ReleaseBrowser browser;
+  final VoidCallback onSearch;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = browser;
+    const small = TextStyle(fontSize: 12, color: Uv.muted);
+    final again = IconButton(
+      tooltip: 'Search nyaa.si again',
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.refresh_rounded, size: 18),
+      onPressed: b.searching ? null : onSearch,
+    );
+    const spinner = SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2));
+    if (b.startedAt == null) {
+      return TextButton.icon(
+        icon: const Icon(Icons.search_rounded, size: 18),
+        label: const Text('Releases on nyaa.si'),
+        onPressed: onSearch,
+      );
+    }
+    if (b.groups.isEmpty) {
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        if (b.searching) ...[
+          spinner,
+          const SizedBox(width: 10),
+          const Text('Searching nyaa.si…', style: small),
+        ] else ...[
+          Flexible(
+            child: Text(b.problem ?? 'No single-episode release on nyaa.si',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: b.problem != null
+                    ? TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.error)
+                    : small),
+          ),
+          again,
+        ],
+      ]);
+    }
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (b.searching) ...[spinner, const SizedBox(width: 10)],
+      const Text('Releases from', style: small),
+      const SizedBox(width: 10),
+      Flexible(
+        child: DropdownButton<String>(
+          value: b.current?.key,
+          isDense: true,
+          underline: const SizedBox.shrink(),
+          style: const TextStyle(fontSize: 13, color: Uv.text),
+          items: [
+            for (final g in b.groups)
+              DropdownMenuItem(
+                  value: g.key,
+                  child: Text(g.label,
+                      maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (k) {
+            if (k != null) onPick(k);
+          },
+        ),
+      ),
+      again,
+    ]);
+  }
 }
 
 class _Progress extends ConsumerWidget {

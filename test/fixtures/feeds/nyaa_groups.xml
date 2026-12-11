@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shaped like nyaa.si's search RSS; every show, group and hash is made up.
+     Lanterns numbers from the show's first part (its 02 is AniList's 1). -->
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:nyaa="https://nyaa.si/xmlns/nyaa" version="2.0">
+  <channel>
+    <title>Nyaa - "Tidewater Signal Harbor Lights" - Torrent File RSS</title>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 05 (1080p) [AAAA0005].mkv</title>
+      <link>https://example.org/download/L5.torrent</link>
+      <nyaa:seeders>90</nyaa:seeders>
+      <nyaa:size>1.4 GiB</nyaa:size>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 05 (720p) [AAAB0005].mkv</title>
+      <link>https://example.org/download/L5-720.torrent</link>
+      <nyaa:seeders>20</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 04 (1080p) [AAAA0004].mkv</title>
+      <link>https://example.org/download/L4.torrent</link>
+      <nyaa:seeders>80</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 03 (1080p) [AAAA0003].mkv</title>
+      <link>https://example.org/download/L3.torrent</link>
+      <nyaa:seeders>70</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 02 (1080p) [AAAA0002].mkv</title>
+      <link>https://example.org/download/L2.torrent</link>
+      <nyaa:seeders>60</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 02v2 (1080p) [BBBB0002].mkv</title>
+      <link>https://example.org/download/L2v2.torrent</link>
+      <nyaa:seeders>10</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal: Harbor Lights - 01 (1080p) [AAAA0001].mkv</title>
+      <link>https://example.org/download/L1.torrent</link>
+      <nyaa:seeders>50</nyaa:seeders>
+    </item>
+    <item>
+      <title>Tidewater Signal S02E03 1080p WEB-DL AAC2.0 H.264-KELP (Tidewater Signal: Harbor Lights - 2nd STAGE, Multi-Subs)</title>
+      <link>https://example.org/download/K3.torrent</link>
+      <nyaa:seeders>30</nyaa:seeders>
+    </item>
+    <item>
+      <title>Tidewater Signal Harbor Lights - 02 [1080p][Weekly] [Driftwood]</title>
+      <link>https://example.org/download/D2.torrent</link>
+      <nyaa:seeders>5</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Tidal] Tidewater Signal: Harbor Lights - 01-04 (1080p) [Batch]</title>
+      <link>https://example.org/download/T-batch.torrent</link>
+      <nyaa:seeders>200</nyaa:seeders>
+    </item>
+  </channel>
+</rss>
