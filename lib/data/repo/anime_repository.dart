@@ -54,6 +54,12 @@ class AnimeRepository {
         ..orderBy([(s) => OrderingTerm.desc(s.updatedAt)]))
       .watch();
 
+  /// Every show SnyBy knows, on the list or not (titles for files of a
+  /// show you've finished or dropped).
+  Stream<List<AnimeShow>> watchAllShows() => (db.select(db.animeShows)
+        ..where((s) => s.deleted.equals(false)))
+      .watch();
+
   Stream<AnimeShow?> watchShow(int mediaId) => (db.select(db.animeShows)
         ..where((s) => s.id.equals('$mediaId') & s.deleted.equals(false)))
       .watchSingleOrNull();

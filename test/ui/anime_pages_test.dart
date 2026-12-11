@@ -3,13 +3,16 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show FilledButton;
 import 'package:snyby/anime/anilist.dart';
 import 'package:snyby/anime/anime_providers.dart';
+import 'package:snyby/anime/episode_views.dart';
 import 'package:snyby/app/app.dart';
 import 'package:snyby/app/part.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
+import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/providers.dart';
 import 'package:snyby/ui/anime/anime_widgets.dart';
 import 'package:snyby/ui/anime/show_page.dart';
@@ -140,12 +143,133 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Episodes'), findsOneWidget);
     final list = find.byType(Scrollable).last;
-    await tester.scrollUntilVisible(find.text('Episode 6'), 100,
+    await tester.scrollUntilVisible(find.text('Ep 6'), 100,
         scrollable: list);
     expect(find.text('up next'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Episode 8'), 100,
+    await tester.scrollUntilVisible(find.text('Ep 8'), 100,
         scrollable: list);
     expect(find.text('not aired yet'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  test('the status icon marks watched in SnyBy only', () {
+    EpisodeView view(int e, {bool watchedHere = false}) => episodeViews(
+          show: show(progress: 2, next: 6),
+          deviceId: 'pc',
+          positions: [
+            if (watchedHere)
+              AnimeWatchData(
+                  id: '1|$e',
+                  hlc: '',
+                  deleted: false,
+                  mediaId: 1,
+                  episode: e,
+                  positionMs: 0,
+                  durationMs: 0,
+                  watchedHere: true,
+                  playedAt: 0),
+          ],
+        )[e - 1];
+    // Watched on AniList: SnyBy can't undo it.
+    expect(watchedToggle(view(1)), WatchedToggle.none);
+    expect(watchedToggle(view(4)), WatchedToggle.mark);
+    expect(watchedToggle(view(4, watchedHere: true)), WatchedToggle.unmark);
+    // Not aired yet.
+    expect(watchedToggle(view(6)), WatchedToggle.none);
+  });
+
+  testWidgets('an episode is marked watched, then not', (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    await tester.runAsync(() async {
+      final a = AnimeRepository(s.repo);
+      await a.setUserName('kaito');
+      await a.saveWatching(
+          await AniListClient(transport: FakeTransport([ok(_watching)]))
+              .watching('kaito'));
+    });
+    await pumpAnime(tester, s, answers: [ok(_watching)]);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tidewater Signal'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('Ep 6'), 100, scrollable: list);
+    const mark = 'Mark as watched (in SnyBy only)';
+    final marks = find.byTooltip(mark).evaluate().length;
+    expect(marks, greaterThan(0));
+    expect(find.byTooltip('Mark as not watched'), findsNothing);
+
+    await tester.tap(find.byTooltip(mark).first);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Mark as not watched'), findsOneWidget);
+    final eps = EpisodeRepository(s.repo);
+    final marked = (await tester.runAsync(
+        () => eps.watchAllPositions().first))!;
+    expect(marked.single.watchedHere, isTrue);
+
+    await tester.tap(find.byTooltip('Mark as not watched'));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Mark as not watched'), findsNothing);
+    expect(find.byTooltip(mark).evaluate().length, marks);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('Downloaded lists the files here and removes one',
+      (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    final dir = Directory.systemTemp.createTempSync('snyby_dl_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final eps = EpisodeRepository(s.repo);
+    final paths = [
+      for (final e in [1, 2])
+        (File('${dir.path}/ep$e.mkv')..writeAsBytesSync(List.filled(2048, 0)))
+            .path,
+    ];
+    await tester.runAsync(() async {
+      for (var i = 0; i < paths.length; i++) {
+        await eps.addEpisodeFile(
+            mediaId: 4242, episode: i + 1, path: paths[i], size: 2048,
+            source: EpisodeSource.feed, releaseName: '[G] Thing - 0${i + 1}');
+      }
+    });
+    await pumpAnime(tester, s);
+    await tester.tap(find.text('Downloaded').first);
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('Show 4242'), findsOneWidget);
+    expect(find.text('[G] Thing - 01'), findsOneWidget);
+    expect(find.text('[G] Thing - 02'), findsOneWidget);
+    expect(find.text('Remove all'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remove').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove episode 1 of Show 4242?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 20 && File(paths[0]).existsSync(); i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(File(paths[0]).existsSync(), isFalse);
+    expect(File(paths[1]).existsSync(), isTrue);
+    expect(find.text('[G] Thing - 01'), findsNothing);
+    expect(find.text('[G] Thing - 02'), findsOneWidget);
+    final left = (await tester.runAsync(() => eps.filesHere()))!;
+    expect([for (final f in left) f.episode], [2]);
     await disposeTestServices(tester, s);
   });
 }
