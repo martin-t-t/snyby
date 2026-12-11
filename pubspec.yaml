@@ -70,7 +70,8 @@ dependencies:
   window_manager: ^0.5.0
   youtube_explode_dart: ^3.1.0
   # Anime release feeds (0.7.1): RSS 2.0.
-  xml: ^7.2.0
+  # youtube_explode_dart still needs 6.x.
+  xml: ">=6.1.0 <8.0.0"
 dev_dependencies:
   flutter_test:
     sdk: flutter
