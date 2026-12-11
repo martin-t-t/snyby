@@ -5,6 +5,8 @@ import '../../anime/anime_providers.dart';
 import '../../anime/feeds.dart';
 import '../../anime/release_search.dart';
 import '../../core/format_bytes.dart';
+import '../../data/db/database.dart';
+import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 
 /// Asks before a feed's release is downloaded (a click shouldn't start
@@ -115,6 +117,65 @@ Future<bool> confirmReleaseDownload(BuildContext context, WidgetRef ref,
   if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text('$what added to Downloads')));
+  }
+  return true;
+}
+
+/// Asks before a batch found on nyaa.si is downloaded for [show], then adds
+/// it to the queue. Returns whether it was added.
+Future<bool> confirmBatchDownload(
+    BuildContext context, WidgetRef ref, AnimeShow show, BatchRelease b) async {
+  final aired = show.aired ?? 0;
+  final details = [
+    b.range,
+    if (b.release.resolution != null) '${b.release.resolution}p',
+    if (b.item.size != null) formatBytes(b.item.size!),
+    if (b.item.seeders != null) '${b.item.seeders} seeders',
+    'from ${b.group} on nyaa.si',
+  ].join(' · ');
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Download this batch?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(b.item.title),
+          const SizedBox(height: 8),
+          Text(details),
+          const SizedBox(height: 8),
+          Text(b.episodes.isEmpty
+              ? 'Every episode in it is filed by the number in its name.'
+              : 'Each episode in it is filed by the number in its name.'),
+          if (b.episodes.isNotEmpty && aired > 0 && b.episodes.last > aired) ...[
+            const SizedBox(height: 8),
+            Text('It goes up to episode ${b.episodes.last}, past this '
+                'show\'s $aired: it may count from an earlier part.'),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+        FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Download')),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  await ref.read(episodeRepoProvider).addRequest(
+        kind: b.item.kind,
+        link: b.item.link,
+        title: b.item.title,
+        mediaId: show.mediaId,
+        episodes: b.episodes,
+      );
+  if (context.mounted) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Batch added to Downloads')));
   }
   return true;
 }

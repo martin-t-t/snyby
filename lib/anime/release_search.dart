@@ -24,12 +24,15 @@ String searchWords(String title) {
   return words.isEmpty ? t : words.join(' ');
 }
 
-/// nyaa.si's search as RSS, in Anime › English-translated, no filter.
-Uri nyaaSearchUrl(String words) => Uri.https('nyaa.si', '/', {
+/// nyaa.si's search as RSS, in Anime › English-translated, no filter;
+/// newest first, or [bySeeders] (batches, often older, come up then).
+Uri nyaaSearchUrl(String words, {bool bySeeders = false}) =>
+    Uri.https('nyaa.si', '/', {
       'page': 'rss',
       'q': words,
       'c': '1_2',
       'f': '0',
+      if (bySeeders) ...{'s': 'seeders', 'o': 'desc'},
     });
 
 /// The group that made a release: `[Group]` in front, else `[Group]` at
@@ -88,6 +91,62 @@ class ReleaseGroup {
       episodes.values.fold(0, (n, e) => n + (e.item.seeders ?? 0));
 }
 
+/// A release of several episodes: a range ("01-12"), a season pack
+/// ("S01") or a complete series.
+class BatchRelease {
+  const BatchRelease(this.item, this.release, this.group);
+  final FeedItem item;
+  final ReleaseName release;
+  final String group;
+
+  /// The episodes it says it holds, by its own numbers; empty when it
+  /// doesn't say (a season pack, "Complete").
+  List<int> get episodes => release.episodeEnd != null ? release.episodes : const [];
+
+  String get range => episodes.isEmpty
+      ? 'all episodes'
+      : 'episodes ${episodes.first}–${episodes.last}';
+}
+
+final _packWord = RegExp(
+    r'\bS\d{1,2}\b(?!\s?E\d)|\bseason\s*\d|\bcomplete\b|\bbatch\b',
+    caseSensitive: false);
+
+/// Whether [r] is a release of several episodes.
+bool isBatch(ReleaseName r) =>
+    r.batch ||
+    r.episodeEnd != null ||
+    (r.episode == null && _packWord.hasMatch(r.raw));
+
+/// The batches of [show] among [items], most seeders first (at most
+/// [max]). A Season 2 show leaves out other seasons' packs.
+List<BatchRelease> batchReleases({
+  required AnimeShow show,
+  required Iterable<FeedItem> items,
+  int max = 6,
+}) {
+  final season = showSeason(show);
+  final titles = [
+    ShowTitles(show.mediaId, [
+      show.titleRomaji,
+      if (show.titleEnglish != null) show.titleEnglish!,
+      ...show.synonymList,
+    ])
+  ];
+  final seen = <String>{};
+  final out = <BatchRelease>[
+    for (final it in items)
+      if (seen.add(it.link))
+        if (ReleaseName.parse(it.title) case final r
+            when isBatch(r) &&
+                (season == null ||
+                    r.season == season ||
+                    matchShow(r, titles) == show.mediaId))
+          BatchRelease(it, r, releaseGroup(r) ?? noGroup),
+  ]..sort((a, b) => (b.item.seeders ?? 0).compareTo(a.item.seeders ?? 0));
+  return out.take(max).toList();
+}
+
 /// The name groups give releases without one.
 const noGroup = 'No group';
 
@@ -129,7 +188,7 @@ List<ReleaseGroup> groupReleases({
   final names = <String, (String, int?)>{};
   for (final it in items) {
     final r = ReleaseName.parse(it.title);
-    if (r.episode == null || r.batch || r.episodeEnd != null) continue;
+    if (r.episode == null || isBatch(r)) continue;
     // A show's Season 2: another season's releases are not of it.
     if (season != null &&
         r.season != season &&
@@ -203,6 +262,9 @@ class ReleaseBrowser extends ChangeNotifier {
   bool searching = false;
   String? problem;
   List<ReleaseGroup> groups = const [];
+
+  /// Batches of every group, most seeders first.
+  List<BatchRelease> batches = const [];
   String? selected;
   int? resolution;
 
@@ -219,8 +281,8 @@ class ReleaseBrowser extends ChangeNotifier {
     return null;
   }
 
-  Future<List<FeedItem>> _search(String words) async =>
-      parseFeed(await fetch(nyaaSearchUrl(words)));
+  Future<List<FeedItem>> _search(String words, {bool bySeeders = false}) async =>
+      parseFeed(await fetch(nyaaSearchUrl(words, bySeeders: bySeeders)));
 
   void _take(List<FeedItem> items) {
     for (final it in items) {
@@ -228,6 +290,7 @@ class ReleaseBrowser extends ChangeNotifier {
     }
     groups =
         groupReleases(show: show, items: _items.values, resolution: resolution);
+    batches = batchReleases(show: show, items: _items.values);
   }
 
   /// Finds the groups, and shows [group] (the one you used last for this
@@ -240,6 +303,7 @@ class ReleaseBrowser extends ChangeNotifier {
     _items.clear();
     _deep.clear();
     groups = const [];
+    batches = const [];
     selected = null;
     _notify();
     try {
@@ -250,8 +314,15 @@ class ReleaseBrowser extends ChangeNotifier {
       for (final words in tries) {
         _words = words;
         _take(await _search(words));
-        if (groups.isNotEmpty) break;
+        if (groups.isNotEmpty || batches.isNotEmpty) break;
       }
+      // The most shared releases: batches, often older than the newest 75.
+      try {
+        _take(await _search(_words, bySeeders: true));
+      } on FeedProblem {
+        // The newest are enough.
+      }
+      _notify();
       final g = group?.toLowerCase();
       final pick = [
         for (final x in groups)
