@@ -3,6 +3,14 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.2 — 11 December 2026
+- Sync: changes from a device whose clock is more than a day off are no longer lost; they arrive once the clocks agree. A device you unpaired can be paired again, and syncs again everywhere.
+- Anime downloads across devices: Stop and Remove from the iPhone now stop the download on the PC, and the PC's progress no longer undoes them. A feed you turn off stays off.
+- The PC's download queue: downloads resume after aria2 restarts; two PCs no longer run the same download; Try again lets any PC take it. A download that filed no episode says so and keeps its files.
+- A release with a single video is filed as the episode you gave, whatever its file name says. Episode files you delete are forgotten, and feeds offer them again.
+- The episode player: Esc leaves full screen, then the player; the keys and Skip work in full screen; an episode that can't be opened says why instead of spinning.
+- An episode you finish in SnyBy moves your next episode on. Seeding settings apply at once. Download and Get from a feed ask first.
+
 ## 0.7.1 — 11 December 2026
 - Anime episodes on the PC: SnyBy plays them in its own player, full window. It remembers where you stopped and your subtitle and audio choice for each show, offers to skip openings and endings when the file marks them, and pauses your music.
 - Add the folders where you keep anime (Settings › Anime folders): SnyBy reads the file names, matches them to your shows and plays them where they are. Files it can't place wait for you to choose the show.
