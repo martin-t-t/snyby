@@ -72,6 +72,9 @@ dependencies:
   # Anime release feeds (0.7.1): RSS 2.0.
   # youtube_explode_dart still needs 6.x.
   xml: ">=6.1.0 <8.0.0"
+  # The iPhone's own torrent engine (0.7.10), pure Dart.
+  dtorrent_task_v2: 0.6.0
+  b_encode_decode: ^1.0.5
 dev_dependencies:
   flutter_test:
     sdk: flutter

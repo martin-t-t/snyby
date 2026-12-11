@@ -63,6 +63,22 @@ class AnimeSettingsCard extends ConsumerWidget {
                 'anilist.co', '/user/${Uri.encodeComponent(user)}/animelist'))),
           ),
       ],
+      if (Platform.isIOS && ref.watch(animeTorrentsProvider) != null)
+        CardRow(
+          label: 'Download on this iPhone',
+          sub: 'On: the episodes you ask for here download on the iPhone, '
+              'while SnyBy is open, and it shares parts of them with other '
+              'people as it downloads. Off: your PC downloads them.',
+          trailing: Switch(
+            value: ref.watch(onPhoneProvider).value ?? true,
+            onChanged: (v) async {
+              await ref
+                  .read(repoProvider)
+                  .setPref(PhoneDownloadPrefs.key, v ? '1' : '0');
+              ref.invalidate(onPhoneProvider);
+            },
+          ),
+        ),
     ]);
   }
 }
