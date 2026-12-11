@@ -22,20 +22,17 @@ import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 import '../window_frame.dart';
 import '../../anime/episode_copy.dart';
+import 'player_menu.dart';
 import 'subtitle_look.dart';
 
 /// Device prefs keeping your track choices per show.
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
 String audioPrefKey(int mediaId) => 'anime_audio_$mediaId';
 
-/// Device pref: '1' when episodes open in full window (the sidebar
-/// hidden), as before 0.7.8.
-const fullWindowKey = 'anime_full_window';
-
 /// Plays one episode inside the app, next to the sidebar, or in full
-/// window (0.7.8; plan 0.7.1, Task 4; spec §6): English
-/// subtitles and Japanese audio first, skip the opening and ending, where
-/// you are saved, and back to the show page at the end.
+/// screen over everything (0.7.8; plan 0.7.1, Task 4; spec §6): English
+/// subtitles and Japanese audio first, where you are saved, and back to
+/// the show page at the end.
 class EpisodePlayerPage extends ConsumerStatefulWidget {
   const EpisodePlayerPage(
       {super.key, required this.mediaId, required this.episode});
@@ -52,16 +49,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   VideoController? _video;
   late final PositionSaver _saver;
   final _subs = <StreamSubscription<Object?>>[];
-  List<Chapter> _chapters = const [];
-  SkipOffer? _skip;
   String? _error;
   bool _tracksPicked = false;
   bool _closing = false;
   bool _keepFullscreen = false;
-
-  /// The video fills the window, the sidebar hidden (see
-  /// [WindowFrame.immersive]); full screen does it too.
-  bool _fullWindow = false;
   GoRouter? _router;
 
   /// Settings chosen in the menus.
@@ -73,7 +64,12 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   bool _help = false;
   String? _flash;
   Timer? _osdTimer;
-  final _rightMenu = MenuController();
+
+  /// The settings menu: the gear and the right click open the same one.
+  final _menu = MenuController();
+  final _menuHost = GlobalKey<PlayerMenuHostState>();
+  final _firstItemFocus = FocusNode(debugLabel: 'player menu');
+  final _pageFocus = FocusNode(debugLabel: 'episode player');
 
   int get _id => widget.mediaId;
 
@@ -89,7 +85,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
             ended: ended);
       },
     );
-    WindowFrame.fullscreen.addListener(_syncImmersive);
+    WindowFrame.fullscreen.addListener(_fullscreenChanged);
     unawaited(_openSafely());
   }
 
@@ -122,15 +118,16 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     _syncImmersive();
   }
 
-  void _syncImmersive() {
-    WindowFrame.immersive.value =
-        !_away && !_closing && (_fullWindow || WindowFrame.fullscreen.value);
+  void _fullscreenChanged() {
+    _syncImmersive();
+    // The menu's Full screen item.
+    if (mounted) setState(() {});
   }
 
-  Future<void> _toggleFullWindow() async {
-    setState(() => _fullWindow = !_fullWindow);
-    _syncImmersive();
-    await ref.read(repoProvider).setPref(fullWindowKey, _fullWindow ? '1' : '0');
+  /// Full screen shows the video alone: no sidebar, bars or players.
+  void _syncImmersive() {
+    WindowFrame.immersive.value =
+        !_away && !_closing && WindowFrame.fullscreen.value;
   }
 
   /// Opens the episode; any failure shows a message, never an endless
@@ -177,8 +174,6 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
     _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
-    _fullWindow = await repo.pref(fullWindowKey) == '1';
-    _syncImmersive();
     final next = await eps.fileHere(_id, widget.episode + 1);
     _hasNext = next != null && File(next.path).existsSync();
     if (!mounted) return;
@@ -207,10 +202,6 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       ..add(player.stream.position.listen((p) {
         final len = player.state.duration;
         _saver.onPosition(p, len);
-        final s = skipAt(_chapters, p, len);
-        if (s?.kind != _skip?.kind || s?.to != _skip?.to) {
-          setState(() => _skip = s);
-        }
       }))
       ..add(player.stream.playing.listen((playing) {
         if (!playing) unawaited(_saver.flush());
@@ -226,8 +217,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         : await player.stream.duration
             .firstWhere((d) => d > Duration.zero)
             .timeout(const Duration(seconds: 15), onTimeout: () => Duration.zero);
-    _chapters = await _readChapters(player);
-    _saver.chapters = _chapters;
+    _saver.chapters = await _readChapters(player);
     if (last != null) {
       final at = resumeAt(last.positionMs, last.durationMs);
       if (at > Duration.zero && at < len) await player.seek(at);
@@ -332,26 +322,26 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   Future<void> _toggleFullscreen() => WindowFrame.setFullscreen(!_full);
 
-  /// Esc leaves full screen first, then full window, then the player.
+  /// Esc closes the menu first, then leaves full screen, then the player.
   void _escape() {
-    if (_full) {
+    if (_menu.isOpen) {
+      _menu.close();
+    } else if (_full) {
       unawaited(WindowFrame.setFullscreen(false));
-    } else if (_fullWindow) {
-      unawaited(_toggleFullWindow());
     } else {
       unawaited(_close());
     }
   }
 
-  /// Double-click toggles full screen. A [Listener] sees the clicks without
+  /// A right click opens the settings menu where you clicked; a
+  /// double-click toggles full screen. A [Listener] sees the clicks without
   /// taking them from the controls.
   DateTime? _lastDown;
   void _onPointerDown(PointerDownEvent e) {
     if (e.buttons == kSecondaryMouseButton) {
-      _rightMenu.open(position: e.localPosition);
+      _menuHost.currentState?.openAt(e.localPosition);
       return;
     }
-    if (_rightMenu.isOpen) _rightMenu.close();
     if (e.buttons != kPrimaryMouseButton) return;
     final now = DateTime.now();
     final last = _lastDown;
@@ -366,7 +356,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   @override
   void dispose() {
     _osdTimer?.cancel();
-    WindowFrame.fullscreen.removeListener(_syncImmersive);
+    _firstItemFocus.dispose();
+    _pageFocus.dispose();
+    WindowFrame.fullscreen.removeListener(_fullscreenChanged);
     _router?.routerDelegate.removeListener(_routeChanged);
     if (!_keepFullscreen) {
       unawaited(WindowFrame.setFullscreen(false));
@@ -505,11 +497,6 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     _osd('Picture: $label');
   }
 
-  Future<void> _skipNow() async {
-    final s = _skip;
-    if (s != null) await _player?.seek(s.to);
-  }
-
   Future<void> _frameStep({bool back = false}) async {
     final p = _player;
     if (p == null) return;
@@ -586,16 +573,12 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         const SingleActivator(LogicalKeyboardKey.keyF): () =>
             unawaited(_toggleFullscreen()),
         const SingleActivator(LogicalKeyboardKey.escape): _escape,
-        const SingleActivator(LogicalKeyboardKey.keyW): () =>
-            unawaited(_toggleFullWindow()),
         const SingleActivator(LogicalKeyboardKey.keyV): _cycleSubtitle,
         const SingleActivator(LogicalKeyboardKey.keyB): _cycleAudio,
         const SingleActivator(LogicalKeyboardKey.keyG): () =>
             unawaited(_setSubDelay(_subDelay - 0.1)),
         const SingleActivator(LogicalKeyboardKey.keyH): () =>
             unawaited(_setSubDelay(_subDelay + 0.1)),
-        const SingleActivator(LogicalKeyboardKey.keyO): () =>
-            unawaited(_skipNow()),
         const SingleActivator(LogicalKeyboardKey.keyN): () =>
             unawaited(_nextEpisode()),
         const SingleActivator(LogicalKeyboardKey.keyS): () =>
@@ -629,12 +612,18 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                 : CallbackShortcuts(
                     bindings: _keys(title),
                     child: Focus(
+                      focusNode: _pageFocus,
                       autofocus: true,
                       child: Stack(children: [
                         Positioned.fill(
-                          child: MenuAnchor(
-                            controller: _rightMenu,
+                          child: PlayerMenuHost(
+                            key: _menuHost,
+                            controller: _menu,
                             style: _menuStyle,
+                            firstItemFocus: _firstItemFocus,
+                            onClose: () {
+                              if (!_closing) _pageFocus.requestFocus();
+                            },
                             menuChildren: _menuItems(title),
                             child: Listener(
                               onPointerDown: _onPointerDown,
@@ -668,17 +657,6 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                               child: Center(child: _Osd(_flash!)),
                             ),
                           ),
-                        if (_skip != null)
-                          Positioned(
-                            right: 36,
-                            bottom: 110,
-                            child: FilledButton.tonal(
-                              onPressed: () => unawaited(_skipNow()),
-                              child: Text(_skip!.kind == SkipKind.opening
-                                  ? 'Skip opening ›'
-                                  : 'Skip ending ›'),
-                            ),
-                          ),
                         if (_help)
                           Positioned.fill(
                             child: _KeysHelp(
@@ -701,7 +679,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   static const _hint = TextStyle(color: Color(0xFFB9B4C6), fontSize: 13);
 
-  /// One menu, for the settings button and the right click (VLC-like).
+  /// One menu, for the settings button and the right click (VLC-like); see
+  /// [PlayerMenuHost].
   List<Widget> _menuItems(String title) {
     final p = _player;
     if (p == null) return const [];
@@ -750,6 +729,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
     return [
       MenuItemButton(
+        focusNode: _firstItemFocus,
         leadingIcon:
             Icon(p.state.playing ? Icons.pause : Icons.play_arrow, size: 18),
         shortcut: const SingleActivator(LogicalKeyboardKey.space),
@@ -846,14 +826,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           child: Text('Episode ${widget.episode + 1}'),
         ),
       MenuItemButton(
-        leadingIcon: Icon(
-            _fullWindow
-                ? Icons.close_fullscreen_rounded
-                : Icons.open_in_full_rounded,
-            size: 18),
-        shortcut: const SingleActivator(LogicalKeyboardKey.keyW),
-        onPressed: () => unawaited(_toggleFullWindow()),
-        child: Text(_fullWindow ? 'Show the sidebar' : 'Full window'),
+        leadingIcon:
+            Icon(_full ? Icons.fullscreen_exit : Icons.fullscreen, size: 18),
+        shortcut: const SingleActivator(LogicalKeyboardKey.keyF),
+        onPressed: () => unawaited(_toggleFullscreen()),
+        child: Text(_full ? 'Leave full screen' : 'Full screen'),
       ),
       MenuItemButton(
         leadingIcon: const Icon(Icons.keyboard_outlined, size: 18),
@@ -911,13 +888,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
               icon: const Icon(Icons.skip_next),
               onPressed: () => unawaited(_nextEpisode()),
             ),
-          MenuAnchor(
-            style: _menuStyle,
-            alignmentOffset: const Offset(-200, 8),
-            menuChildren: _menuItems(title),
-            builder: (context, menu, _) => MaterialCustomButton(
+          PlayerMenuButton(
+            builder: (context, onPressed) => MaterialCustomButton(
               icon: const Icon(Icons.settings_outlined),
-              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              onPressed: onPressed,
             ),
           ),
           ValueListenableBuilder(
@@ -946,7 +920,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         bottomButtonBarMargin: const EdgeInsets.symmetric(horizontal: 16),
         shiftSubtitlesOnControlsVisibilityChange: true,
         // Full screen is the window's own (see [WindowFrame.setFullscreen]),
-        // so this page, its keys and the Skip button stay on screen.
+        // so this page, its keys and its menu stay on screen.
         toggleFullscreenOnDoublePress: false,
         // Our own keys are above (? lists them).
         keyboardShortcuts: const {},
@@ -996,20 +970,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
               icon: const Icon(Icons.skip_next),
               onPressed: () => unawaited(_nextEpisode()),
             ),
-          MenuAnchor(
-            style: _menuStyle,
-            alignmentOffset: const Offset(-200, 8),
-            menuChildren: _menuItems(title),
-            builder: (context, menu, _) => MaterialDesktopCustomButton(
+          PlayerMenuButton(
+            builder: (context, onPressed) => MaterialDesktopCustomButton(
               icon: const Icon(Icons.settings_outlined),
-              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              onPressed: onPressed,
             ),
-          ),
-          MaterialDesktopCustomButton(
-            icon: Icon(_fullWindow
-                ? Icons.close_fullscreen_rounded
-                : Icons.open_in_full_rounded),
-            onPressed: () => unawaited(_toggleFullWindow()),
           ),
           ValueListenableBuilder(
             valueListenable: WindowFrame.fullscreen,
@@ -1052,17 +1017,16 @@ const playerKeys = <(String, String)>[
   ('Ctrl + ←  →', '1 min'),
   ('↑  ↓', 'Volume'),
   ('M', 'Mute'),
-  ('F  ·  Esc', 'Full screen, leave'),
-  ('W', 'Full window (hide the sidebar)'),
+  ('F  ·  Double-click', 'Full screen, or leave it'),
+  ('Esc', 'Leave full screen, then the player'),
   ('V', 'Next subtitles'),
   ('B', 'Next audio track'),
   ('G  ·  H', 'Subtitles earlier or later'),
   ('[  ]  ·  =', 'Slower, faster, normal speed'),
-  ('O', 'Skip the opening or ending'),
   ('N', 'Next episode'),
   ('S', 'Screenshot'),
   (',  .', 'Frame by frame'),
-  ('Right click', 'All the settings'),
+  ('Right click  ·  ⚙', 'All the settings'),
 ];
 
 class _KeysHelp extends StatelessWidget {

@@ -1,5 +1,5 @@
 /// What the episode player decides, without libmpv (plan 0.7.1, Task 4;
-/// spec §6): which subtitle and audio tracks, when to offer a skip, and
+/// spec §6): which subtitle and audio tracks, when the ending starts, and
 /// when to save where you are.
 library;
 
@@ -111,44 +111,15 @@ class Chapter {
   final Duration start;
 }
 
-enum SkipKind { opening, ending }
-
-/// A skip the player can offer now: what it skips and where it lands.
-class SkipOffer {
-  const SkipOffer(this.kind, this.to);
-  final SkipKind kind;
-  final Duration to;
-}
-
-final _op = RegExp(r'^(op|opening|intro)\b|\bopening\b', caseSensitive: false);
-final _ed = RegExp(r'^(ed|ending|outro|credits)\b|\bending\b',
+final _ending = RegExp(r'^(ed|ending|outro|credits)\b|\bending\b',
     caseSensitive: false);
 
-SkipKind? chapterKind(String title) {
-  final t = title.trim();
-  if (_op.hasMatch(t)) return SkipKind.opening;
-  if (_ed.hasMatch(t)) return SkipKind.ending;
-  return null;
-}
-
-/// The skip to offer at [position], if it is inside an opening or an
-/// ending chapter. An ending skips to the next chapter, or to the end.
-SkipOffer? skipAt(List<Chapter> chapters, Duration position, Duration length) {
-  final sorted = [...chapters]..sort((a, b) => a.start.compareTo(b.start));
-  for (var i = 0; i < sorted.length; i++) {
-    final c = sorted[i];
-    final end = i + 1 < sorted.length ? sorted[i + 1].start : length;
-    if (position < c.start || position >= end) continue;
-    final k = chapterKind(c.title);
-    if (k == null) return null;
-    return SkipOffer(k, end);
-  }
-  return null;
-}
+/// Whether a chapter is the ending (ED, Ending, Outro, Credits).
+bool isEndingChapter(String title) => _ending.hasMatch(title.trim());
 
 /// Whether the ending chapter has started (the episode counts as watched).
-bool endingStarted(List<Chapter> chapters, Duration position) => chapters.any(
-    (c) => chapterKind(c.title) == SkipKind.ending && position >= c.start);
+bool endingStarted(List<Chapter> chapters, Duration position) =>
+    chapters.any((c) => isEndingChapter(c.title) && position >= c.start);
 
 // ---------------------------------------------------------------- positions
 
