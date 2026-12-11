@@ -36,12 +36,15 @@ class HttpAria2Rpc implements Aria2Rpc {
         .postUrl(Uri(scheme: 'http', host: '127.0.0.1', port: port, path: '/jsonrpc'))
         .timeout(const Duration(seconds: 10));
     req.headers.contentType = ContentType.json;
-    req.write(jsonEncode({
+    // With its length: aria2 can't read a chunked body ("Parse error.").
+    final body = utf8.encode(jsonEncode({
       'jsonrpc': '2.0',
       'id': '${++_id}',
       'method': method,
       'params': ['token:$secret', ...params],
     }));
+    req.contentLength = body.length;
+    req.add(body);
     final res = await req.close().timeout(const Duration(seconds: 30));
     final body = await res.transform(utf8.decoder).join();
     final Object? j;
@@ -352,6 +355,7 @@ class Aria2Daemon {
       }
     }));
     final client = Aria2Client(_rpcFactory(port, secret));
+    Object? last;
     for (var i = 0; i < 50; i++) {
       if (_process == null) break;
       try {
@@ -359,14 +363,26 @@ class Aria2Daemon {
         _log.info('aria2c $v on port $port');
         _client = client;
         return client;
-      } on Object {
+      } on Aria2Exception catch (e) {
+        // aria2 answered, but not as asked: waiting won't help.
+        last = e;
+        break;
+      } on Object catch (e) {
+        last = e;
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
     }
     proc.kill();
     _process = null;
+    final said = [
+      for (final l in _output)
+        if (l.trim().isNotEmpty) l.trim()
+    ];
+    final why = last is Aria2Exception ? last.message : last?.toString();
+    _log.warning('aria2c did not answer: $why'
+        '${said.isEmpty ? '' : ' | ${said.last}'}');
     throw Aria2Exception('aria2c did not start'
-        '${_output.isEmpty ? '' : ': ${_output.last}'}');
+        '${why != null ? ': $why' : said.isEmpty ? '' : ': ${said.last}'}');
   }
 
   /// Applies new limits to the running aria2c.
