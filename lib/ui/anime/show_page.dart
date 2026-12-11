@@ -13,6 +13,7 @@ import '../../app/theme.dart';
 import '../../core/format_bytes.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
+import '../../data/repo/episode_repository.dart';
 import '../../providers.dart';
 import '../widgets/track_list.dart' show formatDuration;
 import '../widgets/uv_widgets.dart';
