@@ -3,6 +3,13 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.0 — 11 December 2026
+- SnyBy has parts now, one per circle of the icon: Music, Anime, and TV & Series (coming later). Pick one at the first start; switch any time from the circles at the top of the sidebar, Ctrl+1 and Ctrl+2 on the PC, or the circles at the top of each page on the iPhone.
+- Anime: add your AniList username and SnyBy shows your Watching list, with the episode you're on, how many are out and when the next airs. Shows with episodes to watch come first.
+- Each show has a page with its episodes: watched, up next, aired and not aired yet.
+- Settings › Anime: your username, Refresh and Disconnect. The username and list are shared with your other devices.
+- SnyBy only reads your public AniList list. It never signs in, and contacts AniList only when you've set a username.
+
 ## 0.6.2 — 11 December 2026
 - The equalizer works again: presets that boost a band had no effect.
 - Skipping a song with the equalizer on no longer races through the whole library.
