@@ -20,6 +20,20 @@ class WindowFrame extends StatelessWidget {
   /// Set once the system title bar is hidden ([hideSystemTitleBar]).
   static bool enabled = false;
 
+  /// Full screen (the episode player): the title bar is hidden.
+  static final fullscreen = ValueNotifier(false);
+
+  /// Puts the window in or out of full screen.
+  static Future<void> setFullscreen(bool on) async {
+    if (fullscreen.value == on) return;
+    try {
+      await windowManager.setFullScreen(on);
+      fullscreen.value = on;
+    } on Object catch (e) {
+      _log.warning('full screen unavailable: $e');
+    }
+  }
+
   static const height = 32.0;
 
   /// Hides Windows' title bar; on failure the system one simply stays.
@@ -38,10 +52,14 @@ class WindowFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
-    return Column(children: [
-      const TitleBar(),
-      Expanded(child: child),
-    ]);
+    return ValueListenableBuilder(
+      valueListenable: fullscreen,
+      builder: (_, full, child) => Column(children: [
+        if (!full) const TitleBar(),
+        Expanded(child: child!),
+      ]),
+      child: child,
+    );
   }
 }
 

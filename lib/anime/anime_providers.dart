@@ -30,6 +30,9 @@ final showPositionsProvider =
         ref.watch(episodeRepoProvider).watchPositions(mediaId));
 
 /// Every live episode file (for the Watching chips).
+final allPositionsProvider = StreamProvider<List<AnimeWatchData>>(
+    (ref) => ref.watch(episodeRepoProvider).watchAllPositions());
+
 final allEpisodesProvider = StreamProvider<List<AnimeEpisode>>(
     (ref) => ref.watch(episodeRepoProvider).watchAllEpisodes());
 

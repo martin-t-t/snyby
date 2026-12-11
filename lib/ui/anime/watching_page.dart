@@ -17,6 +17,7 @@ import '../ink/motion.dart';
 import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';
 import 'anime_widgets.dart';
+import 'feed_download.dart';
 
 /// Anime › Watching (0.7.0, spec §7.1): the AniList Watching list, shows
 /// with episodes to watch first. Without a username, the connect card.
@@ -155,6 +156,7 @@ class AnimeShowCard extends ConsumerWidget {
       show: show,
       deviceId: ref.watch(repoProvider).deviceId,
       files: ref.watch(allEpisodesProvider).value ?? const [],
+      positions: ref.watch(allPositionsProvider).value ?? const [],
       requests: ref.watch(animeRequestsProvider).value ?? const [],
       offers: ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
     );
@@ -355,7 +357,7 @@ class NextEpisodeAction extends ConsumerWidget {
           icon: const Icon(Icons.download_rounded, size: 16),
           label: const Text('Get'),
           onPressed: () =>
-              unawaited(ref.read(feedServiceProvider)?.download(offer)),
+              unawaited(confirmFeedDownload(context, ref, offer)),
         ),
       _ => chevron,
     };
