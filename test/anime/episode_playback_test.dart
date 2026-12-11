@@ -94,7 +94,6 @@ void main() {
   });
 
   group('chapters', () {
-    const len = Duration(minutes: 24);
     const chapters = [
       Chapter('Prologue', Duration.zero),
       Chapter('Opening', Duration(minutes: 1)),
@@ -103,32 +102,14 @@ void main() {
       Chapter('Preview', Duration(minutes: 23, seconds: 30)),
     ];
 
-    test('kinds', () {
-      expect(chapterKind('OP'), SkipKind.opening);
-      expect(chapterKind('Opening Song'), SkipKind.opening);
-      expect(chapterKind('Intro'), SkipKind.opening);
-      expect(chapterKind('ED'), SkipKind.ending);
-      expect(chapterKind('Ending'), SkipKind.ending);
-      expect(chapterKind('Part A'), isNull);
-      expect(chapterKind('Episode'), isNull);
-    });
-
-    test('skip offered inside the opening and the ending only', () {
-      expect(skipAt(chapters, const Duration(seconds: 30), len), isNull);
-      final op = skipAt(chapters, const Duration(minutes: 1, seconds: 5), len)!;
-      expect(op.kind, SkipKind.opening);
-      expect(op.to, const Duration(minutes: 2, seconds: 30));
-      expect(skipAt(chapters, const Duration(minutes: 10), len), isNull);
-      final ed = skipAt(chapters, const Duration(minutes: 22, seconds: 1), len)!;
-      expect(ed.kind, SkipKind.ending);
-      expect(ed.to, const Duration(minutes: 23, seconds: 30));
-      expect(skipAt(const [], const Duration(minutes: 1), len), isNull);
-    });
-
-    test('an ending as the last chapter skips to the end', () {
-      final s = skipAt(const [Chapter('A', Duration.zero), Chapter('Ending', Duration(minutes: 22))],
-          const Duration(minutes: 23), len)!;
-      expect(s.to, len);
+    test('ending chapters', () {
+      expect(isEndingChapter('ED'), isTrue);
+      expect(isEndingChapter('Ending'), isTrue);
+      expect(isEndingChapter(' Credits '), isTrue);
+      expect(isEndingChapter('OP'), isFalse);
+      expect(isEndingChapter('Opening'), isFalse);
+      expect(isEndingChapter('Part A'), isFalse);
+      expect(isEndingChapter('Episode'), isFalse);
     });
 
     test('ending started', () {

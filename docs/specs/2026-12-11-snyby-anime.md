@@ -121,9 +121,8 @@ SnyBy becomes three apps in one. Each part has its own pages and its own library
   - media_kit's video stack: `media_kit_video` and `media_kit_libs_video` replace `media_kit_libs_audio` on both platforms. The app grows about 20–30 MB.
   - A side effect: the video build of libmpv has a full set of ffmpeg filters (to check when we switch).
 - **Screen:**
-  - full window, or full screen with `F` or a double-click, and landscape on the iPhone;
+  - next to the sidebar, or full screen (the video alone over the whole screen, taskbar included) with `F` or a double-click, and landscape on the iPhone;
   - controls: play/pause, ±10 s (←/→, double-tap the sides on the iPhone), timeline with chapter marks, volume, the subtitle and audio menu, speed, and the episode list;
-  - a "Skip opening" / "Skip ending" button shows when the file has chapters named OP/ED/Opening/Ending.
 - **Tracks (A8):**
   - SnyBy picks English subtitles (`eng`/`en`, preferring "Full" over "Signs & Songs") and Japanese audio (`jpn`/`ja`);
   - your choice in the menu is remembered per show;

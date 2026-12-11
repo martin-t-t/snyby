@@ -133,7 +133,7 @@ GoRouter buildRouter() => GoRouter(
                       mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
                 ),
                 // An episode plays inside the app, next to the sidebar;
-                // its Full window button hides the rest (0.7.8).
+                // full screen shows it alone, over the whole screen.
                 GoRoute(
                   path: 'play/:id/:ep',
                   builder: (_, s) => EpisodePlayerPage(

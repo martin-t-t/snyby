@@ -22,15 +22,29 @@ class WindowFrame extends StatelessWidget {
   /// Set once the system title bar is hidden ([hideSystemTitleBar]).
   static bool enabled = false;
 
-  /// Full screen (the episode player): the title bar is hidden.
+  /// Full screen (the episode player): the title bar is hidden, and the
+  /// window covers the whole screen, taskbar included.
   static final fullscreen = ValueNotifier(false);
 
   /// A video fills the window: the shell hides its sidebar, bars and
   /// players (0.7.8).
   static final immersive = ValueNotifier(false);
 
-  /// Puts the window in or out of full screen.
-  static Future<void> setFullscreen(bool on) async {
+  /// The window full screen works on; a fake in tests.
+  @visibleForTesting
+  static FullscreenWindow window = const _ManagedWindow();
+
+  static ({bool maximized, Rect bounds, bool onTop})? _before;
+  static Future<void> _pending = Future<void>.value();
+  static final _keeper = _FullscreenKeeper();
+
+  /// Puts the window in or out of full screen. Calls run one after the
+  /// other; leaving puts the window back as it was (maximised, or its
+  /// size and place).
+  static Future<void> setFullscreen(bool on) =>
+      _pending = _pending.then((_) => _setFullscreen(on));
+
+  static Future<void> _setFullscreen(bool on) async {
     if (fullscreen.value == on) return;
     // The iPhone: landscape, without the status bar (0.7.8).
     if (Platform.isIOS) {
@@ -46,10 +60,56 @@ class WindowFrame extends StatelessWidget {
       return;
     }
     try {
-      await windowManager.setFullScreen(on);
-      fullscreen.value = on;
+      if (on) {
+        await _enter();
+      } else {
+        await _leave();
+      }
     } on Object catch (e) {
       _log.warning('full screen unavailable: $e');
+    }
+  }
+
+  /// window_manager keeps a maximised window maximised in full screen (its
+  /// style, with the hidden title bar, and Windows keeps the taskbar over
+  /// it): the window is restored first, then made frameless over the whole
+  /// monitor, and kept on top of the taskbar while it has the focus.
+  static Future<void> _enter() async {
+    final w = window;
+    final maximized = await w.isMaximized();
+    _before = (
+      maximized: maximized,
+      bounds: await w.getBounds(),
+      onTop: await w.isAlwaysOnTop(),
+    );
+    if (maximized) {
+      await w.unmaximize();
+      // Windows restores it a moment later (a posted message).
+      for (var i = 0; i < 25 && await w.isMaximized(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+    await w.setFullScreen(true);
+    fullscreen.value = true;
+    w.addListener(_keeper);
+    await w.focus();
+    await w.setAlwaysOnTop(true);
+  }
+
+  static Future<void> _leave() async {
+    final w = window;
+    w.removeListener(_keeper);
+    await w.setFullScreen(false);
+    fullscreen.value = false;
+    final before = _before;
+    _before = null;
+    await w.setAlwaysOnTop(before?.onTop ?? false);
+    if (enabled) await w.restoreTitleBar();
+    if (before == null) return;
+    if (before.maximized) {
+      await w.maximize();
+    } else {
+      await w.setBounds(before.bounds);
     }
   }
 
@@ -59,8 +119,7 @@ class WindowFrame extends StatelessWidget {
   static Future<void> hideSystemTitleBar() async {
     try {
       await windowManager.ensureInitialized();
-      await windowManager.setTitleBarStyle(TitleBarStyle.hidden,
-          windowButtonVisibility: false);
+      await const _ManagedWindow().restoreTitleBar();
       enabled = true;
     } on Object catch (e, st) {
       _log.warning('custom title bar unavailable; keeping the system one',
@@ -79,6 +138,82 @@ class WindowFrame extends StatelessWidget {
       ]),
       child: child,
     );
+  }
+}
+
+/// What full screen needs from the window.
+abstract class FullscreenWindow {
+  const FullscreenWindow();
+  Future<bool> isMaximized();
+  Future<void> maximize();
+  Future<void> unmaximize();
+  Future<Rect> getBounds();
+  Future<void> setBounds(Rect bounds);
+  Future<void> setFullScreen(bool on);
+  Future<bool> isAlwaysOnTop();
+  Future<void> setAlwaysOnTop(bool on);
+  Future<void> focus();
+
+  /// SnyBy's own title bar again: the system one hidden.
+  Future<void> restoreTitleBar();
+  void addListener(WindowListener listener);
+  void removeListener(WindowListener listener);
+}
+
+class _ManagedWindow extends FullscreenWindow {
+  const _ManagedWindow();
+  @override
+  Future<bool> isMaximized() => windowManager.isMaximized();
+  @override
+  Future<void> maximize() => windowManager.maximize();
+  @override
+  Future<void> unmaximize() => windowManager.unmaximize();
+  @override
+  Future<Rect> getBounds() => windowManager.getBounds();
+  @override
+  Future<void> setBounds(Rect bounds) => windowManager.setBounds(bounds);
+  @override
+  Future<void> setFullScreen(bool on) => windowManager.setFullScreen(on);
+  @override
+  Future<bool> isAlwaysOnTop() => windowManager.isAlwaysOnTop();
+  @override
+  Future<void> setAlwaysOnTop(bool on) => windowManager.setAlwaysOnTop(on);
+  @override
+  Future<void> focus() => windowManager.focus();
+  @override
+  Future<void> restoreTitleBar() => windowManager
+      .setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+  @override
+  void addListener(WindowListener listener) =>
+      windowManager.addListener(listener);
+  @override
+  void removeListener(WindowListener listener) =>
+      windowManager.removeListener(listener);
+}
+
+/// In full screen, the window stays over the taskbar while it has the
+/// focus, and lets other windows over it when you switch to them.
+class _FullscreenKeeper with WindowListener {
+  @override
+  void onWindowFocus() {
+    if (WindowFrame.fullscreen.value) {
+      unawaited(_onTop(true));
+    }
+  }
+
+  @override
+  void onWindowBlur() {
+    if (WindowFrame.fullscreen.value) {
+      unawaited(_onTop(false));
+    }
+  }
+
+  static Future<void> _onTop(bool on) async {
+    try {
+      await WindowFrame.window.setAlwaysOnTop(on);
+    } on Object catch (e) {
+      _log.fine('always on top: $e');
+    }
   }
 }
 
