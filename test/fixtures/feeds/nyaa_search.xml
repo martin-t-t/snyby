@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shaped like nyaa.si's search RSS; every show, group and hash is made up. -->
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:nyaa="https://nyaa.si/xmlns/nyaa" version="2.0">
+  <channel>
+    <title>Nyaa - "Tidewater Signal" - Torrent File RSS</title>
+    <item>
+      <title>[Lanterns] Tidewater Signal - 06 (1080p) [AAAA0006].mkv</title>
+      <link>https://example.org/download/6.torrent</link>
+      <nyaa:seeders>120</nyaa:seeders>
+      <nyaa:infoHash>0000000000000000000000000000000000000006</nyaa:infoHash>
+      <nyaa:size>1.4 GiB</nyaa:size>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal - 06v2 (1080p) [BBBB0006].mkv</title>
+      <link>https://example.org/download/6v2.torrent</link>
+      <nyaa:seeders>40</nyaa:seeders>
+      <nyaa:size>1.4 GiB</nyaa:size>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal - 05 (1080p) [AAAA0005].mkv</title>
+      <link>https://example.org/download/5.torrent</link>
+      <nyaa:seeders>80</nyaa:seeders>
+      <nyaa:size>1.3 GiB</nyaa:size>
+    </item>
+    <item>
+      <title>[Mirror] Tidewater Signal - 05 (1080p).mkv</title>
+      <link>https://example.org/download/5m.torrent</link>
+      <nyaa:seeders>300</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal - 05 (720p) [CCCC0005].mkv</title>
+      <link>https://example.org/download/5-720.torrent</link>
+      <nyaa:seeders>90</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal (01-04) (1080p) [Batch]</title>
+      <link>https://example.org/download/batch.torrent</link>
+      <nyaa:seeders>500</nyaa:seeders>
+    </item>
+    <item>
+      <title>[Lanterns] Tidewater Signal Recap - 07 (1080p).mkv</title>
+      <link>https://example.org/download/recap.torrent</link>
+      <nyaa:seeders>5</nyaa:seeders>
+    </item>
+  </channel>
+</rss>

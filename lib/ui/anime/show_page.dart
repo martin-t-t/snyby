@@ -20,6 +20,7 @@ import '../widgets/uv_widgets.dart';
 import 'add_link.dart';
 import 'anime_widgets.dart';
 import 'feed_download.dart';
+import 'find_episodes.dart';
 
 final _log = Logger('anime');
 
@@ -135,20 +136,25 @@ class _Show extends ConsumerWidget {
       UvCard(gap: 6, children: [
         const SectionTitle('Getting episodes'),
         MutedText(windows
-            ? 'From your feeds, your folders and links you add. Nothing '
-                'downloads until you click.'
+            ? 'From your feeds, your folders, a search on nyaa.si and links '
+                'you add. Nothing downloads until you click.'
             : 'Episodes play on your PC for now. A link you add here is '
                 'downloaded by your PC.'),
         const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.search_rounded, size: 18),
+            label: const Text('Find episodes'),
+            onPressed: () =>
+                unawaited(showFindEpisodesDialog(context, ref, show)),
+          ),
+          OutlinedButton.icon(
             icon: const Icon(Icons.add_link_rounded, size: 18),
             label: const Text('Add a link'),
             onPressed: () =>
                 unawaited(showAddLinkDialog(context, ref, mediaId: id)),
           ),
-        ),
+        ]),
       ]),
       const SizedBox(height: 16),
       const MutedText('Progress comes from AniList: change it there.'),
