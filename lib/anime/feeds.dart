@@ -15,13 +15,20 @@ final _log = Logger('anime.feeds');
 /// One item of a release feed.
 class FeedItem {
   const FeedItem(
-      {required this.title, required this.link, required this.kind, this.size});
+      {required this.title,
+      required this.link,
+      required this.kind,
+      this.size,
+      this.seeders});
   final String title;
 
   /// A magnet or a `.torrent` link.
   final String link;
   final RequestKind kind;
   final int? size;
+
+  /// Peers sharing it whole, when the feed says (nyaa.si's `nyaa:seeders`).
+  final int? seeders;
 }
 
 class FeedProblem implements Exception {
@@ -55,6 +62,7 @@ List<FeedItem> parseFeed(String xml) {
     String? torrent;
     String? magnet;
     int? size;
+    int? seeders;
     final enc = it.getElement('enclosure');
     final encUrl = enc?.getAttribute('url');
     if (encUrl != null) {
@@ -85,6 +93,7 @@ List<FeedItem> parseFeed(String xml) {
       }
       if (size == null && name.contains('size')) size = parseSize(text);
       if (size == null && name == 'contentlength') size = int.tryParse(text);
+      if (name == 'seeders') seeders = int.tryParse(text);
     }
     final pick = torrent ?? magnet;
     if (pick == null) continue;
@@ -93,6 +102,7 @@ List<FeedItem> parseFeed(String xml) {
       link: pick,
       kind: torrent != null ? RequestKind.torrent : RequestKind.magnet,
       size: size,
+      seeders: seeders,
     ));
   }
   return out;
