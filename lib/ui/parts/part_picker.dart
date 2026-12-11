@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/part.dart';
 import '../../app/theme.dart';
+import '../../providers.dart';
 
 /// The icon's three circles, one per part: Music top left, Anime top
 /// right, TV & Series below. Where two overlap their inks print a third
@@ -148,6 +149,12 @@ class _CirclesPainter extends CustomPainter {
 /// Shows [part] and opens its first section.
 void choosePart(BuildContext context, WidgetRef ref, AppPart part) {
   if (!part.available) return;
+  // Each part is apart (0.7.8): Anime has no music bar, so a song
+  // pauses, and goes on from Music's bar on the way back.
+  if (part != AppPart.music) {
+    final music = ref.read(playerProvider);
+    if (music.state.playing) unawaited(music.pause());
+  }
   ref.read(partProvider.notifier).choose(part);
   context.go(part.home);
 }
