@@ -2,13 +2,18 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart'
-    show PointerDownEvent, kDoubleTapTimeout, kPrimaryMouseButton;
+    show
+        PointerDownEvent,
+        kDoubleTapTimeout,
+        kPrimaryMouseButton,
+        kSecondaryMouseButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as paths;
 
 import '../../anime/anime_providers.dart';
 import '../../anime/episode_playback.dart';
@@ -16,6 +21,7 @@ import '../../app/theme.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 import '../window_frame.dart';
+import 'subtitle_look.dart';
 
 /// Device prefs keeping your track choices per show.
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
@@ -45,6 +51,18 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   String? _error;
   bool _tracksPicked = false;
   bool _closing = false;
+  bool _keepFullscreen = false;
+
+  /// Settings chosen in the menus.
+  SubtitleLook _look = const SubtitleLook();
+  BoxFit _fit = BoxFit.contain;
+  double _subDelay = 0;
+  double _audioDelay = 0;
+  bool _hasNext = false;
+  bool _help = false;
+  String? _flash;
+  Timer? _osdTimer;
+  final _rightMenu = MenuController();
 
   int get _id => widget.mediaId;
 
@@ -101,6 +119,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final repo = ref.read(repoProvider);
     final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
+    _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
+    final next = await eps.fileHere(_id, widget.episode + 1);
+    _hasNext = next != null && File(next.path).existsSync();
     if (!mounted) return;
     final player = mk.Player();
     _player = player;
@@ -264,6 +285,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   /// taking them from the controls.
   DateTime? _lastDown;
   void _onPointerDown(PointerDownEvent e) {
+    if (e.buttons == kSecondaryMouseButton) {
+      _rightMenu.open(position: e.localPosition);
+      return;
+    }
+    if (_rightMenu.isOpen) _rightMenu.close();
     if (e.buttons != kPrimaryMouseButton) return;
     final now = DateTime.now();
     final last = _lastDown;
@@ -277,7 +303,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   @override
   void dispose() {
-    unawaited(WindowFrame.setFullscreen(false));
+    _osdTimer?.cancel();
+    if (!_keepFullscreen) unawaited(WindowFrame.setFullscreen(false));
     for (final s in _subs) {
       unawaited(s.cancel());
     }
@@ -288,70 +315,481 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     super.dispose();
   }
 
+  // ---- Settings: what the menus change -------------------------------
+
+  void _osd(String text) {
+    _osdTimer?.cancel();
+    setState(() => _flash = text);
+    _osdTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _flash = null);
+    });
+  }
+
+  mk.NativePlayer? get _native {
+    final n = _player?.platform;
+    return n is mk.NativePlayer ? n : null;
+  }
+
+  static String _trackLabel(String? title, String? language, String id) {
+    final parts = [
+      if (title != null && title.isNotEmpty) title,
+      if (language != null && language.isNotEmpty) language,
+    ];
+    return parts.isEmpty ? 'Track $id' : parts.join(' · ');
+  }
+
+  static bool _real(String id) => id != 'auto' && id != 'no';
+
+  static String _seconds(double s) =>
+      s == 0 ? '0 s' : '${s > 0 ? '+' : '−'}${s.abs().toStringAsFixed(1)} s';
+
+  Future<void> _setLook(SubtitleLook look) async {
+    setState(() => _look = look);
+    await ref.read(repoProvider).setPref(subtitleLookKey, look.encode());
+  }
+
+  Future<void> _setSubDelay(double s) async {
+    final v = (s * 10).round() / 10;
+    setState(() => _subDelay = v);
+    _osd('Subtitle delay ${_seconds(v)}');
+    await _native?.setProperty('sub-delay', v.toStringAsFixed(2));
+  }
+
+  Future<void> _setAudioDelay(double s) async {
+    final v = (s * 10).round() / 10;
+    setState(() => _audioDelay = v);
+    _osd('Audio delay ${_seconds(v)}');
+    await _native?.setProperty('audio-delay', v.toStringAsFixed(2));
+  }
+
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  Future<void> _setSpeed(double r) async {
+    _osd('Speed ${_speedLabel(r)}');
+    await _player?.setRate(r);
+    if (mounted) setState(() {});
+  }
+
+  static String _speedLabel(double r) =>
+      r == 1 ? 'normal' : '${r.toString().replaceAll(RegExp(r'\.0$'), '')}×';
+
+  Future<void> _stepSpeed(int by) async {
+    final now = _player?.state.rate ?? 1;
+    var i = _speeds.indexWhere((s) => s >= now - 0.01);
+    if (i < 0) i = _speeds.length - 1;
+    await _setSpeed(_speeds[(i + by).clamp(0, _speeds.length - 1)]);
+  }
+
+  Future<void> _volumeBy(double by) async {
+    final p = _player;
+    if (p == null) return;
+    final v = (p.state.volume + by).clamp(0.0, 100.0);
+    await p.setVolume(v);
+    _osd('Volume ${v.round()} %');
+  }
+
+  double _unmuted = 100;
+  Future<void> _toggleMute() async {
+    final p = _player;
+    if (p == null) return;
+    if (p.state.volume > 0) {
+      _unmuted = p.state.volume;
+      await p.setVolume(0);
+      _osd('Muted');
+    } else {
+      await p.setVolume(_unmuted);
+      _osd('Volume ${_unmuted.round()} %');
+    }
+  }
+
+  void _cycleSubtitle() {
+    final p = _player;
+    if (p == null) return;
+    final list = [
+      mk.SubtitleTrack.no(),
+      for (final x in p.state.tracks.subtitle)
+        if (_real(x.id)) x,
+    ];
+    final i = list.indexWhere((x) => x.id == p.state.track.subtitle.id);
+    final next = list[(i + 1) % list.length];
+    unawaited(_chooseSubtitle(next));
+    _osd(next.id == 'no'
+        ? 'Subtitles off'
+        : 'Subtitles: ${_trackLabel(next.title, next.language, next.id)}');
+  }
+
+  void _cycleAudio() {
+    final p = _player;
+    if (p == null) return;
+    final list = [
+      for (final x in p.state.tracks.audio)
+        if (_real(x.id)) x,
+    ];
+    if (list.isEmpty) return;
+    final i = list.indexWhere((x) => x.id == p.state.track.audio.id);
+    final next = list[(i + 1) % list.length];
+    unawaited(_chooseAudio(next));
+    _osd('Audio: ${_trackLabel(next.title, next.language, next.id)}');
+  }
+
+  void _setFit(BoxFit fit, String label) {
+    setState(() => _fit = fit);
+    _osd('Picture: $label');
+  }
+
+  Future<void> _skipNow() async {
+    final s = _skip;
+    if (s != null) await _player?.seek(s.to);
+  }
+
+  Future<void> _frameStep({bool back = false}) async {
+    final p = _player;
+    if (p == null) return;
+    if (p.state.playing) await p.pause();
+    await _native?.command([back ? 'frame-back-step' : 'frame-step']);
+  }
+
+  /// Saves the frame to Pictures\SnyBy.
+  Future<void> _screenshot(String title) async {
+    final p = _player;
+    if (p == null) return;
+    try {
+      final bytes = await p.screenshot(format: 'image/png');
+      if (bytes == null) throw StateError('no picture');
+      final dir = Directory(paths.join(
+          Platform.environment['USERPROFILE'] ?? '', 'Pictures', 'SnyBy'));
+      await dir.create(recursive: true);
+      final at = p.state.position;
+      final name = '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '')} '
+              'E${widget.episode} '
+              '${at.inMinutes}m${(at.inSeconds % 60).toString().padLeft(2, '0')}s'
+          .trim();
+      var file = File(paths.join(dir.path, '$name.png'));
+      for (var n = 2; file.existsSync(); n++) {
+        file = File(paths.join(dir.path, '$name ($n).png'));
+      }
+      await file.writeAsBytes(bytes);
+      _osd('Screenshot saved to Pictures\\SnyBy');
+    } on Object {
+      _osd('The screenshot couldn’t be saved');
+    }
+  }
+
+  Future<void> _nextEpisode() async {
+    if (!_hasNext || _closing) return;
+    _closing = true;
+    _keepFullscreen = true;
+    await _saver.flush();
+    if (mounted) {
+      context.pushReplacement('/anime/play/$_id/${widget.episode + 1}');
+    }
+  }
+
+  // ---- The page --------------------------------------------------------
+
+  Map<ShortcutActivator, VoidCallback> _keys(String title) => {
+        const SingleActivator(LogicalKeyboardKey.space): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.keyK): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+            unawaited(_seekBy(-10)),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+            unawaited(_seekBy(10)),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): () =>
+            unawaited(_seekBy(-3)),
+        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true):
+            () => unawaited(_seekBy(3)),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
+            () => unawaited(_seekBy(-60)),
+        const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
+            () => unawaited(_seekBy(60)),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            unawaited(_volumeBy(5)),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            unawaited(_volumeBy(-5)),
+        const SingleActivator(LogicalKeyboardKey.keyM): () =>
+            unawaited(_toggleMute()),
+        const SingleActivator(LogicalKeyboardKey.keyF): () =>
+            unawaited(_toggleFullscreen()),
+        const SingleActivator(LogicalKeyboardKey.escape): _escape,
+        const SingleActivator(LogicalKeyboardKey.keyV): _cycleSubtitle,
+        const SingleActivator(LogicalKeyboardKey.keyB): _cycleAudio,
+        const SingleActivator(LogicalKeyboardKey.keyG): () =>
+            unawaited(_setSubDelay(_subDelay - 0.1)),
+        const SingleActivator(LogicalKeyboardKey.keyH): () =>
+            unawaited(_setSubDelay(_subDelay + 0.1)),
+        const SingleActivator(LogicalKeyboardKey.keyO): () =>
+            unawaited(_skipNow()),
+        const SingleActivator(LogicalKeyboardKey.keyN): () =>
+            unawaited(_nextEpisode()),
+        const SingleActivator(LogicalKeyboardKey.keyS): () =>
+            unawaited(_screenshot(title)),
+        const CharacterActivator('['): () => unawaited(_stepSpeed(-1)),
+        const CharacterActivator(']'): () => unawaited(_stepSpeed(1)),
+        const CharacterActivator('='): () => unawaited(_setSpeed(1)),
+        const CharacterActivator('.'): () => unawaited(_frameStep()),
+        const CharacterActivator(','): () => unawaited(_frameStep(back: true)),
+        const CharacterActivator('?'): () => setState(() => _help = !_help),
+      };
+
   @override
   Widget build(BuildContext context) {
     final show = ref.watch(animeShowProvider(_id)).value;
     final title = show?.title ?? '';
     final video = _video;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: _error != null
-          ? _Message(_error!, onBack: _leave)
-          : video == null
-              ? const Center(child: CircularProgressIndicator())
-              : CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-                        unawaited(_seekBy(-10)),
-                    const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-                        unawaited(_seekBy(10)),
-                    const SingleActivator(LogicalKeyboardKey.space): () =>
-                        unawaited(_player?.playOrPause()),
-                    const SingleActivator(LogicalKeyboardKey.keyF): () =>
-                        unawaited(_toggleFullscreen()),
-                    const SingleActivator(LogicalKeyboardKey.escape): _escape,
-                  },
-                  child: Focus(
-                    autofocus: true,
-                    child: Stack(children: [
-                      Positioned.fill(
-                        child: Listener(
-                          onPointerDown: _onPointerDown,
-                          child: MaterialDesktopVideoControlsTheme(
-                            normal: _controls(title),
-                            fullscreen: _controls(title),
-                            child: Video(controller: video),
-                          ),
-                        ),
-                      ),
-                      if (_skip != null)
-                        Positioned(
-                          right: 36,
-                          bottom: 110,
-                          child: FilledButton.tonal(
-                            onPressed: () async {
-                              final s = _skip;
-                              if (s != null) await _player?.seek(s.to);
-                            },
-                            child: Text(_skip!.kind == SkipKind.opening
-                                ? 'Skip opening ›'
-                                : 'Skip ending ›'),
-                          ),
-                        ),
-                    ]),
-                  ),
-                ),
+    final theme = ThemeData(
+      brightness: Brightness.dark,
+      colorSchemeSeed: Inks.blue,
+      fontFamily: Uv.bodyFont,
     );
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: _error != null
+            ? _Message(_error!, onBack: _leave)
+            : video == null
+                ? const Center(child: CircularProgressIndicator())
+                : CallbackShortcuts(
+                    bindings: _keys(title),
+                    child: Focus(
+                      autofocus: true,
+                      child: Stack(children: [
+                        Positioned.fill(
+                          child: MenuAnchor(
+                            controller: _rightMenu,
+                            style: _menuStyle,
+                            menuChildren: _menuItems(title),
+                            child: Listener(
+                              onPointerDown: _onPointerDown,
+                              child: MaterialDesktopVideoControlsTheme(
+                                normal: _controls(title),
+                                fullscreen: _controls(title),
+                                child: Video(
+                                  controller: video,
+                                  fit: _fit,
+                                  subtitleViewConfiguration:
+                                      _look.configuration(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_flash != null)
+                          Positioned(
+                            top: 72,
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              child: Center(child: _Osd(_flash!)),
+                            ),
+                          ),
+                        if (_skip != null)
+                          Positioned(
+                            right: 36,
+                            bottom: 110,
+                            child: FilledButton.tonal(
+                              onPressed: () => unawaited(_skipNow()),
+                              child: Text(_skip!.kind == SkipKind.opening
+                                  ? 'Skip opening ›'
+                                  : 'Skip ending ›'),
+                            ),
+                          ),
+                        if (_help)
+                          Positioned.fill(
+                            child: _KeysHelp(
+                                onClose: () => setState(() => _help = false)),
+                          ),
+                      ]),
+                    ),
+                  ),
+      ),
+    );
+  }
+
+  static const _menuStyle = MenuStyle(
+    backgroundColor: WidgetStatePropertyAll(Color(0xF51C1B22)),
+    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+    shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(10)),
+        side: BorderSide(color: Color(0x24FFFFFF)))),
+  );
+
+  static const _hint = TextStyle(color: Color(0xFFB9B4C6), fontSize: 13);
+
+  /// One menu, for the settings button and the right click (VLC-like).
+  List<Widget> _menuItems(String title) {
+    final p = _player;
+    if (p == null) return const [];
+    final on = p.state.track;
+    final tracks = p.state.tracks;
+
+    Widget pick(bool checked, String label, VoidCallback onPressed,
+            {TextStyle? style}) =>
+        MenuItemButton(
+          leadingIcon: Icon(checked ? Icons.check : null, size: 18),
+          onPressed: onPressed,
+          child: Text(label, style: style),
+        );
+
+    Widget keep(String label, VoidCallback onPressed, {String? hint}) =>
+        MenuItemButton(
+          closeOnActivate: false,
+          leadingIcon: const Icon(null, size: 18),
+          trailingIcon: hint == null ? null : Text(hint, style: _hint),
+          onPressed: onPressed,
+          child: Text(label),
+        );
+
+    Widget sub(IconData? icon, String label, String? value,
+            List<Widget> children) =>
+        SubmenuButton(
+          style: const ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(220, 40))),
+          leadingIcon: Icon(icon, size: 18),
+          trailingIcon: value == null ? null : Text(value, style: _hint),
+          menuChildren: children,
+          child: Text(label),
+        );
+
+    final audio = [
+      for (final x in tracks.audio)
+        if (_real(x.id)) x
+    ];
+    final subs = [
+      for (final x in tracks.subtitle)
+        if (_real(x.id)) x
+    ];
+    final audioNow = audio.where((x) => x.id == on.audio.id).firstOrNull;
+    final subNow = subs.where((x) => x.id == on.subtitle.id).firstOrNull;
+    final rate = p.state.rate;
+
+    return [
+      MenuItemButton(
+        leadingIcon:
+            Icon(p.state.playing ? Icons.pause : Icons.play_arrow, size: 18),
+        shortcut: const SingleActivator(LogicalKeyboardKey.space),
+        onPressed: () => unawaited(p.playOrPause()),
+        child: Text(p.state.playing ? 'Pause' : 'Play'),
+      ),
+      const Divider(height: 8),
+      sub(
+          Icons.audiotrack_outlined,
+          'Audio',
+          audioNow == null
+              ? null
+              : _trackLabel(null, audioNow.language, audioNow.id),
+          [
+            for (final x in audio)
+              pick(x.id == on.audio.id, _trackLabel(x.title, x.language, x.id),
+                  () => unawaited(_chooseAudio(x))),
+            if (audio.isNotEmpty) const Divider(height: 8),
+            keep('Delay earlier', () => unawaited(_setAudioDelay(_audioDelay - 0.1)),
+                hint: _seconds(_audioDelay)),
+            keep('Delay later', () => unawaited(_setAudioDelay(_audioDelay + 0.1))),
+            if (_audioDelay != 0)
+              keep('Reset delay', () => unawaited(_setAudioDelay(0))),
+          ]),
+      sub(
+          Icons.closed_caption_outlined,
+          'Subtitles',
+          subNow == null
+              ? 'Off'
+              : _trackLabel(null, subNow.language, subNow.id),
+          [
+            pick(on.subtitle.id == 'no', 'Off',
+                () => unawaited(_chooseSubtitle(mk.SubtitleTrack.no()))),
+            for (final x in subs)
+              pick(x.id == on.subtitle.id, _trackLabel(x.title, x.language, x.id),
+                  () => unawaited(_chooseSubtitle(x))),
+            const Divider(height: 8),
+            sub(Icons.format_paint_outlined, 'Style', _look.style.label, [
+              for (final s in SubtitleStyle.values)
+                pick(_look.style == s, s.label,
+                    () => unawaited(_setLook(_look.copyWith(style: s)))),
+            ]),
+            sub(Icons.font_download_outlined, 'Font', _look.font, [
+              for (final f in SubtitleLook.fonts)
+                pick(_look.font == f, f,
+                    () => unawaited(_setLook(_look.copyWith(font: f))),
+                    style: TextStyle(fontFamily: f)),
+            ]),
+            sub(Icons.format_size, 'Size',
+                SubtitleLook.nameOf(SubtitleLook.sizes, _look.size), [
+              for (final (v, name) in SubtitleLook.sizes)
+                pick(_look.size == v, name,
+                    () => unawaited(_setLook(_look.copyWith(size: v)))),
+            ]),
+            sub(Icons.vertical_align_bottom, 'Position',
+                SubtitleLook.nameOf(SubtitleLook.lifts, _look.lift), [
+              for (final (v, name) in SubtitleLook.lifts)
+                pick(_look.lift == v, name,
+                    () => unawaited(_setLook(_look.copyWith(lift: v)))),
+            ]),
+            const Divider(height: 8),
+            keep('Delay earlier', () => unawaited(_setSubDelay(_subDelay - 0.1)),
+                hint: '${_seconds(_subDelay)} · G'),
+            keep('Delay later', () => unawaited(_setSubDelay(_subDelay + 0.1)),
+                hint: 'H'),
+            if (_subDelay != 0)
+              keep('Reset delay', () => unawaited(_setSubDelay(0))),
+          ]),
+      sub(Icons.speed, 'Speed', _speedLabel(rate), [
+        for (final r in _speeds)
+          pick((rate - r).abs() < 0.01, _speedLabel(r),
+              () => unawaited(_setSpeed(r))),
+      ]),
+      sub(Icons.aspect_ratio, 'Picture', null, [
+        pick(_fit == BoxFit.contain, 'Fit',
+            () => _setFit(BoxFit.contain, 'fit')),
+        pick(_fit == BoxFit.cover, 'Fill (crop)',
+            () => _setFit(BoxFit.cover, 'fill')),
+        pick(_fit == BoxFit.fill, 'Stretch',
+            () => _setFit(BoxFit.fill, 'stretch')),
+      ]),
+      const Divider(height: 8),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.photo_camera_outlined, size: 18),
+        shortcut: const SingleActivator(LogicalKeyboardKey.keyS),
+        onPressed: () => unawaited(_screenshot(title)),
+        child: const Text('Screenshot'),
+      ),
+      if (_hasNext)
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.skip_next_outlined, size: 18),
+          shortcut: const SingleActivator(LogicalKeyboardKey.keyN),
+          onPressed: () => unawaited(_nextEpisode()),
+          child: Text('Episode ${widget.episode + 1}'),
+        ),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.keyboard_outlined, size: 18),
+        shortcut: const CharacterActivator('?'),
+        onPressed: () => setState(() => _help = true),
+        child: const Text('Keyboard shortcuts'),
+      ),
+    ];
   }
 
   MaterialDesktopVideoControlsThemeData _controls(String title) =>
       MaterialDesktopVideoControlsThemeData(
-        seekBarThumbColor: Inks.blue,
+        seekBarThumbColor: Colors.white,
         seekBarPositionColor: Inks.blue,
+        seekBarColor: const Color(0x40FFFFFF),
+        seekBarBufferColor: const Color(0x66FFFFFF),
+        seekBarHeight: 4,
+        seekBarHoverHeight: 7,
+        seekBarThumbSize: 14,
+        buttonBarHeight: 60,
+        buttonBarButtonSize: 26,
+        buttonBarButtonColor: Colors.white,
+        topButtonBarMargin: const EdgeInsets.symmetric(horizontal: 16),
+        bottomButtonBarMargin: const EdgeInsets.symmetric(horizontal: 16),
+        shiftSubtitlesOnControlsVisibilityChange: true,
         // Full screen is the window's own (see [WindowFrame.setFullscreen]),
         // so this page, its keys and the Skip button stay on screen.
         toggleFullscreenOnDoublePress: false,
-        // Our own keys (←/→ 10 s, space, F, Esc) are above.
+        // Our own keys are above (? lists them).
         keyboardShortcuts: const {},
         topButtonBar: [
           MaterialDesktopCustomButton(
@@ -360,31 +798,53 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           ),
           const SizedBox(width: 8),
           Flexible(
-            child: Text(
-              '$title · episode ${widget.episode}',
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: title,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                TextSpan(
+                    text: '   Episode ${widget.episode}',
+                    style: const TextStyle(color: Color(0xFFC9C5D3))),
+              ]),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
+              style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
           ),
         ],
         bottomButtonBar: [
+          const MaterialDesktopPlayOrPauseButton(),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.replay_10),
             onPressed: () => unawaited(_seekBy(-10)),
           ),
-          const MaterialDesktopPlayOrPauseButton(),
           MaterialDesktopCustomButton(
             icon: const Icon(Icons.forward_10),
             onPressed: () => unawaited(_seekBy(10)),
           ),
           const MaterialDesktopVolumeButton(),
-          const MaterialDesktopPositionIndicator(),
+          const SizedBox(width: 4),
+          const MaterialDesktopPositionIndicator(
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontFeatures: [FontFeature.tabularFigures()]),
+          ),
           const Spacer(),
-          _TracksButton(
-            player: _player!,
-            onSubtitle: (t) => unawaited(_chooseSubtitle(t)),
-            onAudio: (t) => unawaited(_chooseAudio(t)),
+          if (_hasNext)
+            MaterialDesktopCustomButton(
+              icon: const Icon(Icons.skip_next),
+              onPressed: () => unawaited(_nextEpisode()),
+            ),
+          MenuAnchor(
+            style: _menuStyle,
+            alignmentOffset: const Offset(-200, 8),
+            menuChildren: _menuItems(title),
+            builder: (context, menu, _) => MaterialDesktopCustomButton(
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            ),
           ),
           ValueListenableBuilder(
             valueListenable: WindowFrame.fullscreen,
@@ -397,56 +857,103 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       );
 }
 
-/// The subtitle and audio menu.
-class _TracksButton extends StatelessWidget {
-  const _TracksButton(
-      {required this.player, required this.onSubtitle, required this.onAudio});
-
-  final mk.Player player;
-  final void Function(mk.SubtitleTrack) onSubtitle;
-  final void Function(mk.AudioTrack) onAudio;
-
-  static String _label(String? title, String? language, String id) {
-    final parts = [
-      if (title != null && title.isNotEmpty) title,
-      if (language != null && language.isNotEmpty) language,
-    ];
-    return parts.isEmpty ? 'Track $id' : parts.join(' · ');
-  }
+/// A short note over the video: volume, speed, delay…
+class _Osd extends StatelessWidget {
+  const _Osd(this.text);
+  final String text;
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<Object>(
-        tooltip: 'Subtitles and audio',
-        icon: const Icon(Icons.closed_caption_outlined, color: Colors.white),
-        onSelected: (v) {
-          if (v is mk.SubtitleTrack) onSubtitle(v);
-          if (v is mk.AudioTrack) onAudio(v);
-        },
-        itemBuilder: (_) {
-          final s = player.state.track;
-          final t = player.state.tracks;
-          return [
-            const PopupMenuItem<Object>(enabled: false, child: Text('Subtitles')),
-            CheckedPopupMenuItem<Object>(
-                value: mk.SubtitleTrack.no(),
-                checked: s.subtitle.id == 'no',
-                child: const Text('Off')),
-            for (final x in t.subtitle)
-              if (x.id != 'auto' && x.id != 'no')
-                CheckedPopupMenuItem<Object>(
-                    value: x,
-                    checked: x.id == s.subtitle.id,
-                    child: Text(_label(x.title, x.language, x.id))),
-            const PopupMenuDivider(),
-            const PopupMenuItem<Object>(enabled: false, child: Text('Audio')),
-            for (final x in t.audio)
-              if (x.id != 'auto' && x.id != 'no')
-                CheckedPopupMenuItem<Object>(
-                    value: x,
-                    checked: x.id == s.audio.id,
-                    child: Text(_label(x.title, x.language, x.id))),
-          ];
-        },
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xD9101014),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          child: Text(text,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500)),
+        ),
+      );
+}
+
+/// The player's keys, shown with ?.
+const playerKeys = <(String, String)>[
+  ('Space  ·  K', 'Play or pause'),
+  ('←  →', 'Back or forward 10 s'),
+  ('Shift + ←  →', '3 s'),
+  ('Ctrl + ←  →', '1 min'),
+  ('↑  ↓', 'Volume'),
+  ('M', 'Mute'),
+  ('F  ·  Esc', 'Full screen, leave'),
+  ('V', 'Next subtitles'),
+  ('B', 'Next audio track'),
+  ('G  ·  H', 'Subtitles earlier or later'),
+  ('[  ]  ·  =', 'Slower, faster, normal speed'),
+  ('O', 'Skip the opening or ending'),
+  ('N', 'Next episode'),
+  ('S', 'Screenshot'),
+  (',  .', 'Frame by frame'),
+  ('Right click', 'All the settings'),
+];
+
+class _KeysHelp extends StatelessWidget {
+  const _KeysHelp({required this.onClose});
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onClose,
+        child: ColoredBox(
+          color: const Color(0x99000000),
+          child: Center(
+            child: Container(
+              width: 440,
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+              decoration: BoxDecoration(
+                color: const Color(0xF51C1B22),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0x24FFFFFF)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Keyboard shortcuts',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 12),
+                  for (final (keys, what) in playerKeys)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(children: [
+                        SizedBox(
+                          width: 140,
+                          child: Text(keys,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600)),
+                        ),
+                        Expanded(
+                          child: Text(what,
+                              style: const TextStyle(
+                                  color: Color(0xFFC9C5D3), fontSize: 14)),
+                        ),
+                      ]),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text('Press ? or click to close',
+                      style: TextStyle(color: Color(0xFF9A96A6), fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
 }
 
