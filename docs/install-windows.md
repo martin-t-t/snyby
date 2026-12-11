@@ -63,7 +63,7 @@ Songs first download from YouTube Music (Opus, about 160 kbps). With **Settings 
 
 ### Running in the background
 
-Closing the window keeps SnyBy in the system tray so downloads and sync go on; right-click the tray icon for **Open**, **Pause downloads** and **Quit**. Turn this off with **Settings › Downloads › Keep running in the system tray**.
+The close button quits SnyBy. To keep it running in the system tray instead, so downloads and sync go on, turn on **Settings › Downloads › Keep running in the system tray**; then right-click the tray icon for **Open**, **Pause downloads** and **Quit**.
 
 ### Importing a playlist from another site
 

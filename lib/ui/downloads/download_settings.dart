@@ -72,9 +72,10 @@ class DownloadSettingsCard extends ConsumerWidget {
       if (Platform.isWindows)
         CardRow(
           label: 'Keep running in the system tray',
-          sub: 'Closing the window keeps downloads and sync going.',
+          sub: 'On: closing the window keeps downloads and sync going. '
+              'Off: the close button quits SnyBy.',
           trailing: Switch(
-            value: ref.watch(keepInTrayProvider).value ?? true,
+            value: ref.watch(keepInTrayProvider).value ?? false,
             onChanged: (v) async {
               await DesktopTray.setKeepRunning(ref.read(repoProvider), v);
               ref.invalidate(keepInTrayProvider);
