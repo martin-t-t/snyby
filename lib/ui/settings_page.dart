@@ -11,6 +11,7 @@ import '../app/theme.dart';
 import '../core/format_bytes.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
+import 'anime/anime_settings.dart';
 import 'downloads/download_settings.dart';
 import 'library/file_tag_settings.dart';
 import 'library/hd_cover_settings.dart';
@@ -175,6 +176,8 @@ class SettingsPage extends ConsumerWidget {
             Expanded(
               flex: 5,
               child: Column(children: [
+                const AnimeSettingsCard(),
+                const SizedBox(height: 20),
                 appearance,
                 const SizedBox(height: 20),
                 logs,
@@ -191,6 +194,8 @@ class SettingsPage extends ConsumerWidget {
             downloadsCard,
           ],
           if (syncCard != null) ...[const SizedBox(height: 16), syncCard],
+          const SizedBox(height: 16),
+          const AnimeSettingsCard(),
           const SizedBox(height: 16),
           appearance,
           const SizedBox(height: 16),
