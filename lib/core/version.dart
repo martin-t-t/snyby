@@ -1,2 +1,2 @@
 /// SnyBy's version, as in pubspec.yaml (kept in step at each release).
-const appVersion = '0.7.9';
+const appVersion = '0.8.0';
