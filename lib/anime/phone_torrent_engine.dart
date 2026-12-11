@@ -23,13 +23,11 @@ final _log = Logger('anime.phone');
 class PhoneTorrentEngine implements TorrentEngine {
   PhoneTorrentEngine({
     required String metadataCache,
-    this.settings = const SessionSettings(maxConnectionsPerTorrent: 40),
     HttpClient Function()? http,
   }) : _http = http ?? HttpClient.new {
     MetadataDownloader.setCacheDirectory(metadataCache);
   }
 
-  final SessionSettings settings;
   final HttpClient Function() _http;
   final _jobs = <String, _Job>{};
   var _next = 0;
@@ -85,7 +83,7 @@ class PhoneTorrentEngine implements TorrentEngine {
     // A magnet whose file list arrived, or a link that was a .torrent.
     final next = job.becomes;
     if (next != null) _jobs[gid] = job = next;
-    return job.status(gid, settings);
+    return job.status(gid);
   }
 
   @override
@@ -97,7 +95,7 @@ class PhoneTorrentEngine implements TorrentEngine {
   @override
   Future<void> unpause(String gid) async {
     final job = _job(gid);
-    if (job is _TorrentJob) await job.begin(settings);
+    if (job is _TorrentJob) await job.begin();
   }
 
   @override
@@ -125,7 +123,7 @@ class PhoneTorrentEngine implements TorrentEngine {
 sealed class _Job {
   /// What this job turned into, once known.
   _Job? get becomes => null;
-  Future<Aria2Status> status(String gid, SessionSettings settings);
+  Future<Aria2Status> status(String gid);
   Future<void> stop();
 }
 
@@ -174,7 +172,7 @@ class _MagnetJob extends _Job {
   }
 
   @override
-  Future<Aria2Status> status(String gid, SessionSettings settings) async =>
+  Future<Aria2Status> status(String gid) async =>
       Aria2Status(
         gid: gid,
         status: _error != null ? 'error' : 'active',
@@ -202,12 +200,10 @@ class _TorrentJob extends _Job {
 
   bool _wants(int i) => selected?.contains(i) ?? true;
 
-  Future<void> begin(SessionSettings settings) async {
+  Future<void> begin() async {
     if (_task != null || _done) return;
     try {
-      final task = TorrentTask.newTask(
-          model, dir, false, null, null, null, null, false, null, null,
-          settings);
+      final task = TorrentTask.newTask(model, dir);
       _task = task;
       await task.start();
       task.setFilePriorities({
@@ -250,7 +246,7 @@ class _TorrentJob extends _Job {
   }
 
   @override
-  Future<Aria2Status> status(String gid, SessionSettings settings) async {
+  Future<Aria2Status> status(String gid) async {
     final task = _task;
     final bits = task?.fileManager?.localBitfield;
     bool has(int piece) => bits?.getBit(piece) ?? _done;
@@ -387,7 +383,7 @@ class _LinkJob extends _Job {
   }
 
   @override
-  Future<Aria2Status> status(String gid, SessionSettings settings) async {
+  Future<Aria2Status> status(String gid) async {
     final path = _path;
     final total = _done && _total == 0 ? _got : _total;
     return Aria2Status(
