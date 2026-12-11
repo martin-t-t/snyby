@@ -7,7 +7,8 @@ import '../db/database.dart';
 import 'library_repository.dart';
 
 /// Where an episode came from (plan 0.7.1).
-enum EpisodeSource { folder, link, feed }
+/// `copy`: copied from another device, to play it here (0.7.8).
+enum EpisodeSource { folder, link, feed, copy }
 
 /// What a download is (plan 0.7.1, E4).
 enum RequestKind { magnet, torrent, direct }

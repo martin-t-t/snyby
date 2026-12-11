@@ -277,6 +277,8 @@ class EpisodeRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final v = view;
     final windows = Platform.isWindows;
+    // The iPhone plays the episodes it has, copied from the PC (0.7.8).
+    final plays = windows || Platform.isIOS;
     final watched = v.watchedOnAniList || v.watchedHere;
     final (IconData icon, Color color) = watched
         ? (Icons.check_circle_rounded, Uv.muted)
@@ -286,7 +288,7 @@ class EpisodeRow extends ConsumerWidget {
                 ? (Icons.circle_outlined, Uv.text)
                 : (Icons.schedule_rounded, Uv.muted);
     final Widget trailing = switch (v.where) {
-      EpisodeWhere.here when windows => Row(
+      EpisodeWhere.here when plays => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
@@ -306,8 +308,15 @@ class EpisodeRow extends ConsumerWidget {
               onPressed: () =>
                   context.push('/anime/play/${show.mediaId}/${v.episode}'),
             ),
+            if (Platform.isIOS)
+              IconButton(
+                tooltip: 'Remove from this iPhone',
+                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                onPressed: () => unawaited(_removeCopy(context, ref, v)),
+              ),
           ],
         ),
+      EpisodeWhere.elsewhere when Platform.isIOS => _CopyHere(v.fileElsewhere!),
       EpisodeWhere.here || EpisodeWhere.elsewhere => _label(
           windows ? 'on another device' : 'on your PC', Inks.blue),
       EpisodeWhere.downloading => _Progress(v.request!),
@@ -350,6 +359,31 @@ class EpisodeRow extends ConsumerWidget {
         Flexible(child: Align(alignment: Alignment.centerRight, child: trailing)),
       ]),
     );
+  }
+
+  /// Deletes the iPhone's copy of an episode, after asking.
+  static Future<void> _removeCopy(
+      BuildContext context, WidgetRef ref, EpisodeView v) async {
+    final here = v.fileHere;
+    final copier = ref.read(episodeCopierProvider);
+    if (here == null || copier == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Remove episode ${v.episode} from this iPhone?'),
+        content: Text('This frees ${formatBytes(here.size)}. It stays on '
+            'your PC, and you can copy it again.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok == true) await copier.remove(here);
   }
 
   static Widget _label(String text, Color color) => Text(text,
@@ -598,5 +632,67 @@ class _Offer extends ConsumerWidget {
         child: const Text('Download'),
       ),
     ]);
+  }
+}
+
+/// An episode on the PC, seen on the iPhone: copy it here to watch it
+/// (0.7.8), with its progress while it copies.
+class _CopyHere extends ConsumerWidget {
+  const _CopyHere(this.from);
+  final AnimeEpisode from;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final copier = ref.watch(episodeCopierProvider);
+    if (copier == null) {
+      return const Text('on your PC',
+          style: TextStyle(fontSize: 12, color: Inks.blue));
+    }
+    return ListenableBuilder(
+      listenable: copier,
+      builder: (context, _) {
+        final c = copier.copyOf(from.mediaId, from.episode);
+        if (c == null) {
+          return OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: Text('Copy to iPhone · ${formatBytes(from.size)}'),
+            onPressed: () => unawaited(copier.copy(from)),
+          );
+        }
+        if (c.error != null) {
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: Text(c.error!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Uv.muted)),
+            ),
+            TextButton(
+                onPressed: () => unawaited(copier.copy(from)),
+                child: const Text('Retry')),
+          ]);
+        }
+        final share = c.share;
+        return SizedBox(
+          width: 170,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                  c.received == 0
+                      ? 'waiting to copy'
+                      : 'copying · ${formatBytes(c.received)}'
+                          '${c.total == null ? '' : ' of ${formatBytes(c.total!)}'}',
+                  style: const TextStyle(fontSize: 12, color: Uv.muted)),
+              const SizedBox(height: 4),
+              LinearProgressIndicator(value: share),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

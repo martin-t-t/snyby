@@ -110,7 +110,39 @@ class SyncService {
       address: serverAddress,
       preferredPort: serverPort,
       onNudge: (id) => unawaited(syncPeer(id)),
+      resolveEpisode: _episodePath,
     );
+  }
+
+  /// This device's file of an episode, for a peer copying it (0.7.8).
+  Future<String?> _episodePath(int mediaId, int episode) async {
+    final row = await (db.select(db.animeEpisodes)
+          ..where((e) =>
+              e.deviceId.equals(clock.deviceId) &
+              e.mediaId.equals(mediaId) &
+              e.episode.equals(episode) &
+              e.deleted.equals(false)))
+        .getSingleOrNull();
+    return row?.path;
+  }
+
+  /// Copies [deviceId]'s file of an episode into [dest] (resuming a
+  /// partial copy). Throws when that device can't be reached.
+  Future<void> copyEpisode(String deviceId, int mediaId, int episode,
+      File dest, {CopyProgress? onProgress}) async {
+    final peer = await peers.peer(deviceId);
+    final hostPort = peer?.lastHost;
+    if (peer == null || hostPort == null) {
+      throw PeerException('that device has no known address');
+    }
+    final (host, port) = ManualPeers.split(hostPort);
+    final link = _linkFactory(host, port, peer.certFingerprint);
+    try {
+      await link.downloadEpisode(mediaId, episode, dest,
+          onProgress: onProgress);
+    } finally {
+      link.close();
+    }
   }
 
   final AppDatabase db;

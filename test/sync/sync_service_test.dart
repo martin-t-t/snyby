@@ -43,6 +43,11 @@ class CountingLink implements PeerLink {
       inner.downloadFile(hash, dest, maxBytes: maxBytes);
 
   @override
+  Future<void> downloadEpisode(int mediaId, int episode, File dest,
+          {CopyProgress? onProgress}) =>
+      inner.downloadEpisode(mediaId, episode, dest, onProgress: onProgress);
+
+  @override
   Future<bool> hasFile(String hash) => inner.hasFile(hash);
 
   @override

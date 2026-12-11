@@ -10,6 +10,7 @@ import 'anilist.dart';
 import 'anime_downloads.dart';
 import 'anime_folders.dart';
 import 'anime_service.dart';
+import 'episode_copy.dart';
 import 'feeds.dart';
 
 final animeRepoProvider =
@@ -18,6 +19,20 @@ final animeRepoProvider =
 /// Episode files, positions, feeds and downloads (0.7.1).
 final episodeRepoProvider = Provider<EpisodeRepository>(
     (ref) => EpisodeRepository(ref.watch(repoProvider)));
+
+/// Copies of episodes from the PC (0.7.8). Null without sync.
+final episodeCopierProvider = Provider<EpisodeCopier?>((ref) {
+  final sync = ref.watch(syncProvider);
+  if (sync == null) return null;
+  final copier = EpisodeCopier(
+    eps: ref.watch(episodeRepoProvider),
+    animeRoot: ref.watch(servicesProvider).paths.animeRoot,
+    fetch: (device, id, ep, dest, {onProgress}) =>
+        sync.copyEpisode(device, id, ep, dest, onProgress: onProgress),
+  );
+  ref.onDispose(copier.dispose);
+  return copier;
+});
 
 /// Every device's files for one show.
 final showEpisodesProvider =

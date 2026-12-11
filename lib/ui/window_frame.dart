@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -30,6 +32,19 @@ class WindowFrame extends StatelessWidget {
   /// Puts the window in or out of full screen.
   static Future<void> setFullscreen(bool on) async {
     if (fullscreen.value == on) return;
+    // The iPhone: landscape, without the status bar (0.7.8).
+    if (Platform.isIOS) {
+      await SystemChrome.setEnabledSystemUIMode(
+          on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+      await SystemChrome.setPreferredOrientations(on
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight
+            ]
+          : const []);
+      fullscreen.value = on;
+      return;
+    }
     try {
       await windowManager.setFullScreen(on);
       fullscreen.value = on;

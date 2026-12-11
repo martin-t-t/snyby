@@ -21,6 +21,7 @@ import '../../app/theme.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 import '../window_frame.dart';
+import '../../anime/episode_copy.dart';
 import 'subtitle_look.dart';
 
 /// Device prefs keeping your track choices per show.
@@ -151,15 +152,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   }
 
   Future<void> _open() async {
-    if (!Platform.isWindows) {
-      setState(() => _error = 'Episodes play on your PC for now.');
+    if (!Platform.isWindows && !Platform.isIOS) {
+      setState(() => _error = 'Episodes play on your PC and iPhone.');
       return;
     }
     final eps = ref.read(episodeRepoProvider);
-    final file = await eps.fileHere(_id, widget.episode);
+    final row = await eps.fileHere(_id, widget.episode);
+    final path = row == null
+        ? null
+        : episodeFileHere(ref.read(servicesProvider).paths.animeRoot, row);
     if (!mounted) return;
-    if (file == null || !File(file.path).existsSync()) {
-      setState(() => _error = 'This episode isn’t on this PC any more.');
+    if (path == null) {
+      setState(() => _error = Platform.isIOS
+          ? 'This episode isn’t on this iPhone any more.'
+          : 'This episode isn’t on this PC any more.');
       return;
     }
     // Starting an episode pauses the music (spec §6).
@@ -213,7 +219,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         if (done) unawaited(_finish());
       }));
 
-    await player.open(mk.Media(file.path), play: false);
+    await player.open(mk.Media(path), play: false);
     // Wait for the length, then go back to where you stopped.
     final len = player.state.duration > Duration.zero
         ? player.state.duration
@@ -518,8 +524,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     try {
       final bytes = await p.screenshot(format: 'image/png');
       if (bytes == null) throw StateError('no picture');
-      final dir = Directory(paths.join(
-          Platform.environment['USERPROFILE'] ?? '', 'Pictures', 'SnyBy'));
+      final dir = Directory(Platform.isIOS
+          ? paths.join(
+              ref.read(servicesProvider).paths.libraryRoot, 'Screenshots')
+          : paths.join(
+              Platform.environment['USERPROFILE'] ?? '', 'Pictures', 'SnyBy'));
       await dir.create(recursive: true);
       final at = p.state.position;
       final name = '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '')} '
@@ -531,7 +540,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         file = File(paths.join(dir.path, '$name ($n).png'));
       }
       await file.writeAsBytes(bytes);
-      _osd('Screenshot saved to Pictures\\SnyBy');
+      _osd(Platform.isIOS
+          ? 'Screenshot saved in Files › SnyBy › Screenshots'
+          : 'Screenshot saved to Pictures\\SnyBy');
     } on Object {
       _osd('The screenshot couldn’t be saved');
     }
@@ -627,14 +638,22 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                             menuChildren: _menuItems(title),
                             child: Listener(
                               onPointerDown: _onPointerDown,
-                              child: MaterialDesktopVideoControlsTheme(
-                                normal: _controls(title),
-                                fullscreen: _controls(title),
-                                child: Video(
-                                  controller: video,
-                                  fit: _fit,
-                                  subtitleViewConfiguration:
-                                      _look.configuration(),
+                              child: MaterialVideoControlsTheme(
+                                normal: _touchControls(title),
+                                fullscreen: _touchControls(title),
+                                child: MaterialDesktopVideoControlsTheme(
+                                  normal: _controls(title),
+                                  fullscreen: _controls(title),
+                                  child: Video(
+                                    controller: video,
+                                    fit: _fit,
+                                    // The iPhone gets touch controls.
+                                    controls: Platform.isIOS
+                                        ? MaterialVideoControls
+                                        : MaterialDesktopVideoControls,
+                                    subtitleViewConfiguration:
+                                        _look.configuration(),
+                                  ),
                                 ),
                               ),
                             ),
@@ -844,6 +863,72 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       ),
     ];
   }
+
+  /// The iPhone's controls: the same title, settings menu and full
+  /// screen, sized for fingers.
+  MaterialVideoControlsThemeData _touchControls(String title) =>
+      MaterialVideoControlsThemeData(
+        seekBarThumbColor: Colors.white,
+        seekBarPositionColor: Inks.blue,
+        seekBarColor: const Color(0x40FFFFFF),
+        seekBarBufferColor: const Color(0x66FFFFFF),
+        seekBarThumbSize: 14,
+        buttonBarHeight: 56,
+        buttonBarButtonSize: 26,
+        buttonBarButtonColor: Colors.white,
+        seekOnDoubleTap: true,
+        shiftSubtitlesOnControlsVisibilityChange: true,
+        topButtonBarMargin: const EdgeInsets.symmetric(horizontal: 8),
+        bottomButtonBarMargin: const EdgeInsets.symmetric(horizontal: 8),
+        topButtonBar: [
+          MaterialCustomButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => unawaited(_close()),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              '$title · Episode ${widget.episode}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+        bottomButtonBar: [
+          const MaterialPositionIndicator(
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+          const Spacer(),
+          if (_hasNext)
+            MaterialCustomButton(
+              icon: const Icon(Icons.skip_next),
+              onPressed: () => unawaited(_nextEpisode()),
+            ),
+          MenuAnchor(
+            style: _menuStyle,
+            alignmentOffset: const Offset(-200, 8),
+            menuChildren: _menuItems(title),
+            builder: (context, menu, _) => MaterialCustomButton(
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            ),
+          ),
+          ValueListenableBuilder(
+            valueListenable: WindowFrame.fullscreen,
+            builder: (context, full, child) => MaterialCustomButton(
+              icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
+              onPressed: () => unawaited(_toggleFullscreen()),
+            ),
+          ),
+        ],
+      );
 
   MaterialDesktopVideoControlsThemeData _controls(String title) =>
       MaterialDesktopVideoControlsThemeData(
