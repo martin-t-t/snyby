@@ -29,8 +29,9 @@ class _Device {
           ChangeRow.fromChange(c),
       ];
 
-  Future<void> pull(_Device from) =>
-      merger.apply(await from.changes(), fromPeer: from.id);
+  Future<void> pull(_Device from) async {
+    await merger.apply(await from.changes(), fromPeer: from.id);
+  }
 }
 
 void main() {

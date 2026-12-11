@@ -34,7 +34,7 @@ class Device {
   Future<MergeResult> pull(Device from) async =>
       merger.apply(await from.changes(), fromPeer: from.id);
 
-  Future<void> trust(String deviceId, {String? fp, String name = 'Dev'}) =>
+  Future<bool> trust(String deviceId, {String? fp, String name = 'Dev'}) =>
       repo.trustDevice(
           deviceId: deviceId, certFingerprint: fp ?? 'd' * 64, name: name);
 }

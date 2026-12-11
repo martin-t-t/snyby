@@ -55,7 +55,7 @@ class CountingLink implements PeerLink {
 class Device {
   Device(this.id, this.creds, String root,
       {this.offsetMillis = 0, Duration? periodic}) {
-    int now() => DateTime.now().millisecondsSinceEpoch + this.offsetMillis;
+    int now() => _clockNow();
     db = AppDatabase.memory();
     clock = HlcClock(id, nowMillis: now);
     repo = LibraryRepository(db, clock, deviceId: id, nowMillis: now);
@@ -85,6 +85,7 @@ class Device {
 
   /// This device's clock error; a test can fix it.
   int offsetMillis;
+  int _clockNow() => DateTime.now().millisecondsSinceEpoch + offsetMillis;
   final discovery = FakeDiscovery();
   late final AppDatabase db;
   late final HlcClock clock;
