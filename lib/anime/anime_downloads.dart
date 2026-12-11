@@ -39,7 +39,10 @@ class AnimeDownloads {
 
   final EpisodeRepository episodes;
   final Future<Aria2Client> Function() aria2;
-  final String animeRoot;
+
+  /// Where finished episodes go; changed by Settings › Episodes folder,
+  /// for the downloads that finish after.
+  String animeRoot;
   final String incomingRoot;
 
   /// The show's title, for its folder and file names.

@@ -19,8 +19,13 @@ class PlatformPaths {
 
   String get inbox => p.join(libraryRoot, 'Inbox');
 
-  /// Downloaded episodes (0.7.1, E3): `Anime/<Show>/<Show> - 06.mkv`.
-  String get animeRoot => p.join(libraryRoot, 'Anime');
+  String? _animeRoot;
+
+  /// Downloaded episodes (0.7.1, E3): `Anime/<Show>/<Show> - 06.mkv`. On
+  /// Windows the folder the user chose (see `EpisodesFolder`), set
+  /// at start and on a change; else `<library>/Anime`.
+  String get animeRoot => _animeRoot ?? p.join(libraryRoot, 'Anime');
+  set animeRoot(String folder) => _animeRoot = folder;
 
   static Future<PlatformPaths> resolve() async {
     final support = (await getApplicationSupportDirectory()).path;

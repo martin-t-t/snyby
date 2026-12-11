@@ -11,6 +11,7 @@ import 'anime_downloads.dart';
 import 'anime_folders.dart';
 import 'anime_service.dart';
 import 'episode_copy.dart';
+import 'episodes_folder.dart';
 import 'feeds.dart';
 
 final animeRepoProvider =
@@ -33,6 +34,27 @@ final episodeCopierProvider = Provider<EpisodeCopier?>((ref) {
   ref.onDispose(copier.dispose);
   return copier;
 });
+
+/// Where downloaded episodes go on this device (on the PC, the folder
+/// chosen in Settings; main.dart reads it at start).
+final episodesFolderProvider =
+    NotifierProvider<EpisodesFolderNotifier, String>(EpisodesFolderNotifier.new);
+
+class EpisodesFolderNotifier extends Notifier<String> {
+  @override
+  String build() => ref.watch(servicesProvider).paths.animeRoot;
+
+  /// Uses [folder] from now on: downloads that finish after go there, no
+  /// restart needed. Files already saved stay where they are (see
+  /// [moveEpisodes]).
+  Future<void> set(String folder) async {
+    await ref.read(repoProvider).setPref(EpisodesFolder.prefKey, folder);
+    ref.read(servicesProvider).paths.animeRoot = folder;
+    ref.read(animeTorrentsProvider)?.downloads.animeRoot = folder;
+    ref.read(episodeCopierProvider)?.animeRoot = folder;
+    state = folder;
+  }
+}
 
 /// Every device's files for one show.
 final showEpisodesProvider =

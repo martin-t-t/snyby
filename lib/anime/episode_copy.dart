@@ -53,7 +53,9 @@ class EpisodeCopier extends ChangeNotifier {
 
   final EpisodeRepository eps;
   final EpisodeFetch fetch;
-  final String animeRoot;
+
+  /// This device's episodes folder (changed by Settings on the PC).
+  String animeRoot;
 
   final _copies = <String, EpisodeCopy>{};
   Future<void> _queue = Future.value();

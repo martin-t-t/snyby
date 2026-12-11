@@ -13,6 +13,7 @@ import 'package:smtc_windows/smtc_windows.dart';
 import 'anime/anime_downloads.dart';
 import 'anime/anime_providers.dart';
 import 'anime/aria2.dart';
+import 'anime/episodes_folder.dart';
 import 'anime/feeds.dart';
 import 'app/part.dart';
 import 'app/app.dart';
@@ -128,6 +129,19 @@ Future<void> main() async {
 
   await DesktopTray.start(repo: services.repo, downloads: downloads);
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
+
+  if (Platform.isWindows) {
+    // Episodes folder: chosen in Settings, else decided once (the old
+    // `<library>\Anime` when episodes are there, else Videos\Anime).
+    try {
+      paths.animeRoot = await EpisodesFolder.resolve(
+          EpisodeRepository(services.repo),
+          libraryRoot: paths.libraryRoot,
+          userProfile: Platform.environment['USERPROFILE'] ?? '');
+    } on Object catch (e, st) {
+      Logger('anime').warning('episodes folder unreadable', e, st);
+    }
+  }
 
   // Anime downloads (0.7.1): aria2 starts when a download needs it; the
   // queue also runs requests from the iPhone.
