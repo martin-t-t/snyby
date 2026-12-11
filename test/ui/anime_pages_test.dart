@@ -139,9 +139,13 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(find.text('Episodes'), findsOneWidget);
-    expect(find.text('Episode 6'), findsOneWidget);
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('Episode 6'), 100,
+        scrollable: list);
     expect(find.text('up next'), findsOneWidget);
-    expect(find.text('Episode 8'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Episode 8'), 100,
+        scrollable: list);
+    expect(find.text('not aired yet'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 }
