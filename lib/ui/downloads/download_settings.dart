@@ -205,6 +205,7 @@ class _ToolRows extends ConsumerWidget {
     ToolId.deno: 'Deno',
     ToolId.ffmpeg: 'FFmpeg',
     ToolId.slskd: 'slskd',
+    ToolId.aria2: 'aria2 (anime torrents)',
   };
 
   @override

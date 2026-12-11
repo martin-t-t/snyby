@@ -7,6 +7,7 @@ import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
 import '../providers.dart';
 import 'anilist.dart';
+import 'anime_downloads.dart';
 import 'anime_folders.dart';
 import 'anime_service.dart';
 
@@ -58,6 +59,19 @@ final aniListUserProvider = StreamProvider<String?>(
     (ref) => ref.watch(animeRepoProvider).watchUserName());
 
 /// The Watching list, most recently updated first.
+/// aria2 and the download queue (0.7.1), on the PC only; main.dart
+/// provides them.
+final animeTorrentsProvider = Provider<AnimeTorrents?>((ref) => null);
+
+/// Speeds, peers and seeding of what runs here, by request id.
+final liveDownloadsProvider =
+    StreamProvider<Map<String, LiveDownload>>((ref) async* {
+  final d = ref.watch(animeTorrentsProvider)?.downloads;
+  if (d == null) return;
+  yield d.liveNow;
+  yield* d.live;
+});
+
 final watchingProvider = StreamProvider.autoDispose<List<AnimeShow>>(
     (ref) => ref.watch(animeRepoProvider).watchWatching());
 

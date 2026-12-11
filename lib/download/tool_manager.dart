@@ -12,7 +12,7 @@ import 'process_runner.dart';
 final _log = Logger('tools');
 
 /// The external programs SnyBy downloads on the PC (plan Task 3).
-enum ToolId { ytDlp, deno, ffmpeg, slskd }
+enum ToolId { ytDlp, deno, ffmpeg, slskd, aria2 }
 
 class ToolException implements Exception {
   ToolException(this.message);
@@ -89,6 +89,18 @@ const kWindowsTools = [
     url: 'https://github.com/slskd/slskd/releases/download/0.26.2/'
         'slskd-0.26.2-win-x64.zip',
     sha256: 'ffe186ecbedce15bf19b6a690c6213c669f34acc793ef53aa92390a5cd9c48f0',
+    zip: true,
+  ),
+  // Anime torrents (0.7.1, E2). GitHub lists no digest for this asset:
+  // the SHA-256 was taken from the official zip (2 475 379 bytes),
+  // 2026-12-11.
+  ToolSpec(
+    id: ToolId.aria2,
+    exeName: 'aria2c.exe',
+    version: '1.37.0',
+    url: 'https://github.com/aria2/aria2/releases/download/release-1.37.0/'
+        'aria2-1.37.0-win-64bit-build1.zip',
+    sha256: '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288',
     zip: true,
   ),
 ];

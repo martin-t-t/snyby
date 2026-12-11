@@ -17,6 +17,9 @@ class PlatformPaths {
 
   String get inbox => p.join(libraryRoot, 'Inbox');
 
+  /// Downloaded episodes (0.7.1, E3): `Anime/<Show>/<Show> - 06.mkv`.
+  String get animeRoot => p.join(libraryRoot, 'Anime');
+
   static Future<PlatformPaths> resolve() async {
     final support = (await getApplicationSupportDirectory()).path;
     final String root;
