@@ -10,6 +10,7 @@ import 'anilist.dart';
 import 'anime_downloads.dart';
 import 'anime_folders.dart';
 import 'anime_service.dart';
+import 'feeds.dart';
 
 final animeRepoProvider =
     Provider<AnimeRepository>((ref) => AnimeRepository(ref.watch(repoProvider)));
@@ -58,7 +59,6 @@ final animeStatusProvider = StreamProvider<AnimeStatus>(
 final aniListUserProvider = StreamProvider<String?>(
     (ref) => ref.watch(animeRepoProvider).watchUserName());
 
-/// The Watching list, most recently updated first.
 /// aria2 and the download queue (0.7.1), on the PC only; main.dart
 /// provides them.
 final animeTorrentsProvider = Provider<AnimeTorrents?>((ref) => null);
@@ -72,6 +72,20 @@ final liveDownloadsProvider =
   yield* d.live;
 });
 
+/// Release feeds you added (0.7.1), checked on the PC; main.dart provides
+/// it.
+final feedServiceProvider = Provider<FeedService?>((ref) => null);
+
+/// What your feeds offer, per show, best first.
+final feedOffersProvider =
+    StreamProvider<Map<int, List<FeedOffer>>>((ref) async* {
+  final f = ref.watch(feedServiceProvider);
+  if (f == null) return;
+  yield f.offersNow;
+  yield* f.offers;
+});
+
+/// The Watching list, most recently updated first.
 final watchingProvider = StreamProvider.autoDispose<List<AnimeShow>>(
     (ref) => ref.watch(animeRepoProvider).watchWatching());
 
