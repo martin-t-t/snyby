@@ -10,6 +10,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:smtc_windows/smtc_windows.dart';
 
+import 'anime/anime_downloads.dart';
+import 'anime/anime_providers.dart';
+import 'anime/aria2.dart';
 import 'app/part.dart';
 import 'app/app.dart';
 import 'app/font_licenses.dart';
@@ -17,6 +20,9 @@ import 'app/services.dart';
 import 'app/tray.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
+import 'data/repo/anime_repository.dart';
+import 'data/repo/episode_repository.dart';
+import 'download/tool_manager.dart';
 import 'ui/setup/library_setup.dart';
 import 'ui/window_frame.dart';
 import 'player/crossfade.dart';
@@ -110,11 +116,37 @@ Future<void> main() async {
   await DesktopTray.start(repo: services.repo, downloads: downloads);
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
+  // Anime downloads (0.7.1): aria2 starts when a download needs it; the
+  // queue also runs requests from the iPhone.
+  AnimeTorrents? torrents;
+  final tools = downloads?.tools;
+  if (Platform.isWindows && tools != null) {
+    final incoming = p.join(paths.appSupport, 'anime_incoming');
+    final daemon = Aria2Daemon(
+      exe: () => tools.ensure(ToolId.aria2),
+      dir: incoming,
+      sessionDir: p.join(paths.appSupport, 'aria2'),
+      settings: () => TorrentPrefs.load(services.repo.pref),
+    );
+    final anime = AnimeRepository(services.repo);
+    torrents = AnimeTorrents(
+      daemon,
+      AnimeDownloads(
+        episodes: EpisodeRepository(services.repo),
+        aria2: daemon.client,
+        animeRoot: paths.animeRoot,
+        incomingRoot: incoming,
+        showTitle: (id) async => (await anime.watchShow(id).first)?.title,
+      )..start(),
+    );
+  }
+
   final part = await loadPart(services.repo.pref);
   runApp(ProviderScope(
     overrides: [
       servicesProvider.overrideWithValue(services),
       initialPartProvider.overrideWithValue(part),
+      animeTorrentsProvider.overrideWithValue(torrents),
     ],
     child: const SnyByApp(),
   ));
