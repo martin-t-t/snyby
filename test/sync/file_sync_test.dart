@@ -9,6 +9,7 @@ import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/library/content_store.dart';
+import 'package:snyby/library/importer.dart';
 import 'package:snyby/sync/file_sync.dart';
 
 void main() {
@@ -286,5 +287,69 @@ void main() {
     await repo.replaceTrackFile(t.id,
         contentHash: hashOf(1), fileExt: 'mp3', fileSize: 2000);
     expect((await sync.wanted()).map((w) => w.hash), [hashOf(1)]);
+  });
+
+  group('library folder with readable names (Windows)', () {
+    late ContentStore named;
+    late FileSync namedSync;
+    late LibraryService service;
+
+    setUp(() {
+      named = ContentStore(p.join(tmp.path, 'Music'), readableNames: true);
+      namedSync = FileSync(db: db, store: named);
+      service = LibraryService(db: db, repo: repo, store: named);
+    });
+
+    Future<Track> song(int i) => repo.createTrack(NewTrack(
+        contentHash: hashOf(i),
+        title: 'Yokoku',
+        artist: 'Ado',
+        album: 'Kyougen',
+        trackNo: 1,
+        fileExt: 'mp3',
+        fileSize: 2000));
+
+    test('a synced file is saved under its song name and resolves', () async {
+      await song(0);
+      final r = await namedSync.download(fetch);
+      expect(r.downloaded, 1);
+      final row = (await db.select(db.localFiles).get()).single;
+      expect(row.source, 'store');
+      expect(row.path, 'Ado/Kyougen/01 Yokoku.mp3');
+      final abs = p.join(named.root, 'Ado', 'Kyougen', '01 Yokoku.mp3');
+      expect(await File(abs).readAsBytes(), content(0));
+      // What the peer server and the player are given.
+      expect(await service.resolvePath(hashOf(0)), abs);
+      expect(await namedSync.wanted(), isEmpty);
+    });
+
+    test('two songs with one name both sync, and resolve apart', () async {
+      await song(0);
+      await song(1);
+      await namedSync.download(fetch);
+      final a = await service.resolvePath(hashOf(0));
+      final b = await service.resolvePath(hashOf(1));
+      expect({a, b}, hasLength(2));
+      expect(await File(a!).readAsBytes(), content(0));
+      expect(await File(b!).readAsBytes(), content(1));
+    });
+
+    test('a song deleted elsewhere: its readable file goes', () async {
+      final t = await song(0);
+      await namedSync.download(fetch);
+      await repo.deleteTrack(t.id);
+      expect(await namedSync.removeDeleted(), 1);
+      expect(await db.select(db.localFiles).get(), isEmpty);
+      expect(Directory(p.join(named.root, 'Ado')).existsSync(), isFalse);
+    });
+
+    test('hash-named files of an older SnyBy still resolve', () async {
+      await track(0);
+      await addLocal(0, 'store');
+      final legacy = File(named.objectPath(hashOf(0), 'mp3'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(content(0));
+      expect(await service.resolvePath(hashOf(0)), legacy.path);
+    });
   });
 }

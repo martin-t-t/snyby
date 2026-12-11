@@ -52,6 +52,9 @@ class LibrarySongImporter implements SongImporter {
     }
     if (song != null && r.status == ImportStatus.imported) {
       await applyCatalogTags(importer.repo, id, song, force: catalogTags);
+      // The file is named after the tags it came with: the catalog's may
+      // have just replaced them.
+      await importer.renameForTrack(id);
     }
     return id;
   }

@@ -101,6 +101,18 @@ Future<void> main() async {
     }
   }
 
+  if (Platform.isWindows) {
+    // The library folder is the user's music folder: songs put there by
+    // hand (or by another app) since the last start join the library.
+    unawaited(() async {
+      try {
+        await services.scanLibraryFolder();
+      } on Object catch (e, st) {
+        Logger('importer').warning('library folder scan failed', e, st);
+      }
+    }());
+  }
+
   final downloads = services.downloads;
   if (downloads != null) {
     unawaited(downloads.start().catchError((Object e, StackTrace st) {

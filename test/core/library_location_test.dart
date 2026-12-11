@@ -32,9 +32,9 @@ void main() {
     expect((await LibraryLocation(support.path).read()).chosen, isFalse);
   });
 
-  test('a picked folder gets a SnyBy folder inside', () {
-    expect(libraryFolderIn(p.join('D', 'Music')), p.join('D', 'Music', 'SnyBy'));
-    expect(libraryFolderIn(p.join('D', 'snyby')), p.join('D', 'snyby'));
+  test('the picked folder is the library folder', () {
+    expect(libraryFolderIn(p.join('D', 'Music')), p.join('D', 'Music'));
+    expect(libraryFolderIn(p.join('D', 'Music', '')), p.join('D', 'Music'));
   });
 
   test('folder checks', () async {
@@ -67,5 +67,52 @@ void main() {
 
     // Running again (e.g. after a crash) is harmless.
     expect(await moveStore(from, to), 0);
+  });
+
+  test('a whole drive is refused', () async {
+    expect(await checkLibraryFolder(p.rootPrefix(tmp.path)), contains('drive'));
+  });
+
+  test("SnyBy's readable files move; the user's own stay; clashes get (2)",
+      () async {
+    final from = p.join(tmp.path, 'from');
+    final to = p.join(tmp.path, 'to');
+    File one(String root, String rel, String content) =>
+        File(p.joinAll([root, ...rel.split('/')]))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+    one(from, 'Ado/Kyougen/01 Yokoku.mp3', 'ours');
+    one(from, 'Ado/Single.mp3', 'single');
+    one(from, 'Mine/own.mp3', 'theirs'); // not SnyBy's: stays
+    one(to, 'Ado/Single.mp3', 'already in the new folder');
+    put(from, p.join('ab', 'ab12.opus'), 'hashed');
+
+    final renamed = <String, String>{};
+    final moved = await moveStore(from, to,
+        owned: const [
+          'Ado/Kyougen/01 Yokoku.mp3',
+          'Ado/Single.mp3',
+          'objects/ab/ab12.opus',
+        ],
+        renamed: renamed);
+    expect(moved, 3);
+    expect(File(p.join(to, 'Ado', 'Kyougen', '01 Yokoku.mp3')).readAsStringSync(),
+        'ours');
+    expect(File(p.join(to, 'Ado', 'Single (2).mp3')).readAsStringSync(),
+        'single');
+    expect(File(p.join(to, 'Ado', 'Single.mp3')).readAsStringSync(),
+        'already in the new folder');
+    expect(renamed, {'Ado/Single.mp3': 'Ado/Single (2).mp3'});
+    expect(File(p.join(to, 'objects', 'ab', 'ab12.opus')).existsSync(), isTrue);
+    expect(File(p.join(from, 'Mine', 'own.mp3')).existsSync(), isTrue);
+    expect(Directory(p.join(from, 'Ado')).existsSync(), isFalse);
+
+    // Again after an interruption: nothing moves twice.
+    final again = <String, String>{};
+    await moveStore(from, to,
+        owned: const ['Ado/Kyougen/01 Yokoku.mp3', 'Ado/Single (2).mp3'],
+        renamed: again);
+    expect(again, isEmpty);
+    expect(File(p.join(to, 'Ado', 'Single (3).mp3')).existsSync(), isFalse);
   });
 }

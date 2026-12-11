@@ -12,6 +12,7 @@ import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/repo/library_repository.dart';
 import 'content_store.dart';
+import 'library_names.dart';
 import 'scanner.dart';
 import 'tag_reader.dart';
 
@@ -68,6 +69,14 @@ class Importer {
       {ImportMode mode = ImportMode.copy,
       ImportOrigin origin = ImportOrigin.userImport,
       bool moveIntoStore = false}) async {
+    // A file already in the library folder is indexed where it is: a copy
+    // would only sit next to it as "Title (2)".
+    if (mode == ImportMode.copy &&
+        !moveIntoStore &&
+        store.readableNames &&
+        p.isWithin(store.root, path)) {
+      mode = ImportMode.reference;
+    }
     final String hash;
     final int size;
     final int mtime;
@@ -123,16 +132,27 @@ class Importer {
       localPath = path;
       source = 'external';
     } else {
-      final dest = store.objectPath(hash, ext);
-      copiedNew = !await File(dest).exists();
+      // Named after its tags, or the song's when it is in the library.
+      final LibraryName? name = t != null
+          ? LibraryName.fromTags(t)
+          : existing != null
+              ? LibraryName.fromTrack(existing)
+              : null;
       try {
-        moveIntoStore
-            ? await store.addMove(path, hash, ext)
-            : await store.addCopy(path, hash, ext);
+        (localPath, copiedNew) = await _locked(hash, () async {
+          // The library has this content already: no second copy.
+          final owned = await _ownedCopy(hash);
+          if (owned != null) {
+            if (moveIntoStore) await File(path).delete();
+            return (owned, false);
+          }
+          final rel = await store.place(path,
+              hash: hash, ext: ext, name: name, move: moveIntoStore);
+          return (rel, true);
+        });
       } on FileSystemException catch (e) {
         return ImportResult(ImportStatus.failed, path, reason: e.message);
       }
-      localPath = store.relativeObjectPath(hash, ext);
       source = 'store';
     }
 
@@ -170,7 +190,7 @@ class Importer {
       _log.warning('import failed for $path', e, st);
       // A copy can go; a moved file is the only one left, so it stays in
       // the store (a later scan or import finds it).
-      if (copiedNew && !moveIntoStore) await store.remove(hash, ext);
+      if (copiedNew && !moveIntoStore) await store.removeRelative(localPath);
       return ImportResult(ImportStatus.failed, path, reason: '$e');
     }
   }
@@ -200,12 +220,16 @@ class Importer {
     if (await repo.findLiveTrackByHash(newHash) != null) {
       throw StateError('this file is already in the library');
     }
-    await store.addMove(path, newHash, ext);
+    final placed = await store.place(path,
+        hash: newHash,
+        ext: ext,
+        name: LibraryName.fromTrack(old),
+        move: true);
     // One transaction: no moment where the store has an index row that no
     // track uses (FileSync.removeDeleted would take it for an old copy).
     final track = await db.transaction(() async {
-      await _upsertLocal(store.relativeObjectPath(newHash, ext), newHash,
-          'store', stat.size, stat.modified.millisecondsSinceEpoch);
+      await _upsertLocal(placed, newHash, 'store', stat.size,
+          stat.modified.millisecondsSinceEpoch);
       return repo.replaceTrackFile(trackId,
           contentHash: newHash,
           fileExt: ext,
@@ -219,7 +243,7 @@ class Importer {
           .get();
       for (final f in stored) {
         try {
-          await store.remove(old.contentHash, old.fileExt);
+          await store.removeRelative(f.path);
         } on FileSystemException catch (e) {
           _log.warning('old copy of $trackId not removed yet: $e');
           continue;
@@ -228,7 +252,116 @@ class Importer {
             .go();
       }
     }
+    // The old file is gone: the new one takes its name (it got "(2)" while
+    // both were there), or a new one when the tags changed.
+    await renameOwned(placed, LibraryName.fromTrack(track));
     return track;
+  }
+
+  /// Renames the store file at [relative] to the readable place for [name]
+  /// and moves its `local_files` row along. Returns its path now. A file
+  /// that cannot be renamed (open in another app) keeps its name.
+  Future<String> renameOwned(String relative, LibraryName name) async {
+    if (!store.readableNames) return relative;
+    final row = await (db.select(db.localFiles)
+          ..where((f) => f.path.equals(relative) & f.source.equals('store')))
+        .getSingleOrNull();
+    if (row == null) return relative;
+    final String to;
+    try {
+      to = await store.rename(relative, name);
+    } on FileSystemException catch (e) {
+      _log.info('could not rename $relative: $e');
+      return relative;
+    }
+    if (to == relative) return relative;
+    try {
+      await db.transaction(() async {
+        await (db.delete(db.localFiles)..where((f) => f.path.equals(relative)))
+            .go();
+        await db
+            .into(db.localFiles)
+            .insertOnConflictUpdate(row.copyWith(path: to).toCompanion(false));
+      });
+    } on Object {
+      // The row still names the old place: the file goes back there.
+      await File(store.resolveRelative(to))
+          .rename(store.resolveRelative(relative));
+      rethrow;
+    }
+    return to;
+  }
+
+  /// Renames [trackId]'s store files after its tags in the library (they
+  /// changed after the file was saved).
+  Future<void> renameForTrack(String trackId) async {
+    if (!store.readableNames) return;
+    final t = await repo.trackById(trackId);
+    if (t == null || t.deleted) return;
+    final rows = await (db.select(db.localFiles)
+          ..where((f) =>
+              f.contentHash.equals(t.contentHash) & f.source.equals('store')))
+        .get();
+    for (final r in rows) {
+      await renameOwned(r.path, LibraryName.fromTrack(t));
+    }
+  }
+
+  /// Store files still named by their hash (`objects/…`, saved before
+  /// 0.7.8).
+  Future<List<LocalFile>> hashNamedFiles() => (db.select(db.localFiles)
+        ..where((f) => f.source.equals('store') & f.path.like('objects/%')))
+      .get();
+
+  /// Gives every [hashNamedFiles] file its readable name
+  /// (`Artist/Album/01 Title.ext`), after the song's tags in the library.
+  /// Files of no track, missing, or that cannot be renamed now (open in
+  /// another app) stay as they are. Safe to run again. Reports
+  /// `(done, total)`.
+  Stream<(int, int)> renameHashNamedFiles() async* {
+    if (!store.readableNames) return;
+    final files = await hashNamedFiles();
+    var done = 0;
+    yield (0, files.length);
+    for (final f in files) {
+      final t = await repo.findLiveTrackByHash(f.contentHash) ??
+          await repo.trackById(_trackIdFor(f.contentHash));
+      if (t != null && await File(store.resolveRelative(f.path)).exists()) {
+        await renameOwned(f.path, LibraryName.fromTrack(t));
+      }
+      yield (++done, files.length);
+    }
+  }
+
+  /// A store file of [hash] that is on disk now, as its `local_files` path.
+  Future<String?> _ownedCopy(String hash) async {
+    final rows = await (db.select(db.localFiles)
+          ..where((f) => f.contentHash.equals(hash) & f.source.equals('store')))
+        .get();
+    for (final r in rows) {
+      if (await File(store.resolveRelative(r.path)).exists()) return r.path;
+    }
+    return null;
+  }
+
+  final _hashLocks = <String, Completer<void>>{};
+
+  /// Runs [f] alone for [hash]: two imports of the same content at once
+  /// make one copy.
+  Future<T> _locked<T>(String hash, Future<T> Function() f) async {
+    for (var pending = _hashLocks[hash];
+        pending != null;
+        pending = _hashLocks[hash]) {
+      await pending.future;
+    }
+    final done = Completer<void>();
+    _hashLocks[hash] = done;
+    try {
+      return await f();
+    } finally {
+      _hashLocks.remove(hash);
+      done.complete();
+    }
   }
 
   String _trackIdFor(String hash) => trackIdForHash(hash);
@@ -266,8 +399,18 @@ class Importer {
           f.path: (f.size, f.mtime),
     };
 
-    final candidates =
-        await const Scanner().scan(root, known: known).toList();
+    // Files SnyBy saved in the library folder are indexed already, as
+    // store files: a scan of that folder leaves them alone.
+    final owned = <String>{
+      for (final f in await (db.select(db.localFiles)
+            ..where((f) => f.source.equals('store')))
+          .get())
+        p.normalize(store.resolveRelative(f.path)),
+    };
+    final candidates = await const Scanner()
+        .scan(root, known: known)
+        .where((c) => !owned.contains(p.normalize(c.path)))
+        .toList();
     await _markMissing(root, under);
 
     final pool = Pool(maxConcurrentHashes);
@@ -332,13 +475,19 @@ class LibraryService {
         .get();
     for (final r in rows) {
       if (r.source == 'store') {
+        try {
+          await store.removeRelative(r.path);
+        } on FileSystemException catch (e) {
+          // Open in another app: FileSync.removeDeleted tries again later.
+          _log.info('could not delete ${r.path} yet: $e');
+          continue;
+        }
         await (db.delete(db.localFiles)..where((f) => f.path.equals(r.path))).go();
       } else {
         await (db.update(db.localFiles)..where((f) => f.path.equals(r.path)))
             .write(const LocalFilesCompanion(excluded: Value(true)));
       }
     }
-    await store.remove(track.contentHash, track.fileExt);
   }
 
   /// Absolute playable path for a track's content, or null if no usable copy.

@@ -151,7 +151,9 @@ class Changes extends Table {
 }
 
 class LocalFiles extends Table {
-  /// 'store': path RELATIVE to libraryRoot, POSIX separators.
+  /// 'store': a file SnyBy saved, path RELATIVE to libraryRoot, POSIX
+  /// separators: `Artist/Album/01 Title.ext` (Windows, 0.7.8) or
+  /// `objects/ab/<hash>.ext`.
   /// 'external': absolute path (Windows referenced folders only).
   TextColumn get path => text()();
   TextColumn get contentHash => text()();

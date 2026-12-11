@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 
 import '../../app/theme.dart';
 import '../../core/library_location.dart';
+import '../../data/db/database.dart';
+import '../../library/content_store.dart';
 import '../widgets/uv_widgets.dart';
 
 /// Windows, before the library opens: asks where to keep the music the
@@ -106,8 +108,15 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
       _moving = true;
       _error = null;
     });
+    // The library's own files: the database knows which files of the old
+    // folder SnyBy saved (the user's own music there stays).
+    final dbFile = File(p.join(widget.location.appSupport, 'snyby.db'));
+    var db = await dbFile.exists() ? AppDatabase.file(dbFile) : null;
     try {
-      await moveStore(from, to, onProgress: (done, total) {
+      final owned = db == null ? <String>[] : await storeFilePaths(db);
+      final renamed = <String, String>{};
+      await moveStore(from, to, owned: owned, renamed: renamed,
+          onProgress: (done, total) {
         if (mounted) {
           setState(() {
             _done = done;
@@ -115,6 +124,12 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
           });
         }
       });
+      if (db != null) {
+        await renameStoreFiles(db, renamed);
+        // Closed before the library opens it again.
+        await db.close();
+        db = null;
+      }
       await widget.location.write(LibrarySetting(root: to));
       widget.onDone();
     } on Object catch (e) {
@@ -125,6 +140,8 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
           _error = 'Moving your music stopped: $e';
         });
       }
+    } finally {
+      await db?.close();
     }
   }
 
@@ -152,8 +169,10 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                     size: 12),
               ] else ...[
                 const MutedText(
-                    'Songs you import or download are stored in this folder. '
-                    'You can change it later in Settings › Library folder.',
+                    'Pick the folder with your music: SnyBy adds what is '
+                    'already there, and saves the songs you download or '
+                    'import in it, as Artist › Album › 01 Title. You can '
+                    'change it later in Settings › Library folder.',
                     size: 14),
                 Container(
                   padding: const EdgeInsets.all(12),

@@ -212,6 +212,151 @@ void main() {
     final t = (await repo.trackById(first.trackId!))!;
     expect(await lib.resolvePath(t.contentHash), isNotNull);
   });
+
+  group('library folder with readable names (Windows)', () {
+    late String root;
+    late ContentStore named;
+    late Importer imp;
+    late LibraryService service;
+    const tone = 'Fixture Artist/Fixture Album/03 Tone.mp3';
+
+    setUp(() {
+      root = p.join(tmp.path, 'Music');
+      named = ContentStore(root, readableNames: true);
+      imp = Importer(
+          db: db, repo: repo, store: named, tags: MetadataTagReader());
+      service = LibraryService(db: db, repo: repo, store: named);
+    });
+
+    /// A copy of a.mp3 with other content (same tags).
+    String variant(int i) {
+      final f = p.join(music, 'v$i.mp3');
+      File(p.join(music, 'a.mp3')).copySync(f);
+      File(f).writeAsBytesSync([i], mode: FileMode.append);
+      return f;
+    }
+
+    test('an import is copied as Artist/Album/01 Title.ext, in its format',
+        () async {
+      final src = p.join(music, 'a.mp3');
+      final r = await imp.importFile(src);
+      expect(r.status, ImportStatus.imported);
+      final row = (await localFiles()).single;
+      expect(row.source, 'store');
+      expect(row.path, tone);
+      final abs = p.joinAll([root, ...tone.split('/')]);
+      expect(File(abs).readAsBytesSync(), File(src).readAsBytesSync());
+      expect(File(src).existsSync(), isTrue);
+      final t = (await repo.trackById(r.trackId!))!;
+      expect(await service.resolvePath(t.contentHash), abs);
+    });
+
+    test('two songs with the same name: the second gets (2)', () async {
+      await imp.importFile(variant(1));
+      await imp.importFile(variant(2));
+      expect((await localFiles()).map((f) => f.path).toSet(), {
+        tone,
+        'Fixture Artist/Fixture Album/03 Tone (2).mp3',
+      });
+    });
+
+    test('the same song twice: one file', () async {
+      final src = p.join(music, 'a.mp3');
+      File(src).copySync(p.join(music, 'again.mp3'));
+      await imp.importFile(src);
+      final r = await imp.importFile(p.join(music, 'again.mp3'));
+      expect(r.status, ImportStatus.duplicate);
+      expect((await localFiles()).single.path, tone);
+      expect(
+          Directory(root).listSync(recursive: true).whereType<File>(),
+          hasLength(1));
+    });
+
+    test('a download is moved in under its name', () async {
+      final job = Directory(p.join(tmp.path, 'job'))..createSync();
+      final dl = p.join(job.path, 'abc123.mp3');
+      File(p.join(music, 'a.mp3')).copySync(dl);
+      final r = await imp.importFile(dl, moveIntoStore: true);
+      expect(r.status, ImportStatus.imported);
+      expect(File(dl).existsSync(), isFalse);
+      expect((await localFiles()).single.path, tone);
+    });
+
+    test('a file already in the library folder is indexed where it is',
+        () async {
+      final mine = p.join(root, 'Mine', 'a.mp3');
+      Directory(p.dirname(mine)).createSync(recursive: true);
+      File(p.join(music, 'a.mp3')).copySync(mine);
+      final r = await imp.importFile(mine);
+      expect(r.status, ImportStatus.imported);
+      final row = (await localFiles()).single;
+      expect(row.source, 'external');
+      expect(row.path, mine);
+      expect(Directory(root).listSync(recursive: true).whereType<File>(),
+          hasLength(1));
+    });
+
+    test('a scan of the library folder adds the user files, not SnyBy ones',
+        () async {
+      await imp.importFile(p.join(music, 'a.mp3'));
+      final mine = p.join(root, 'Mine', 'b.flac');
+      Directory(p.dirname(mine)).createSync(recursive: true);
+      File(p.join(music, 'sub', 'b.flac')).copySync(mine);
+      final progress = await imp.importFolder(root).toList();
+      expect(progress.last.total, 1);
+      expect(progress.last.last!.status, ImportStatus.imported);
+      final rows = {for (final f in await localFiles()) f.path: f.source};
+      expect(rows, {tone: 'store', mine: 'external'});
+      // Nothing new the second time.
+      expect((await imp.importFolder(root).toList()).last.total, 0);
+    });
+
+    test('deleting a song removes its file and the folders it empties',
+        () async {
+      final r = await imp.importFile(p.join(music, 'a.mp3'));
+      await service.deleteTrack(r.trackId!);
+      expect(await localFiles(), isEmpty);
+      expect(Directory(p.join(root, 'Fixture Artist')).existsSync(), isFalse);
+    });
+
+    test('a replaced file keeps the readable name', () async {
+      final r = await imp.importFile(p.join(music, 'a.mp3'));
+      final better = variant(7);
+      final t = await imp.replaceFile(r.trackId!, better);
+      final row = (await localFiles()).single;
+      expect(row.path, tone);
+      expect(row.contentHash, t.contentHash);
+      expect(File(p.joinAll([root, ...tone.split('/')])).readAsBytesSync(),
+          File(p.join(music, 'a.mp3')).readAsBytesSync() + [7]);
+    });
+
+    test('songs saved by hash are renamed, and still play', () async {
+      // Saved by an older SnyBy, in the same folder.
+      final old = Importer(
+          db: db,
+          repo: repo,
+          store: ContentStore(root),
+          tags: MetadataTagReader());
+      final r = await old.importFile(p.join(music, 'a.mp3'));
+      expect((await imp.hashNamedFiles()), hasLength(1));
+      final steps = await imp.renameHashNamedFiles().toList();
+      expect(steps.last, (1, 1));
+      expect(await imp.hashNamedFiles(), isEmpty);
+      expect((await localFiles()).single.path, tone);
+      expect(Directory(p.join(root, 'objects')).existsSync(), isFalse);
+      final t = (await repo.trackById(r.trackId!))!;
+      expect(await service.resolvePath(t.contentHash),
+          p.joinAll([root, ...tone.split('/')]));
+    });
+
+    test('new library tags rename the file', () async {
+      final r = await imp.importFile(p.join(music, 'a.mp3'));
+      await repo.updateTrackTags(r.trackId!, title: 'Renamed', album: 'Other');
+      await imp.renameForTrack(r.trackId!);
+      expect((await localFiles()).single.path,
+          'Fixture Artist/Other/03 Renamed.mp3');
+    });
+  });
 }
 
 class _ThrowingTags implements TagReader {

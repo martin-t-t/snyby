@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as paths;
 
 import '../app/theme.dart';
 import '../library/importer.dart';
@@ -95,7 +96,14 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   @override
   Widget build(BuildContext context) {
-    final roots = ref.watch(_rootsProvider).value ?? [];
+    final libraryRoot = ref.watch(servicesProvider).paths.libraryRoot;
+    // The library folder first: it is always scanned, and cannot be removed
+    // here (Settings › Library folder changes it).
+    final roots = [
+      libraryRoot,
+      for (final r in ref.watch(_rootsProvider).value ?? <String>[])
+        if (!paths.equals(r, libraryRoot)) r,
+    ];
     int count(ImportStatus st) => _counts[st] ?? 0;
     final failed = _failed;
     final wide = isWide(context);
@@ -118,8 +126,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         _SourceCard(
           icon: Icons.download_rounded,
           title: 'Copy into library',
-          text: 'Files are copied into the SnyBy library folder, so they stay '
-              'available even if the original folder moves.',
+          text: 'Files are copied into your library folder, in their own '
+              'format, as Artist › Album › 01 Title. They stay available even '
+              'if the original folder moves.',
           button: OutlinedButton.icon(
             onPressed: _busy ? null : () => _addFolder(ImportMode.copy),
             icon: const Icon(Icons.add_rounded, size: 18),
@@ -234,11 +243,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           const SizedBox(height: 24),
           const SectionTitle('Referenced folders'),
           const SizedBox(height: 8),
-          if (roots.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: MutedText('No folders yet. Add one above.'),
-            ),
           for (final r in roots)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -248,7 +252,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                 const Icon(Icons.folder_outlined, color: Uv.muted, size: 20),
                 const SizedBox(width: 14),
                 Expanded(
-                    child: Text(r,
+                    child: Text(
+                        r == libraryRoot ? '$r  ·  library folder' : r,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -262,7 +267,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: const Text('Rescan'),
                 ),
-                IconButton(
+                if (r != libraryRoot)
+                  IconButton(
                     tooltip: 'Stop watching this folder',
                     color: Uv.muted,
                     icon: const Icon(Icons.close_rounded, size: 20),

@@ -25,6 +25,8 @@ import '../sync/discovery.dart';
 import '../sync/sync_service.dart';
 import 'updates.dart';
 
+final _log = Logger('services');
+
 /// Everything the UI needs, built once at startup (overridable in tests).
 class AppServices {
   AppServices({
@@ -92,7 +94,10 @@ class AppServices {
     final clock = HlcClock(identity.deviceId);
     await LibraryRepository.seedClock(db, clock);
     final repo = LibraryRepository(db, clock, deviceId: identity.deviceId);
-    final store = ContentStore(paths.libraryRoot);
+    // Windows: songs are saved in the user's music folder under readable
+    // names (Artist/Album/01 Title.ext); the iPhone keeps the hash store.
+    final store =
+        ContentStore(paths.libraryRoot, readableNames: Platform.isWindows);
     final tags = MetadataTagReader();
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
@@ -164,6 +169,29 @@ class AppServices {
       crossfade: crossfade,
       updates: updates,
     );
+  }
+
+  /// Indexes the music in the library folder (Windows): files SnyBy saved
+  /// there are known already; the user's own are referenced where they are,
+  /// like a folder added in Import. Returns the number of new songs.
+  Future<int> scanLibraryFolder() async {
+    var added = 0;
+    await for (final pr in importer.importFolder(paths.libraryRoot)) {
+      final s = pr.last?.status;
+      if (s == ImportStatus.imported || s == ImportStatus.revived) added++;
+    }
+    if (added > 0) _log.info('library folder: $added new songs');
+    return added;
+  }
+
+  /// Whether the library has songs of the user's own (not saved by SnyBy)
+  /// in [folder].
+  Future<bool> hasOwnMusicIn(String folder) async {
+    final rows = await (db.select(db.localFiles)
+          ..where((f) => f.source.equals('external'))
+          ..where((f) => f.excluded.equals(false)))
+        .get();
+    return rows.any((f) => p.isWithin(folder, f.path));
   }
 
   // Referenced folders (Windows) live in device prefs.

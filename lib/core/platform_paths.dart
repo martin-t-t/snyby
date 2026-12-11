@@ -9,7 +9,9 @@ import 'library_location.dart';
 class PlatformPaths {
   PlatformPaths({required this.libraryRoot, required this.appSupport});
 
-  /// Content store root (`objects/`, `Inbox/` on iOS).
+  /// The library folder. Windows: the user's music folder, where SnyBy
+  /// saves songs as `Artist/Album/01 Title.ext` (and older ones under
+  /// `objects/`). iOS: the app's own folder (`objects/`, `Inbox/`).
   final String libraryRoot;
 
   /// Database, logs, identity.
