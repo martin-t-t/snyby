@@ -30,6 +30,10 @@ abstract final class SyncEntity {
   static const revokedDevices = 'revoked_devices';
   static const animeShows = 'anime_shows';
   static const animeSettings = 'anime_settings';
+  static const animeEpisodes = 'anime_episodes';
+  static const animeWatch = 'anime_watch';
+  static const animeSources = 'anime_sources';
+  static const animeRequests = 'anime_requests';
 
   static const all = {
     tracks,
@@ -43,6 +47,10 @@ abstract final class SyncEntity {
     revokedDevices,
     animeShows,
     animeSettings,
+    animeEpisodes,
+    animeWatch,
+    animeSources,
+    animeRequests,
   };
 }
 
@@ -262,6 +270,15 @@ abstract final class ChangeCodec {
       SyncEntity.animeShows => clean['id'] == id && '${clean['mediaId']}' == id
           ? null
           : (RejectReason.idMismatch, id),
+      SyncEntity.animeEpisodes => clean['id'] == id &&
+              '${clean['deviceId']}|${clean['mediaId']}|${clean['episode']}' ==
+                  id
+          ? null
+          : (RejectReason.idMismatch, id),
+      SyncEntity.animeWatch => clean['id'] == id &&
+              '${clean['mediaId']}|${clean['episode']}' == id
+          ? null
+          : (RejectReason.idMismatch, id),
       _ => clean['id'] == id ? null : (RejectReason.idMismatch, id),
     };
     if (problem != null) return reject(problem.$1, problem.$2);
@@ -476,5 +493,59 @@ const Map<String, Map<String, _T>> _schemas = {
     'hlc': _hlc,
     'deleted': _bool,
     'value': _str,
+  },
+  SyncEntity.animeEpisodes: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'deviceId': _id,
+    'mediaId': _count,
+    'episode': _count,
+    'path': _str,
+    'size': _count,
+    'durationMs': _countN,
+    'source': _str,
+    'releaseName': _strN,
+    'addedAt': _count,
+  },
+  SyncEntity.animeWatch: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'mediaId': _count,
+    'episode': _count,
+    'positionMs': _count,
+    'durationMs': _count,
+    'watchedHere': _bool,
+    'playedAt': _count,
+  },
+  SyncEntity.animeSources: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'name': _str,
+    'url': _str,
+    'enabled': _bool,
+    'addedAt': _count,
+    'checkedAt': _countN,
+    'matches': _count,
+    'error': _strN,
+  },
+  SyncEntity.animeRequests: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'kind': _str,
+    'link': _str,
+    'title': _str,
+    'mediaId': _countN,
+    'episodes': _str,
+    'state': _str,
+    'sizeBytes': _countN,
+    'doneBytes': _count,
+    'error': _strN,
+    'runBy': _strN,
+    'createdAt': _count,
+    'updatedAt': _count,
   },
 };

@@ -29,6 +29,10 @@ const _idxPlaysTrack = 'CREATE INDEX idx_plays_track ON plays(track_id)';
   Plays,
   AnimeShows,
   AnimeSettings,
+  AnimeEpisodes,
+  AnimeWatch,
+  AnimeSources,
+  AnimeRequests,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -39,7 +43,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -100,6 +104,15 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(animeSettings);
             // Peers on 0.7.0 may have sent anime rows this device skipped
             // as unknown: pull everything again (the merge is idempotent).
+            await customStatement(
+                'UPDATE peers SET last_synced_seq_from_them = 0');
+          }
+          if (from < 8) {
+            // 0.7.1 Anime episodes.
+            await m.createTable(animeEpisodes);
+            await m.createTable(animeWatch);
+            await m.createTable(animeSources);
+            await m.createTable(animeRequests);
             await customStatement(
                 'UPDATE peers SET last_synced_seq_from_them = 0');
           }

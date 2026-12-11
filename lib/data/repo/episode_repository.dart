@@ -1,0 +1,337 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../core/ids.dart';
+import '../db/database.dart';
+import 'library_repository.dart';
+
+/// Where an episode came from (plan 0.7.1).
+enum EpisodeSource { folder, link, feed }
+
+/// What a download is (plan 0.7.1, E4).
+enum RequestKind { magnet, torrent, direct }
+
+enum RequestState { waiting, downloading, done, failed, stopped }
+
+/// Share of an episode that counts as watched (spec §6).
+const kWatchedShare = 0.9;
+
+/// The Anime part's episodes (0.7.1): files each device has, where you
+/// stopped, the feeds you added and the downloads asked for. All synced
+/// through the change log.
+class EpisodeRepository {
+  EpisodeRepository(this.repo, {int Function()? nowMillis})
+      : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final LibraryRepository repo;
+  final int Function() _now;
+  AppDatabase get db => repo.db;
+  String get deviceId => repo.deviceId;
+
+  static const _episodes = 'anime_episodes';
+  static const _watch = 'anime_watch';
+  static const _sources = 'anime_sources';
+  static const _requests = 'anime_requests';
+
+  String _stamp() => repo.clock.send().toString();
+
+  static String episodeId(String deviceId, int mediaId, int episode) =>
+      '$deviceId|$mediaId|$episode';
+
+  static String watchId(int mediaId, int episode) => '$mediaId|$episode';
+
+  // ------------------------------------------------------------ files
+
+  /// Records that this device has [episode] of [mediaId] at [path]. A file
+  /// already recorded for that episode here is replaced.
+  Future<AnimeEpisode> addEpisodeFile({
+    required int mediaId,
+    required int episode,
+    required String path,
+    required int size,
+    required EpisodeSource source,
+    int? durationMs,
+    String? releaseName,
+  }) =>
+      db.transaction(() async {
+        final row = AnimeEpisode(
+          id: episodeId(deviceId, mediaId, episode),
+          hlc: _stamp(),
+          deleted: false,
+          deviceId: deviceId,
+          mediaId: mediaId,
+          episode: episode,
+          path: path,
+          size: size,
+          durationMs: durationMs,
+          source: source.name,
+          releaseName: releaseName,
+          addedAt: _now(),
+        );
+        await db
+            .into(db.animeEpisodes)
+            .insertOnConflictUpdate(row.toCompanion(false));
+        await repo.recordChange(_episodes, row.id, row.hlc, row.toJson());
+        return row;
+      });
+
+  /// Forgets this device's file for an episode (the file itself is the
+  /// caller's business).
+  Future<void> removeEpisodeFile(int mediaId, int episode) =>
+      db.transaction(() async {
+        final id = episodeId(deviceId, mediaId, episode);
+        final old = await (db.select(db.animeEpisodes)
+              ..where((e) => e.id.equals(id)))
+            .getSingleOrNull();
+        if (old == null || old.deleted) return;
+        final row = old.copyWith(hlc: _stamp(), deleted: true);
+        await db
+            .into(db.animeEpisodes)
+            .insertOnConflictUpdate(row.toCompanion(false));
+        await repo.recordChange(_episodes, row.id, row.hlc, row.toJson());
+      });
+
+  /// Every device's files for a show, by episode.
+  Stream<List<AnimeEpisode>> watchEpisodes(int mediaId) =>
+      (db.select(db.animeEpisodes)
+            ..where((e) => e.mediaId.equals(mediaId) & e.deleted.equals(false))
+            ..orderBy([(e) => OrderingTerm.asc(e.episode)]))
+          .watch();
+
+  /// Every live file, all shows (for the Watching chips).
+  Stream<List<AnimeEpisode>> watchAllEpisodes() => (db.select(db.animeEpisodes)
+        ..where((e) => e.deleted.equals(false)))
+      .watch();
+
+  /// This device's file for an episode, if any.
+  Future<AnimeEpisode?> fileHere(int mediaId, int episode) =>
+      (db.select(db.animeEpisodes)
+            ..where((e) =>
+                e.id.equals(episodeId(deviceId, mediaId, episode)) &
+                e.deleted.equals(false)))
+          .getSingleOrNull();
+
+  /// This device's files whose source is [source] (a folder rescan drops
+  /// the ones that are gone).
+  Future<List<AnimeEpisode>> filesHere({EpisodeSource? source}) =>
+      (db.select(db.animeEpisodes)
+            ..where((e) {
+              var w = e.deviceId.equals(deviceId) & e.deleted.equals(false);
+              if (source != null) w = w & e.source.equals(source.name);
+              return w;
+            }))
+          .get();
+
+  // ------------------------------------------------------------ positions
+
+  /// Saves where you are in an episode. It becomes watched here at
+  /// [kWatchedShare], or when [ended] (the ending chapter started); once
+  /// watched it stays so.
+  Future<AnimeWatchData> savePosition(
+    int mediaId,
+    int episode, {
+    required int positionMs,
+    required int durationMs,
+    bool ended = false,
+  }) =>
+      db.transaction(() async {
+        final id = watchId(mediaId, episode);
+        final old = await (db.select(db.animeWatch)
+              ..where((w) => w.id.equals(id)))
+            .getSingleOrNull();
+        final watched = (old?.watchedHere ?? false) ||
+            ended ||
+            (durationMs > 0 && positionMs >= durationMs * kWatchedShare);
+        final row = AnimeWatchData(
+          id: id,
+          hlc: _stamp(),
+          deleted: false,
+          mediaId: mediaId,
+          episode: episode,
+          positionMs: positionMs < 0 ? 0 : positionMs,
+          durationMs: durationMs < 0 ? 0 : durationMs,
+          watchedHere: watched,
+          playedAt: _now(),
+        );
+        await db
+            .into(db.animeWatch)
+            .insertOnConflictUpdate(row.toCompanion(false));
+        await repo.recordChange(_watch, row.id, row.hlc, row.toJson());
+        return row;
+      });
+
+  Future<AnimeWatchData?> position(int mediaId, int episode) =>
+      (db.select(db.animeWatch)
+            ..where((w) =>
+                w.id.equals(watchId(mediaId, episode)) &
+                w.deleted.equals(false)))
+          .getSingleOrNull();
+
+  Stream<List<AnimeWatchData>> watchPositions(int mediaId) =>
+      (db.select(db.animeWatch)
+            ..where((w) => w.mediaId.equals(mediaId) & w.deleted.equals(false)))
+          .watch();
+
+  // ------------------------------------------------------------ feeds
+
+  Future<AnimeSource> addFeed(String name, String url) =>
+      db.transaction(() async {
+        final row = AnimeSource(
+          id: newId(),
+          hlc: _stamp(),
+          deleted: false,
+          name: name.trim(),
+          url: url.trim(),
+          enabled: true,
+          addedAt: _now(),
+          checkedAt: null,
+          matches: 0,
+          error: null,
+        );
+        await _writeSource(row);
+        return row;
+      });
+
+  Future<void> setFeedEnabled(String id, bool enabled) =>
+      _editSource(id, (s) => s.copyWith(enabled: enabled));
+
+  Future<void> removeFeed(String id) =>
+      _editSource(id, (s) => s.copyWith(deleted: true));
+
+  /// Records a check: when, how many items matched, and the error if any.
+  Future<void> feedChecked(String id, {required int matches, String? error}) =>
+      _editSource(
+          id,
+          (s) => s.copyWith(
+              checkedAt: Value(_now()),
+              matches: matches,
+              error: Value(error)));
+
+  Stream<List<AnimeSource>> watchFeeds() => (db.select(db.animeSources)
+        ..where((s) => s.deleted.equals(false))
+        ..orderBy([(s) => OrderingTerm.asc(s.addedAt)]))
+      .watch();
+
+  Future<List<AnimeSource>> feeds() => (db.select(db.animeSources)
+        ..where((s) => s.deleted.equals(false))
+        ..orderBy([(s) => OrderingTerm.asc(s.addedAt)]))
+      .get();
+
+  Future<void> _editSource(String id, AnimeSource Function(AnimeSource) f) =>
+      db.transaction(() async {
+        final old = await (db.select(db.animeSources)
+              ..where((s) => s.id.equals(id)))
+            .getSingleOrNull();
+        if (old == null || old.deleted) return;
+        await _writeSource(f(old).copyWith(hlc: _stamp()));
+      });
+
+  Future<void> _writeSource(AnimeSource row) async {
+    await db
+        .into(db.animeSources)
+        .insertOnConflictUpdate(row.toCompanion(false));
+    await repo.recordChange(_sources, row.id, row.hlc, row.toJson());
+  }
+
+  // ------------------------------------------------------------ downloads
+
+  Future<AnimeRequest> addRequest({
+    required RequestKind kind,
+    required String link,
+    required String title,
+    int? mediaId,
+    List<int> episodes = const [],
+  }) =>
+      db.transaction(() async {
+        final now = _now();
+        final row = AnimeRequest(
+          id: newId(),
+          hlc: _stamp(),
+          deleted: false,
+          kind: kind.name,
+          link: link,
+          title: title,
+          mediaId: mediaId,
+          episodes: jsonEncode(episodes),
+          state: RequestState.waiting.name,
+          sizeBytes: null,
+          doneBytes: 0,
+          error: null,
+          runBy: null,
+          createdAt: now,
+          updatedAt: now,
+        );
+        await _writeRequest(row);
+        return row;
+      });
+
+  /// Moves a download on. Only the fields given change.
+  Future<void> updateRequest(
+    String id, {
+    RequestState? state,
+    int? sizeBytes,
+    int? doneBytes,
+    String? error,
+    bool clearError = false,
+    String? runBy,
+  }) =>
+      db.transaction(() async {
+        final old = await (db.select(db.animeRequests)
+              ..where((r) => r.id.equals(id)))
+            .getSingleOrNull();
+        if (old == null || old.deleted) return;
+        await _writeRequest(old.copyWith(
+          hlc: _stamp(),
+          state: state?.name ?? old.state,
+          sizeBytes: sizeBytes == null ? const Value.absent() : Value(sizeBytes),
+          doneBytes: doneBytes ?? old.doneBytes,
+          error: clearError
+              ? const Value(null)
+              : (error == null ? const Value.absent() : Value(error)),
+          runBy: runBy == null ? const Value.absent() : Value(runBy),
+          updatedAt: _now(),
+        ));
+      });
+
+  Future<void> removeRequest(String id) => db.transaction(() async {
+        final old = await (db.select(db.animeRequests)
+              ..where((r) => r.id.equals(id)))
+            .getSingleOrNull();
+        if (old == null || old.deleted) return;
+        await _writeRequest(old.copyWith(hlc: _stamp(), deleted: true));
+      });
+
+  Stream<List<AnimeRequest>> watchRequests() => (db.select(db.animeRequests)
+        ..where((r) => r.deleted.equals(false))
+        ..orderBy([(r) => OrderingTerm.desc(r.createdAt)]))
+      .watch();
+
+  Future<List<AnimeRequest>> requestsIn(Set<RequestState> states) =>
+      (db.select(db.animeRequests)
+            ..where((r) =>
+                r.deleted.equals(false) &
+                r.state.isIn([for (final s in states) s.name]))
+            ..orderBy([(r) => OrderingTerm.asc(r.createdAt)]))
+          .get();
+
+  Future<void> _writeRequest(AnimeRequest row) async {
+    await db
+        .into(db.animeRequests)
+        .insertOnConflictUpdate(row.toCompanion(false));
+    await repo.recordChange(_requests, row.id, row.hlc, row.toJson());
+  }
+}
+
+/// What the screens need from a request.
+extension AnimeRequestView on AnimeRequest {
+  RequestKind get requestKind => RequestKind.values.byName(kind);
+  RequestState get requestState => RequestState.values.byName(state);
+  List<int> get episodeList =>
+      [for (final e in jsonDecode(episodes) as List<dynamic>) e as int];
+
+  /// 0..1, or null while the size is unknown.
+  double? get share => sizeBytes == null || sizeBytes == 0
+      ? null
+      : (doneBytes / sizeBytes!).clamp(0.0, 1.0);
+}

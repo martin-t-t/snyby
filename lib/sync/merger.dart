@@ -576,4 +576,65 @@ final Map<String, _Entity> _entities = {
         .into(db.animeSettings)
         .insertOnConflictUpdate(AnimeSetting.fromJson(r).toCompanion(false)),
   ),
+  // Episodes (0.7.1): whole rows, the newest write wins.
+  SyncEntity.animeEpisodes: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted', 'deviceId', 'mediaId', 'episode', 'path', 'size',
+        'durationMs', 'source', 'releaseName', 'addedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.animeEpisodes)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeEpisodes)
+        .insertOnConflictUpdate(AnimeEpisode.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.animeWatch: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted', 'mediaId', 'episode', 'positionMs', 'durationMs',
+        'watchedHere', 'playedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.animeWatch)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeWatch)
+        .insertOnConflictUpdate(AnimeWatchData.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.animeSources: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted', 'name', 'url', 'enabled', 'addedAt', 'checkedAt',
+        'matches', 'error',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.animeSources)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeSources)
+        .insertOnConflictUpdate(AnimeSource.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.animeRequests: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted', 'kind', 'link', 'title', 'mediaId', 'episodes', 'state',
+        'sizeBytes', 'doneBytes', 'error', 'runBy', 'createdAt', 'updatedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.animeRequests)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.animeRequests)
+        .insertOnConflictUpdate(AnimeRequest.fromJson(r).toCompanion(false)),
+  ),
 };

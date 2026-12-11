@@ -2,12 +2,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
+import '../data/repo/episode_repository.dart';
 import '../providers.dart';
 import 'anilist.dart';
 import 'anime_service.dart';
 
 final animeRepoProvider =
     Provider<AnimeRepository>((ref) => AnimeRepository(ref.watch(repoProvider)));
+
+/// Episode files, positions, feeds and downloads (0.7.1).
+final episodeRepoProvider = Provider<EpisodeRepository>(
+    (ref) => EpisodeRepository(ref.watch(repoProvider)));
+
+/// Every device's files for one show.
+final showEpisodesProvider =
+    StreamProvider.family<List<AnimeEpisode>, int>((ref, mediaId) =>
+        ref.watch(episodeRepoProvider).watchEpisodes(mediaId));
+
+/// Where you stopped in each episode of one show.
+final showPositionsProvider =
+    StreamProvider.family<List<AnimeWatchData>, int>((ref, mediaId) =>
+        ref.watch(episodeRepoProvider).watchPositions(mediaId));
+
+/// Every live episode file (for the Watching chips).
+final allEpisodesProvider = StreamProvider<List<AnimeEpisode>>(
+    (ref) => ref.watch(episodeRepoProvider).watchAllEpisodes());
+
+/// Downloads, newest first.
+final animeRequestsProvider = StreamProvider<List<AnimeRequest>>(
+    (ref) => ref.watch(episodeRepoProvider).watchRequests());
+
+/// Your feeds.
+final animeFeedsProvider = StreamProvider<List<AnimeSource>>(
+    (ref) => ref.watch(episodeRepoProvider).watchFeeds());
 
 /// AniList over the network; tests override it with a fake transport.
 final aniListClientProvider = Provider<AniListClient>((ref) => AniListClient());

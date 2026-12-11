@@ -209,6 +209,79 @@ class AnimeSettings extends Table with Synced {
   TextColumn get value => text()();
 }
 
+// --------------------------------------------------- anime episodes (0.7.1)
+
+/// An episode file one device has (plan 0.7.1, E3, E7). id =
+/// `<deviceId>|<mediaId>|<episode>`: written only by that device, so the
+/// others know where an episode is. [path] is that device's own path.
+class AnimeEpisodes extends Table with Synced {
+  TextColumn get deviceId => text()();
+  IntColumn get mediaId => integer()();
+  IntColumn get episode => integer()();
+  TextColumn get path => text()();
+  IntColumn get size => integer()();
+  IntColumn get durationMs => integer().nullable()();
+
+  /// folder, link or feed.
+  TextColumn get source => text()();
+
+  /// The release's file name, as read.
+  TextColumn get releaseName => text().nullable()();
+  IntColumn get addedAt => integer()();
+}
+
+/// Where you stopped in an episode, id = `<mediaId>|<episode>`. The newest
+/// write wins, from any device.
+class AnimeWatch extends Table with Synced {
+  IntColumn get mediaId => integer()();
+  IntColumn get episode => integer()();
+  IntColumn get positionMs => integer()();
+  IntColumn get durationMs => integer()();
+
+  /// Watched in SnyBy (90 % or the ending chapter); AniList isn't told (A3).
+  BoolColumn get watchedHere => boolean().withDefault(const Constant(false))();
+  IntColumn get playedAt => integer()();
+}
+
+/// A release feed you added (E5). id = a random uuid.
+class AnimeSources extends Table with Synced {
+  TextColumn get name => text()();
+  TextColumn get url => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  IntColumn get addedAt => integer()();
+  IntColumn get checkedAt => integer().nullable()();
+
+  /// Items matched to a show at the last check.
+  IntColumn get matches => integer().withDefault(const Constant(0))();
+
+  /// Why the last check failed, or null.
+  TextColumn get error => text().nullable()();
+}
+
+/// A download asked for (E4): a magnet, a `.torrent` or a direct link.
+/// id = a random uuid. Any device can add one; a PC runs it.
+class AnimeRequests extends Table with Synced {
+  /// magnet, torrent or direct.
+  TextColumn get kind => text()();
+  TextColumn get link => text()();
+  TextColumn get title => text()();
+  IntColumn get mediaId => integer().nullable()();
+
+  /// JSON list of episode numbers wanted from it (a batch has several).
+  TextColumn get episodes => text().withDefault(const Constant('[]'))();
+
+  /// waiting, downloading, done, failed or stopped.
+  TextColumn get state => text()();
+  IntColumn get sizeBytes => integer().nullable()();
+  IntColumn get doneBytes => integer().withDefault(const Constant(0))();
+  TextColumn get error => text().nullable()();
+
+  /// The device running it, once one does.
+  TextColumn get runBy => text().nullable()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+}
+
 class DevicePrefs extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();
