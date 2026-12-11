@@ -125,6 +125,15 @@ class PartPickerPage extends ConsumerWidget {
     final size = MediaQuery.sizeOf(context);
     final d = (size.shortestSide * .62).clamp(220.0, 420.0);
     void pick(AppPart p) => choosePart(context, ref, p);
+    const labelW = 150.0;
+    final beside = size.width >= d + 2 * labelW + 48;
+    final circles = GestureDetector(
+      onTapUp: (t) {
+        final p = PartCircles.hit(t.localPosition, d);
+        if (p != null) pick(p);
+      },
+      child: ExcludeSemantics(child: PartCircles(size: d)),
+    );
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -136,22 +145,48 @@ class PartPickerPage extends ConsumerWidget {
               Text('choose a part · you can switch any time',
                   textAlign: TextAlign.center, style: serifSub(17)),
               const SizedBox(height: 28),
-              GestureDetector(
-                onTapUp: (t) {
-                  final p = PartCircles.hit(t.localPosition, d);
-                  if (p != null) pick(p);
-                },
-                child: ExcludeSemantics(child: PartCircles(size: d)),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
-                runSpacing: 4,
-                children: [
-                  for (final p in AppPart.values) _PartLabel(p, onTap: pick),
-                ],
-              ),
+              if (beside)
+                // As on the design: each label next to its circle.
+                SizedBox(
+                  width: d + 2 * labelW,
+                  height: d * .86 + 70,
+                  child: Stack(children: [
+                    Positioned(left: labelW, top: 0, child: circles),
+                    Positioned(
+                        left: 0,
+                        width: labelW,
+                        top: d * .41 - 24,
+                        child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _PartLabel(AppPart.music, onTap: pick))),
+                    Positioned(
+                        right: 0,
+                        width: labelW,
+                        top: d * .41 - 24,
+                        child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _PartLabel(AppPart.anime, onTap: pick))),
+                    Positioned(
+                        left: 0,
+                        right: 0,
+                        top: d * .86 + 4,
+                        child: Center(
+                            child: _PartLabel(AppPart.tv, onTap: pick))),
+                  ]),
+                )
+              else ...[
+                circles,
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    for (final p in AppPart.values)
+                      _PartLabel(p, onTap: pick),
+                  ],
+                ),
+              ],
             ]),
           ),
         ),

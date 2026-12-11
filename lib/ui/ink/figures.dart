@@ -73,19 +73,23 @@ class FigureCoverPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final s = size.width / 100;
+    // A taller box (a show's poster) makes the figures taller; their round
+    // tops keep the width's scale.
+    final h = size.height / s < 100 ? 100.0 : size.height / s;
+    double top(double t) => t * h / 100;
     final (g, a, b) = inks;
     canvas.save();
     canvas.scale(s);
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 100, 100),
-        Paint()..color = Inks.dim(g, 0.38));
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, 100, h), Paint()..color = Inks.dim(g, 0.38));
     if (shadows) {
       final shade = Paint()..color = Inks.dim(g, 0.38 * 0.72);
-      canvas.drawPath(figurePath(2, 22, 14, 100), shade);
-      canvas.drawPath(figurePath(76, 24, 20, 100), shade);
+      canvas.drawPath(figurePath(2, 22, top(14), h), shade);
+      canvas.drawPath(figurePath(76, 24, top(20), h), shade);
     }
     final ((x1, w1, t1), (x2, w2, t2)) = layout;
-    paintPrinted(canvas, figurePath(x1, w1, t1, 100), Inks.dim(a, 0.92),
-        figurePath(x2, w2, t2, 100), Inks.dim(b, 0.92));
+    paintPrinted(canvas, figurePath(x1, w1, top(t1), h), Inks.dim(a, 0.92),
+        figurePath(x2, w2, top(t2), h), Inks.dim(b, 0.92));
     canvas.restore();
   }
 
