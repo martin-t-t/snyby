@@ -99,9 +99,24 @@ final animeStatusProvider = StreamProvider<AnimeStatus>(
 final aniListUserProvider = StreamProvider<String?>(
     (ref) => ref.watch(animeRepoProvider).watchUserName());
 
-/// aria2 and the download queue (0.7.1), on the PC only; main.dart
-/// provides them.
+/// The download queue (0.7.1) and what runs it: aria2 on the PC, the
+/// built-in engine on the iPhone (0.7.10); main.dart provides them.
 final animeTorrentsProvider = Provider<AnimeTorrents?>((ref) => null);
+
+/// iPhone: whether the episodes asked for here download here.
+final onPhoneProvider = FutureProvider<bool>((ref) async {
+  final t = ref.watch(animeTorrentsProvider);
+  return t != null &&
+      t.daemon == null &&
+      await PhoneDownloadPrefs.onPhone(ref.watch(repoProvider).pref);
+});
+
+/// Who runs a download asked for now: this iPhone when it downloads its
+/// own; otherwise null, for whichever PC takes it.
+Future<String?> newRequestRunBy(WidgetRef ref) async =>
+    await ref.read(onPhoneProvider.future)
+        ? ref.read(episodeRepoProvider).deviceId
+        : null;
 
 /// Speeds, peers and seeding of what runs here, by request id.
 final liveDownloadsProvider =

@@ -18,11 +18,12 @@ class DesktopTray with TrayListener, WindowListener {
   final LibraryRepository repo;
   final Downloads? downloads;
 
-  /// Settings › "Keep running in the system tray" (on by default).
+  /// Settings › "Keep running in the system tray" (off by default: the
+  /// close button quits SnyBy).
   static const prefKey = 'keep_in_tray';
 
   static Future<bool> keepRunning(LibraryRepository repo) async =>
-      await repo.pref(prefKey) != '0';
+      await repo.pref(prefKey) == '1';
 
   static Future<void> setKeepRunning(LibraryRepository repo, bool on) =>
       repo.setPref(prefKey, on ? '1' : '0');
@@ -50,6 +51,10 @@ class DesktopTray with TrayListener, WindowListener {
 
   bool? _shownPaused;
 
+  /// Run before SnyBy quits (the queue saved, aria2 stopped), added once
+  /// what they close exists. Each step gets at most a few seconds.
+  final beforeQuit = <Future<void> Function()>[];
+
   Future<void> _menu({required bool paused}) async {
     if (_shownPaused == paused) return;
     _shownPaused = paused;
@@ -70,10 +75,13 @@ class DesktopTray with TrayListener, WindowListener {
   }
 
   Future<void> _quit() async {
-    try {
-      await downloads?.dispose();
-    } on Object catch (e) {
-      _log.info('downloads did not stop cleanly: $e');
+    final d = downloads;
+    for (final step in [...beforeQuit, if (d != null) d.dispose]) {
+      try {
+        await step().timeout(const Duration(seconds: 3));
+      } on Object catch (e) {
+        _log.info('did not stop cleanly: $e');
+      }
     }
     await trayManager.destroy();
     await windowManager.setPreventClose(false);

@@ -146,6 +146,7 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
               : '${show?.title ?? 'Episode'} · ${_episodes.text.trim()}',
           mediaId: _show,
           episodes: eps,
+          runBy: await newRequestRunBy(ref),
         );
     if (mounted) Navigator.pop(context, true);
   }
