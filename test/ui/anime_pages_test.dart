@@ -129,8 +129,16 @@ void main() {
               .watching('kaito'));
     });
     await pumpAnime(tester, s, answers: [ok(_watching)]);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('Tidewater Signal'), findsOneWidget);
     await tester.tap(find.text('Tidewater Signal'));
     await tester.pumpAndSettle();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('Episodes'), findsOneWidget);
     expect(find.text('Episode 6'), findsOneWidget);
     expect(find.text('up next'), findsOneWidget);
     expect(find.text('Episode 8'), findsOneWidget);
