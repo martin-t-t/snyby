@@ -531,9 +531,9 @@ class SyncService {
         final r = rank(ranked[x]).compareTo(rank(ranked[y]));
         return r != 0 ? r : x.compareTo(y);
       });
-    return [
+    return <String>{
       for (final i in order) ranked[i].$2,
-    ].toSet().toList();
+    }.toList();
   }
 
   /// "Add device by IP": remembers [input] (`ip:port`) and tries it now.
