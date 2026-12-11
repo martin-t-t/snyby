@@ -171,7 +171,7 @@ abstract final class ChangeCodec {
         'changes': [for (final c in changes) c.toJson()],
         'nextAfter': nextAfter,
         'more': more,
-        if (domain != null) 'domain': domain,
+        'domain': ?domain,
       });
 
   /// Decodes and validates a page. Throws [FormatException] only when the
