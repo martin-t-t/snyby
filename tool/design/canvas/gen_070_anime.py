@@ -1,4 +1,5 @@
-"""0.7.0 'Parts & Anime' artboards for the SnyBy design canvas (spec 2026-12-11-snyby-anime.md).
+"""0.7.0 / 0.7.1 'Parts & Anime' artboards for the SnyBy design canvas (spec 2026-12-11-snyby-anime.md;
+0.7.1 adds episodes on the PC: plan 2026-12-11-snyby-0.7.1-episodes.md).
 
 All shows are fictional; covers are abstract ink figures, as SnyBy draws them.
 """
@@ -137,8 +138,11 @@ def d_sidebar(part='anime', active='Watching'):
         navh.append(f'<a href="#" style="display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:10px;'
                     f'font-size:14px;font-weight:500;color:{col};{bgc}">{icon(ic, 18, col, 1.5)}<span>{lab}</span></a>')
     if part == 'anime':
-        navh.insert(1, f'<div style="display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;font-size:14px;color:{dim(MUTED, .6)}">'
-                       f'{icon("download", 18, dim(MUTED, .6), 1.5)}<span>Downloads</span><span style="margin-left:auto">{later("0.9")}</span></div>')
+        on = active == 'Downloads'
+        col = TEXT if on else MUTED
+        bgc = f'background:{SURF};' if on else ''
+        navh.insert(1, f'<a href="#" style="display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:10px;font-size:14px;font-weight:500;color:{col};{bgc}">'
+                       f'{icon("download", 18, col, 1.5)}<span>Downloads</span><span style="margin-left:auto;font-size:11.5px;color:{ORANGE}">1</span></a>')
         navh.insert(-2, '<div style="flex:1"></div>')
     else:
         navh.insert(-2, '<div style="flex:1"></div>')
@@ -157,11 +161,11 @@ def d_player():
 <div style="flex:1"></div><span style="font-size:12px;color:{MUTED}">music keeps its bar in Anime</span></footer>'''
 
 
-def d_page(name, title, main, part='anime', active='Watching', player=True):
+def d_page(name, title, main, part='anime', active='Watching', player=True, ver='0.7.1'):
     tex = texture('#FFFFFF', T['tex'], seed=7)
     body = f'''<div style="width:1280px;height:844px;display:flex;flex-direction:column;background:{BG};font-family:Inter,system-ui,sans-serif;color:{TEXT};overflow:hidden">
 <div style="flex:1;min-height:0;display:flex">{d_sidebar(part, active)}<main style="flex:1;min-width:0;display:flex;flex-direction:column;background-color:{BG};background-image:{tex}">{main}</main></div>{d_player() if player else ''}</div>'''
-    write(name, page(f'SnyBy 0.7.0 · {title}', body, 1280, 844))
+    write(name, page(f'SnyBy {ver} · {title}', body, 1280, 844))
 
 
 def d_header(title, subtitle, right_extra='', h=168):
@@ -213,9 +217,13 @@ def switcher():
     write('AN-Switcher.dc.html', page('SnyBy 0.7.0 · Part switcher', body, 900, 420))
 
 
-def chip070(prog, eps, aired, nxt):
-    """0.7.0 states: what AniList and the airing date tell (no downloads yet)."""
+def chip070(prog, eps, aired, nxt, state=None):
+    """0.7.1 states first (what the PC has or a feed offers), then what AniList tells."""
     behind = aired - prog
+    if behind > 0 and state in ('ready', 'available', 'downloading'):
+        lab, col = {'ready': (f'ep {prog + 1} ready', GREEN), 'available': (f'ep {prog + 1} available', '#93A3F7'),
+                    'downloading': (f'ep {prog + 1} · 42 %', ORANGE)}[state]
+        return chip_raw(lab, col)
     if behind > 0:
         return chip_raw(f'{behind} to watch' if behind > 1 else 'ep %d to watch' % (prog + 1), '#93A3F7')
     if nxt:
@@ -226,6 +234,17 @@ def chip070(prog, eps, aired, nxt):
 def chip_raw(lab, col):
     return (f'<span style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;white-space:nowrap;color:{col}">'
             f'<span style="width:6px;height:6px;border-radius:3px;background:{col}"></span>{lab}</span>')
+
+
+def action(prog, aired, state):
+    """The card's one action: Watch when the PC has the next episode, Get when a feed offers it."""
+    if aired <= prog:
+        return icon('chev', 16, MUTED, 1.5)
+    if state == 'ready':
+        return pill(f'▶ Watch ep {prog + 1}', True, small=True)
+    if state == 'available':
+        return pill(f'Get ep {prog + 1}', small=True)
+    return icon('chev', 16, MUTED, 1.5)
 
 
 def show_card(s, w=310):
@@ -239,7 +258,7 @@ def show_card(s, w=310):
 <span style="margin-top:4px;font-size:12.5px;color:{MUTED};font-variant-numeric:tabular-nums">ep {prog} / {eps} · {aired} aired</span>
 {bar(prog / eps)}
 <span style="font-size:12px;color:{MUTED}">{air}</span>
-<div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px">{chip070(prog, eps, aired, nxt)}{icon('chev', 16, MUTED, 1.5)}</div>
+<div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px">{chip070(prog, eps, aired, nxt, state)}{action(prog, aired, state)}</div>
 </div></article>'''
 
 
@@ -274,7 +293,7 @@ def p_tabbar(active='Watching'):
 def p_page(name, title, content, active='Watching'):
     body = f'''<div style="position:relative;width:390px;height:844px;display:flex;flex-direction:column;background:{BG};font-family:Inter,system-ui,sans-serif;color:{TEXT};overflow:hidden">
 <div style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">{content}</div>{p_tabbar(active)}</div>'''
-    write(name, page(f'SnyBy 0.7.0 · {title}', body, 390, 844))
+    write(name, page(f'SnyBy 0.7.1 · {title}', body, 390, 844))
 
 
 def watching_phone():
@@ -284,19 +303,28 @@ def watching_phone():
         rows.append(f'''<div style="display:flex;gap:12px;padding:12px 20px;border-bottom:1px solid {LINE}">{poster(56, 84, ink)}
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-size:14.5px;font-weight:600">{title}</span>
 <span style="font-size:12px;color:{MUTED}">ep {prog} / {eps}{' · ep ' + str(nxt[0]) + ' ' + nxt[1] if nxt else ''}</span>{bar(prog / eps)}
-<div style="margin-top:2px">{chip070(prog, eps, aired, nxt)}</div></div></div>''')
+<div style="margin-top:2px">{chip070(prog, eps, aired, nxt, state)}</div></div></div>''')
     p_page('AN-Watching-Phone.dc.html', 'Watching (iPhone)', p_top('Anime', 'watching · 6 shows') + ''.join(rows))
 
 
 def ep_rows(prog, aired, eps, wide=True, n=9):
+    """0.7.1: the next episode is on the PC (Play), the one after is downloading, then a feed offers one."""
     out = []
     for e in range(1, min(eps, n) + 1):
         if e <= prog:
             st, col, right = 'watched', MUTED, f'<span style="color:{GREEN}">✓ watched on AniList</span>'
         elif e == prog + 1:
-            st, col, right = 'next', TEXT, f'<span style="color:{T["link"]};font-weight:600">your next episode</span>'
+            st, col = 'next', TEXT
+            right = (f'<span style="display:inline-flex;align-items:center;gap:12px"><span style="color:{MUTED}">1.4 GB · 1080p</span>{pill("▶ Play", True, small=True)}</span>'
+                     if wide else f'<span style="color:{T["link"]};font-weight:600">on your PC · 1.4 GB</span>')
+        elif e == prog + 2 and e <= aired:
+            st, col = 'aired', TEXT
+            right = (f'<span style="display:inline-flex;align-items:center;gap:10px;color:{ORANGE}">downloading · 42 %<span style="width:80px">{bar(.42, "80px", ORANGE)}</span></span>'
+                     if wide else f'<span style="color:{ORANGE}">downloading on your PC · 42 %</span>')
         elif e <= aired:
-            st, col, right = 'aired', TEXT, f'<span style="color:{MUTED}">aired</span>'
+            st, col = 'aired', TEXT
+            right = (f'<span style="display:inline-flex;align-items:center;gap:12px"><span style="color:{MUTED}">My feed · 1080p · 1.3 GB</span>{pill("Download", small=True)}</span>'
+                     if wide else f'<span style="color:{MUTED}">available · get it on your PC</span>')
         else:
             st, col, right = 'soon', dim(MUTED, .7), f'<span style="color:{dim(MUTED, .7)}">airs in 2 days</span>' if e == aired + 1 else f'<span style="color:{dim(MUTED, .7)}">not aired yet</span>'
         bg = f'background:{SURF};border-left:2px solid {T["acc"]};' if st == 'next' else 'border-left:2px solid transparent;'
@@ -324,9 +352,11 @@ def show_pc():
 {serif('This show', 21, w=400, ls=.08)}
 <div style="font-size:13px;color:{MUTED}">Progress comes from AniList. Update it there; SnyBy reads it.</div>
 {pill('Open on AniList ↗')}</div>
-<div style="border:1px dashed {LINE};border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;color:{dim(MUTED, .8)}">
-<div style="display:flex;justify-content:space-between;align-items:center">{serif('Episodes', 21, w=400, ls=.08, color=dim(MUTED, .9))}{later('0.8–0.10')}</div>
-<div style="font-size:12.5px;line-height:1.5">Quality 1080p · group: last picked<br>Keep on iPhone: next 3</div></div></aside>'''
+<div style="border:1px solid {LINE};border-radius:8px;background:{SURF};padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+{serif('Getting episodes', 21, w=400, ls=.08)}
+<div style="font-size:13px;line-height:1.55;color:{MUTED}">Quality 1080p · group: the last one picked<br>From your feeds, your folders and links you add.</div>
+{pill('＋ Add a link')}</div>
+<div style="border:1px dashed {LINE};border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:{dim(MUTED, .8)}">Keep on iPhone: next 3{later('later')}</div></aside>'''
     main = head + f'<div style="flex:1;min-height:0;display:flex;padding:0 36px 0 36px;overflow:hidden"><div style="flex:1;min-width:0;padding-top:12px">{ep_rows(prog, aired, eps)}</div>{side}</div>'
     d_page('AN-Show-PC.dc.html', 'Show page (PC)', main, player=False)
 
@@ -339,6 +369,7 @@ def show_phone():
 {poster(96, 144, ink)}<div style="display:flex;flex-direction:column;gap:6px">{serif(title, 28)}{sub(romaji, 14.5)}
 <span style="font-size:12px;color:{MUTED}">ep {prog} / {eps} · ep 8 in 2 days</span>{bar(prog / eps, '170px')}</div></section>
 <div style="flex:1;overflow:hidden">{ep_rows(prog, aired, eps, wide=False, n=10)}</div>'''
+    content += f'<div style="flex:none;padding:10px 20px 12px;font-size:12px;color:{MUTED};border-top:1px solid {LINE}">Episodes play on your PC for now; the iPhone shows where they are.</div>'
     p_page('AN-Show-Phone.dc.html', 'Show page (iPhone)', content)
 
 
@@ -359,7 +390,7 @@ def connect_pc():
     d_page('AN-Connect-PC.dc.html', 'Connect AniList (PC)', main)
 
 
-# ---- later versions (marked) ---------------------------------------------------
+# ---- episodes on the PC (0.7.1; file names kept from when they were 'later') ----
 def player_pc():
     vid = (f'<svg width="1280" height="720" viewBox="0 0 1280 720" aria-hidden="true" style="position:absolute;left:0;top:0">'
            f'<rect width="1280" height="720" fill="{dim(BLUE, .2)}"/><path d="{figure(420, 260, 720, 160)}" fill="{dim(PINK, .55)}"/>'
@@ -372,12 +403,12 @@ def player_pc():
 <span style="font-size:13px">−10 s · +10 s</span><div style="flex:1;display:flex;flex-direction:column">{serif('Tidewater Signal', 20, w=400, ls=.06)}{sub('episode 6', 14)}</div>
 <span style="font-size:13px;padding:6px 10px;border:1px solid {LINE};border-radius:6px">CC English (Full) · 日本語</span>{icon('volume', 18, TEXT, 1.5)}<span style="font-size:13px">⛶</span></div></div>'''
     skip = f'<div style="position:absolute;right:36px;bottom:140px">{pill("Skip opening ›")}</div>'
-    tag = f'<div style="position:absolute;left:24px;top:20px">{later("0.8 · player")}</div>'
+    tag = f'<div style="position:absolute;left:24px;top:20px;display:flex;gap:10px;align-items:center">{icon("back", 20, TEXT, 1.5)}<span style="font-size:12px;color:{MUTED}">F full screen · ← → 10 s · stops at the end</span></div>'
     subline = (f'<div style="position:absolute;left:0;right:0;bottom:160px;text-align:center;font-size:30px;font-weight:600;'
                f'text-shadow:0 2px 4px #000,0 0 2px #000">The tide is turning — can you hear it?</div>')
     body = (f'<div style="position:relative;width:1280px;height:720px;background:#000;font-family:Inter,system-ui,sans-serif;color:{TEXT};overflow:hidden">'
             f'{vid}{subline}{skip}{ctrl}{tag}</div>')
-    write('AN-Later-Player-PC.dc.html', page('SnyBy 0.8.0 (later) · Player (PC)', body, 1280, 720))
+    write('AN-Later-Player-PC.dc.html', page('SnyBy 0.7.1 · Player (PC)', body, 1280, 720))
 
 
 def downloads_pc():
@@ -394,10 +425,10 @@ def downloads_pc():
              f'{pill("Download", True)}{pill("Not this one")}</div>')
     main = (d_header('Downloads', 'anime · torrents run on this pc', right_extra=pill('＋ Add a link')) +
             f'<div style="padding:20px 36px;display:flex;flex-direction:column;gap:18px;overflow:hidden">'
-            f'<div style="display:flex;align-items:center;gap:12px">{serif("Offers", 24, w=400, ls=.08)}{later("0.9 · downloads")}</div>{offer}'
+            f'<div style="display:flex;align-items:center;gap:12px">{serif("Offers", 24, w=400, ls=.08)}</div>{offer}'
             f'{serif("Torrents", 24, w=400, ls=.08)}<div style="border:1px solid {LINE};border-radius:8px;background:{SURF}">{rh}</div>'
             f'<div style="font-size:12px;color:{MUTED};line-height:1.5">SnyBy downloads only from sources you add. Downloading copyrighted episodes without permission may be illegal where you live; you are responsible for what you download.</div></div>')
-    d_page('AN-Later-Downloads-PC.dc.html', 'Downloads (PC, later)', main, active='')
+    d_page('AN-Later-Downloads-PC.dc.html', 'Downloads (PC)', main, active='Downloads')
 
 
 def sources_pc():
@@ -411,12 +442,12 @@ def sources_pc():
                  f'<span style="flex:1;font-size:14px">{a}</span><span style="font-size:13px;color:{MUTED}">{b}</span></div>' for a, b in prefs)
     main = (d_header('Sources', 'feeds and links you add', right_extra=pill('＋ Add a feed', True)) +
             f'<div style="padding:20px 36px;display:grid;grid-template-columns:1fr 1fr;gap:22px;overflow:hidden">'
-            f'<div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:12px;align-items:center">{serif("Release feeds", 24, w=400, ls=.08)}{later("0.9")}</div>'
+            f'<div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:12px;align-items:center">{serif("Release feeds", 24, w=400, ls=.08)}</div>'
             f'<div style="border:1px solid {LINE};border-radius:8px;background:{SURF}">{fh}</div>'
             f'<div style="font-size:12.5px;color:{MUTED};line-height:1.5">SnyBy comes with no source. Add RSS feeds whose items carry magnet or .torrent links; it offers the items that match a show you’re watching, and downloads only when you confirm.</div></div>'
             f'<div style="display:flex;flex-direction:column;gap:8px">{serif("Download preferences", 24, w=400, ls=.08)}'
             f'<div style="border:1px solid {LINE};border-radius:8px;background:{SURF}">{ph}</div></div></div>')
-    d_page('AN-Later-Sources-PC.dc.html', 'Sources (PC, later)', main, active='')
+    d_page('AN-Later-Sources-PC.dc.html', 'Sources (PC)', main, active='Settings')
 
 
 BOARDS = [picker_pc, picker_phone, switcher, watching_pc, watching_phone, show_pc, show_phone, connect_pc,
