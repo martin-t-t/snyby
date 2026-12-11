@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 
 import '../core/hashing.dart';
+import '../core/hlc.dart';
 import '../data/db/database.dart';
 import 'change_codec.dart';
 import 'credentials.dart';
@@ -102,10 +103,15 @@ class PeerServer {
     );
   }
 
-  /// Paired devices that are not revoked.
+  /// Paired devices that are not revoked (or were paired again since).
   Future<List<Peer>> _activePeers() async {
+    final trusted = {
+      for (final t in await db.select(db.trustedDevices).get())
+        t.deviceId: t.hlc,
+    };
     final revoked = {
-      for (final r in await db.select(db.revokedDevices).get()) r.deviceId,
+      for (final r in await db.select(db.revokedDevices).get())
+        if (!trustedAfterRevoked(trusted[r.deviceId], r.hlc)) r.deviceId,
     };
     return [
       for (final p in await db.select(db.peers).get())

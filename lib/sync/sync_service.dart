@@ -348,9 +348,11 @@ class SyncService {
       var after = peer.lastSyncedSeqFromThem;
       while (true) {
         final page = await link.fetchChanges(after, nowMillis: _now());
-        futureRows += page.rejected
-            .where((r) => r.reason == RejectReason.future)
-            .length;
+        final future = [
+          for (final r in page.rejected)
+            if (r.reason == RejectReason.future) r
+        ];
+        futureRows += future.length;
         final r = await merger.apply(page.changes,
             fromPeer: deviceId, lastPage: !page.more);
         if (r.paused) {
@@ -360,6 +362,19 @@ class SyncService {
           return;
         }
         received += r.applied;
+        // Changes dated in the future (one of the two clocks is wrong) are
+        // fetched again next time: the position stops just before the
+        // first of them, so none is lost once the clock is right.
+        final firstFuture = future
+            .map((r) => r.seq)
+            .whereType<int>()
+            .fold<int?>(null, (m, s) => m == null || s < m ? s : m);
+        if (firstFuture != null) {
+          if (firstFuture - 1 > after) {
+            await peers.setLastSyncedSeq(deviceId, firstFuture - 1);
+          }
+          break;
+        }
         after = page.nextAfter;
         await peers.setLastSyncedSeq(deviceId, after);
         if (!page.more) break;
@@ -384,8 +399,9 @@ class SyncService {
       }
       if (futureRows > 0) {
         await peers.log(SyncLogKind.error,
-            '${peer.name}: $futureRows change(s) dated in the future skipped; '
-            "check that device's clock",
+            '${peer.name}: $futureRows change(s) dated more than a day ahead '
+            'of this device; check the date and time on both devices. They '
+            'arrive once the clocks agree',
             peerId: deviceId);
         _setStatus(deviceId, const PeerStatus(PeerState.error, reason: 'clock'));
       } else if (fr.failed > 0) {

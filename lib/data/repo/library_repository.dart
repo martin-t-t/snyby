@@ -988,18 +988,20 @@ class LibraryRepository {
       .insertOnConflictUpdate(DevicePrefsCompanion.insert(key: key, value: value));
 
   // ------------------------------------------------------------ trust sets
-  // Add-only synced sets (spec §4.4): a row is written once and never
-  // changed, so a second call for the same device is a no-op.
+  // Synced sets (spec §4.4), one row per device in each. A device is active
+  // when it is trusted and not revoked since: the newer of its two rows
+  // wins. Unpairing revokes it everywhere; pairing it again in person
+  // writes a newer trusted row, which brings it back everywhere.
 
-  /// Adds [deviceId] to the trusted set. Returns false, writing nothing, when
-  /// it is already trusted or has been revoked (revocation is permanent).
+  /// Trusts [deviceId], or trusts it again after it was revoked. Returns
+  /// false, writing nothing, when it is already active.
   Future<bool> trustDevice({
     required String deviceId,
     required String certFingerprint,
     required String name,
   }) =>
       db.transaction(() async {
-        if (await isRevoked(deviceId) || await _trusted(deviceId) != null) {
+        if (await _trusted(deviceId) != null && !await isRevoked(deviceId)) {
           return false;
         }
         final row = TrustedDevice(
@@ -1008,19 +1010,19 @@ class LibraryRepository {
             name: name,
             addedBy: this.deviceId,
             hlc: clock.send().toString());
-        await db.into(db.trustedDevices).insert(row);
+        await db.into(db.trustedDevices).insertOnConflictUpdate(row);
         await _recordChange('trusted_devices', deviceId, row.hlc, row.toJson());
         return true;
       });
 
-  /// Adds [deviceId] to the revoked set. Returns false when already revoked.
+  /// Revokes [deviceId]. Returns false when it is already revoked.
   Future<bool> revokeDevice(String deviceId) => db.transaction(() async {
         if (await isRevoked(deviceId)) return false;
         final row = RevokedDevice(
             deviceId: deviceId,
             revokedBy: this.deviceId,
             hlc: clock.send().toString());
-        await db.into(db.revokedDevices).insert(row);
+        await db.into(db.revokedDevices).insertOnConflictUpdate(row);
         await _recordChange('revoked_devices', deviceId, row.hlc, row.toJson());
         return true;
       });
@@ -1029,17 +1031,22 @@ class LibraryRepository {
       (db.select(db.trustedDevices)..where((t) => t.deviceId.equals(deviceId)))
           .getSingleOrNull();
 
-  Future<bool> isRevoked(String deviceId) async =>
-      await (db.select(db.revokedDevices)
-            ..where((r) => r.deviceId.equals(deviceId)))
-          .getSingleOrNull() !=
-      null;
+  /// Revoked, and not trusted again since.
+  Future<bool> isRevoked(String deviceId) async {
+    final r = await (db.select(db.revokedDevices)
+          ..where((r) => r.deviceId.equals(deviceId)))
+        .getSingleOrNull();
+    if (r == null) return false;
+    final t = await _trusted(deviceId);
+    return !trustedAfterRevoked(t?.hlc, r.hlc);
+  }
 
-  /// Trusted and not revoked devices.
+  /// Trusted and not revoked since.
   Future<List<TrustedDevice>> activeTrustedDevices() => db
       .customSelect(
-          'SELECT * FROM trusted_devices WHERE device_id NOT IN '
-          '(SELECT device_id FROM revoked_devices) ORDER BY name',
+          'SELECT t.* FROM trusted_devices t LEFT JOIN revoked_devices r '
+          'ON r.device_id = t.device_id '
+          'WHERE r.device_id IS NULL OR t.hlc > r.hlc ORDER BY t.name',
           readsFrom: {db.trustedDevices, db.revokedDevices})
       .asyncMap(db.trustedDevices.mapFromRow)
       .get();

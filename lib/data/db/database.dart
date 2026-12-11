@@ -43,7 +43,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -115,6 +115,14 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(animeRequests);
             await customStatement(
                 'UPDATE peers SET last_synced_seq_from_them = 0');
+          }
+          if (from < 9) {
+            // 0.7.2: download progress and feed checks sync in their own
+            // groups. (Created with the tables above when coming from <8.)
+            if (from >= 8) {
+              await m.addColumn(animeSources, animeSources.checkHlc);
+              await m.addColumn(animeRequests, animeRequests.progressHlc);
+            }
           }
         },
         beforeOpen: (details) async {

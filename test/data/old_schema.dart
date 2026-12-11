@@ -1,5 +1,14 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.7.1 (v8)
+/// layout: anime feeds and requests in one sync group. Rows are kept.
+Future<void> downgradeToV8(AppDatabase db) async {
+  await db.customStatement('ALTER TABLE anime_sources DROP COLUMN check_hlc');
+  await db
+      .customStatement('ALTER TABLE anime_requests DROP COLUMN progress_hlc');
+  await db.customStatement('PRAGMA user_version = 8');
+}
+
 /// Turns a database built with today's schema back into the 0.7.0 (v7)
 /// layout: no episode tables. Rows are kept.
 Future<void> downgradeToV7(AppDatabase db) async {

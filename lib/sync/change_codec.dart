@@ -530,6 +530,7 @@ const Map<String, Map<String, _T>> _schemas = {
     'checkedAt': _countN,
     'matches': _count,
     'error': _strN,
+    'checkHlc': _hlcN,
   },
   SyncEntity.animeRequests: {
     'id': _id,
@@ -547,5 +548,6 @@ const Map<String, Map<String, _T>> _schemas = {
     'runBy': _strN,
     'createdAt': _count,
     'updatedAt': _count,
+    'progressHlc': _hlcN,
   },
 };

@@ -129,3 +129,8 @@ class HlcClock {
     }
   }
 }
+
+/// True when a device's trusted row ([trustedHlc]) is newer than its
+/// revoked row ([revokedHlc]): it was paired again after being unpaired.
+bool trustedAfterRevoked(String? trustedHlc, String revokedHlc) =>
+    trustedHlc != null && trustedHlc.compareTo(revokedHlc) > 0;

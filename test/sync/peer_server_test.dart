@@ -154,6 +154,17 @@ void main() {
       await expectRefused(clientCreds);
     });
 
+    test('a revoked device paired again is served again', () async {
+      await repo.revokeDevice('dev-c');
+      await expectRefused(clientCreds);
+      await repo.trustDevice(
+          deviceId: 'dev-c',
+          certFingerprint: clientCreds.fingerprint,
+          name: 'Client');
+      final r = await get('/changes?after=0', who: clientCreds);
+      expect(r?.$1, HttpStatus.ok);
+    });
+
     test('a device that was revoked through sync', () async {
       await peers.pause('dev-c', 'revoked');
       await expectRefused(clientCreds);

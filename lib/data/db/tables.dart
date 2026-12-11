@@ -256,6 +256,11 @@ class AnimeSources extends Table with Synced {
 
   /// Why the last check failed, or null.
   TextColumn get error => text().nullable()();
+
+  /// HLC of [checkedAt], [matches] and [error] (0.7.2): the PC's checks
+  /// have their own group, so they never overrule turning a feed off or
+  /// removing it on another device.
+  TextColumn get checkHlc => text().nullable()();
 }
 
 /// A download asked for (E4): a magnet, a `.torrent` or a direct link.
@@ -280,6 +285,10 @@ class AnimeRequests extends Table with Synced {
   TextColumn get runBy => text().nullable()();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
+
+  /// HLC of [sizeBytes] and [doneBytes] (0.7.2): progress has its own
+  /// group, so it never overrules a stop or a removal from another device.
+  TextColumn get progressHlc => text().nullable()();
 }
 
 class DevicePrefs extends Table {

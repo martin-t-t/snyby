@@ -34,7 +34,7 @@ class Device {
   Future<MergeResult> pull(Device from) async =>
       merger.apply(await from.changes(), fromPeer: from.id);
 
-  Future<void> trust(String deviceId, {String? fp, String name = 'Dev'}) =>
+  Future<bool> trust(String deviceId, {String? fp, String name = 'Dev'}) =>
       repo.trustDevice(
           deviceId: deviceId, certFingerprint: fp ?? 'd' * 64, name: name);
 }
@@ -66,14 +66,93 @@ void main() {
     expect(change.payload['addedBy'], 'dev-a');
   });
 
-  test('entries are add-only: a known entry is never changed', () async {
+  test('a newer entry with the same certificate wins; a new certificate '
+      'never replaces a member silently', () async {
     await b.trust('dev-c', fp: _fpC, name: 'Name on B');
     a.now = 5000;
     await a.trust('dev-c', fp: _fpC, name: 'Name on A');
-    final r = await b.pull(a);
-    expect(r.unchanged, 1); // dev-c kept as B knew it
-    final rows = await b.repo.activeTrustedDevices();
-    expect(rows.firstWhere((d) => d.deviceId == 'dev-c').name, 'Name on B');
+    await b.pull(a);
+    var rows = await b.repo.activeTrustedDevices();
+    expect(rows.firstWhere((d) => d.deviceId == 'dev-c').name, 'Name on A');
+
+    // A forged newer entry with another certificate is refused.
+    final forged = ChangeRow(
+      seq: 99,
+      entity: SyncEntity.trustedDevices,
+      entityId: 'dev-c',
+      hlc: Hlc(9000, 0, 'dev-a').toString(),
+      originDevice: 'dev-a',
+      payload: {
+        'deviceId': 'dev-c',
+        'certFingerprint': 'f' * 64,
+        'name': 'Impostor',
+        'addedBy': 'dev-a',
+        'hlc': Hlc(9000, 0, 'dev-a').toString(),
+      },
+    );
+    expect((await b.merger.apply([forged], fromPeer: 'dev-a')).unchanged, 1);
+    rows = await b.repo.activeTrustedDevices();
+    expect(rows.firstWhere((d) => d.deviceId == 'dev-c').certFingerprint,
+        _fpC);
+  });
+
+  test('a device unpaired, then paired again in person, is back everywhere',
+      () async {
+    await b.merger.peers.savePeer(
+        deviceId: 'dev-c',
+        name: 'iPhone',
+        certDer: Uint8List(0),
+        certFingerprint: _fpC);
+    await a.trust('dev-c', fp: _fpC);
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.revokeDevice('dev-c');
+    await b.pull(a);
+    expect(await b.repo.isRevoked('dev-c'), isTrue);
+    expect((await b.merger.peers.peer('dev-c'))!.pausedReason,
+        PauseReason.revoked);
+
+    // Paired again on A: trusted again there at once...
+    a.now = 3000;
+    expect(await a.trust('dev-c', fp: _fpC), isTrue);
+    expect(await a.repo.isRevoked('dev-c'), isFalse);
+    expect(await a.repo.isTrusted('dev-c', _fpC), isTrue);
+    // ...and on B once it syncs, which resumes sync with it.
+    b.revoked.clear();
+    await b.pull(a);
+    expect(await b.repo.isTrusted('dev-c', _fpC), isTrue);
+    expect((await b.merger.peers.peer('dev-c'))!.pausedReason, isNull);
+    expect(b.revoked, ['dev-c'], reason: 'the server reloads its trust');
+
+    // Unpaired again later: revoked again everywhere.
+    a.now = 4000;
+    expect(await a.repo.revokeDevice('dev-c'), isTrue);
+    await b.pull(a);
+    expect(await b.repo.isRevoked('dev-c'), isTrue);
+  });
+
+  test('a revoked device cannot trust itself back', () async {
+    await a.trust('dev-c', fp: _fpC);
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.revokeDevice('dev-c');
+    await b.pull(a);
+    final self = ChangeRow(
+      seq: 50,
+      entity: SyncEntity.trustedDevices,
+      entityId: 'dev-c',
+      hlc: Hlc(8000, 0, 'dev-c').toString(),
+      originDevice: 'dev-c',
+      payload: {
+        'deviceId': 'dev-c',
+        'certFingerprint': _fpC,
+        'name': 'iPhone',
+        'addedBy': 'dev-c',
+        'hlc': Hlc(8000, 0, 'dev-c').toString(),
+      },
+    );
+    expect((await b.merger.apply([self], fromPeer: 'dev-a')).skipped, 1);
+    expect(await b.repo.isRevoked('dev-c'), isTrue);
   });
 
   test('revoked beats trusted, and a merge never removes an entry', () async {

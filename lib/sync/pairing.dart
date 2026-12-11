@@ -12,6 +12,7 @@ import '../data/repo/library_repository.dart';
 import '../data/repo/peer_repository.dart';
 import 'credentials.dart';
 import 'der.dart';
+import 'merger.dart' show PauseReason;
 import 'peer_server.dart';
 
 final _log = Logger('sync.pairing');
@@ -380,6 +381,11 @@ Future<void> savePairing(
       deviceId: device.deviceId,
       certFingerprint: device.fingerprint,
       name: device.name);
+  // Paired again after being unpaired: sync with it resumes.
+  if ((await peers.peer(device.deviceId))?.pausedReason ==
+      PauseReason.revoked) {
+    await peers.resume(device.deviceId);
+  }
   await peers.log(SyncLogKind.paired, 'Paired with ${device.name}',
       peerId: device.deviceId);
   await server.reloadTrust();
