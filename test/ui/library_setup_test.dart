@@ -37,12 +37,12 @@ void main() {
     expect(find.text('Where should SnyBy keep your music?'), findsOneWidget);
     await tester.tap(find.text('Choose another folder…'));
     await settle(tester);
-    expect(find.text(p.join(tmp.path, 'Music', 'SnyBy')), findsOneWidget);
+    expect(find.text(p.join(tmp.path, 'Music')), findsOneWidget);
     await tester.tap(find.text('Use this folder'));
     await settle(tester, until: () => done);
     expect(done, isTrue);
     final saved = await tester.runAsync(loc.read);
-    expect(saved!.root, p.join(tmp.path, 'Music', 'SnyBy'));
+    expect(saved!.root, p.join(tmp.path, 'Music'));
     expect(saved.moveFrom, isNull);
   });
 

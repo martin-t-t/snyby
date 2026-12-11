@@ -8,6 +8,7 @@ import 'package:pool/pool.dart';
 import '../core/hashing.dart';
 import '../data/db/database.dart';
 import '../library/content_store.dart';
+import '../library/library_names.dart';
 import 'opt_out.dart';
 
 final _log = Logger('sync.files');
@@ -149,9 +150,20 @@ class FileSync {
       return;
     }
     final size = await part.length();
-    final dest = await store.addMove(part.path, f.hash, f.ext);
+    // Named after its song, like a download (readable names, Windows).
+    final track = await (db.select(db.tracks)
+          ..where((t) => t.contentHash.equals(f.hash))
+          ..orderBy([(t) => OrderingTerm.asc(t.deleted)])
+          ..limit(1))
+        .getSingleOrNull();
+    final rel = await store.place(part.path,
+        hash: f.hash,
+        ext: f.ext,
+        name: track == null ? null : LibraryName.fromTrack(track),
+        move: true);
+    final dest = store.resolveRelative(rel);
     await db.into(db.localFiles).insertOnConflictUpdate(LocalFilesCompanion.insert(
-          path: store.relativeObjectPath(f.hash, f.ext),
+          path: rel,
           contentHash: f.hash,
           source: 'store',
           size: size,
@@ -196,8 +208,7 @@ class FileSync {
     for (final r in superseded) {
       final path = r.read<String>('path');
       try {
-        final file = File(store.resolveRelative(path));
-        if (await file.exists()) await file.delete();
+        await store.removeRelative(path);
       } on Object catch (e) {
         _log.warning('could not remove old store file $path: $e');
         continue;
@@ -209,8 +220,7 @@ class FileSync {
       final path = r.read<String>('path');
       if (r.read<String>('source') == 'store') {
         try {
-          await store.remove(
-              r.read<String>('content_hash'), r.read<String>('file_ext'));
+          await store.removeRelative(path);
         } on FileSystemException catch (e) {
           _log.warning('could not remove store file $path: $e');
           continue;

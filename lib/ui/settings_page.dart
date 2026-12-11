@@ -13,6 +13,7 @@ import '../core/library_location.dart';
 import '../providers.dart';
 import 'anime/anime_settings.dart';
 import 'downloads/download_settings.dart';
+import 'library/file_names_settings.dart';
 import 'library/file_tag_settings.dart';
 import 'library/hd_cover_settings.dart';
 import 'sound/crossfade_rows.dart';
@@ -43,7 +44,11 @@ class SettingsPage extends ConsumerWidget {
           sub: ref.watch(deviceNameProvider).value ?? s.identity.deviceName),
       CardRow(
         label: 'Library folder',
-        sub: s.paths.libraryRoot,
+        sub: Platform.isWindows
+            ? '${s.paths.libraryRoot}\nYour music folder: what is in it is in '
+                'the library, and downloads and imports are saved in it as '
+                'Artist › Album › 01 Title.'
+            : s.paths.libraryRoot,
         trailing: Platform.isWindows
             ? OutlinedButton(
                 style: smallPill,
@@ -65,6 +70,7 @@ class SettingsPage extends ConsumerWidget {
           trailing: MutedText(
               size == null ? '…' : formatBytes(size.library),
               size: 14)),
+      if (Platform.isWindows) HashNamedFilesRow(importer: s.importer),
       if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
       if (ref.watch(hdCoversProvider) case final hd?)
         HdCoverSettings(service: hd),
@@ -247,7 +253,7 @@ class _LogsPage extends StatelessWidget {
 /// starts again, before the library opens.
 Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
   final picked = (await FilePicker.pickDirectory(
-          dialogTitle: 'Where should SnyBy keep your music?'))
+          dialogTitle: 'Choose your music folder'))
       ?.toFilePath();
   if (picked == null || !context.mounted) return;
   final from = s.paths.libraryRoot;
@@ -271,9 +277,11 @@ Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
   final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-            title: const Text('Move your music?'),
-            content: Text('SnyBy restarts, then moves your music to\n$to\n\n'
-                'Folders you added with "Add a folder" stay where they are.'),
+            title: const Text('Use this music folder?'),
+            content: Text('SnyBy restarts, moves the songs it saved to\n'
+                '$to\nand adds the music already in that folder.\n\n'
+                'Your own files in the old folder, and folders you added '
+                'with "Add a folder", stay where they are.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(c, false),
@@ -284,6 +292,9 @@ Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
             ],
           ));
   if (ok != true) return;
+  // The user's own music in the old folder stays in the library, as a
+  // referenced folder.
+  if (await s.hasOwnMusicIn(from)) await s.addImportRoot(from);
   await LibraryLocation(s.paths.appSupport)
       .write(LibrarySetting(root: to, moveFrom: from));
   await restartSnyBy(s);
