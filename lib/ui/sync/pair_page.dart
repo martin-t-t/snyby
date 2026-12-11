@@ -128,6 +128,10 @@ class _PairPageState extends ConsumerState<PairPage> {
     });
     final device = await host.result;
     _tick?.cancel();
+    // The other device has saved this one already. Until it is confirmed
+    // here, this device refuses its syncs: keep the offer, so the Sync page
+    // shows it if this page is left.
+    if (device != null) _sync.offerPairing(device);
     if (!mounted || _host != host) return;
     setState(() {
       _payload = null;
@@ -201,6 +205,9 @@ class _PairPageState extends ConsumerState<PairPage> {
     final device = _found!;
     setState(() => _busy = true);
     await _sync.addPairedDevice(device);
+    if (_sync.pendingPairing?.deviceId == device.deviceId) {
+      _sync.offerPairing(null);
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Paired with ${device.name}')));
@@ -208,6 +215,9 @@ class _PairPageState extends ConsumerState<PairPage> {
   }
 
   void _reject() => setState(() {
+        if (_sync.pendingPairing?.deviceId == _found?.deviceId) {
+          _sync.offerPairing(null);
+        }
         _found = null;
         _scanned = false;
         _error = 'Pairing cancelled: nothing was saved. If the codes did not '

@@ -9,6 +9,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../../sync/merger.dart';
+import '../../sync/pairing.dart';
 import '../../sync/sync_service.dart';
 import '../widgets/uv_widgets.dart';
 import 'sync_format.dart';
@@ -107,6 +108,7 @@ class SyncPage extends ConsumerWidget {
     final on = ref.watch(syncEnabledProvider(domain)).value ?? true;
     final devices = _DevicesCard(sync: sync, domain: domain);
     final pair = _PairCard(domain: domain);
+    final pending = ref.watch(pendingPairingProvider).value;
     final activity = _ActivityCard(domain: domain);
     final thisDevice = _ThisDeviceCard(sync: sync, domain: domain);
     final clock = ref.watch(clockStateProvider).value;
@@ -151,6 +153,10 @@ class SyncPage extends ConsumerWidget {
             const SectionTitle('Receiving music'),
             SyncProgress(done: progress.$1, total: progress.$2),
           ]),
+          const SizedBox(height: 16),
+        ],
+        if (pending != null) ...[
+          _PendingPairingCard(sync: sync, device: pending),
           const SizedBox(height: 16),
         ],
         if (clock != null && clock.needsRepair) ...[
@@ -344,6 +350,59 @@ class _DeviceRow extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+/// A device that joined this one's code while the codes were not compared
+/// here: until confirmed, this device refuses its syncs.
+class _PendingPairingCard extends StatefulWidget {
+  const _PendingPairingCard({required this.sync, required this.device});
+
+  final SyncService sync;
+  final PairedDevice device;
+
+  @override
+  State<_PendingPairingCard> createState() => _PendingPairingCardState();
+}
+
+class _PendingPairingCardState extends State<_PendingPairingCard> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.device;
+    final code = widget.sync.confirmationCodeWith(d);
+    final shown = code.length == 6
+        ? '${code.substring(0, 3)} ${code.substring(3)}'
+        : code;
+    return UvCard(gap: 10, children: [
+      SectionTitle('${d.name} wants to pair'),
+      MutedText('${d.name} is paired with this device, but this device '
+          "doesn't know it yet: their syncs wait for you. Check that "
+          '${d.name} shows the same code, then confirm.'),
+      Text(shown,
+          style: const TextStyle(
+              fontFamily: Uv.bodyFont,
+              fontSize: 32,
+              letterSpacing: 4,
+              fontWeight: FontWeight.w600)),
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        FilledButton(
+          onPressed: _busy
+              ? null
+              : () async {
+                  setState(() => _busy = true);
+                  await widget.sync.confirmPendingPairing();
+                  if (mounted) setState(() => _busy = false);
+                },
+          child: const Text('The codes match'),
+        ),
+        OutlinedButton(
+          onPressed: _busy ? null : () => widget.sync.offerPairing(null),
+          child: const Text("They don't match"),
+        ),
+      ]),
+    ]);
   }
 }
 

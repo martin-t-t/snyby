@@ -211,6 +211,42 @@ void main() {
         deviceId: 'dev-unknown', name: 'X', host: '127.0.0.1', port: 1));
   });
 
+  test('a device that never confirmed the pairing says so', () async {
+    // The iPhone confirmed, the PC left its pairing page: the PC refuses
+    // the iPhone, which must say why instead of "try again later".
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    // A knows another device, so it listens, but not B.
+    final c = device('dev-c', DeviceCredentials.generate('dev-c'));
+    await pair(a, c);
+    await a.sync.start();
+    await b.sync.start();
+    await b.sync.addPairedDevice(PairedDevice(
+        deviceId: a.id,
+        name: a.id,
+        certPem: a.creds.certPem,
+        host: '127.0.0.1',
+        port: a.sync.server.port!));
+    await b.sync.settled;
+    await eventually(() async =>
+        b.statusOf(a)?.state == PeerState.error &&
+        b.statusOf(a)?.reason == kNotPairedThere);
+  });
+
+  test('a pairing left unconfirmed waits on the Sync page', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    final offered = PairedDevice(
+        deviceId: b.id, name: b.id, certPem: b.creds.certPem,
+        host: '127.0.0.1', port: 0);
+    a.sync.offerPairing(offered);
+    expect(a.sync.pendingPairing?.deviceId, b.id);
+    expect(await a.sync.peers.peer(b.id), isNull);
+    await a.sync.confirmPendingPairing();
+    expect(a.sync.pendingPairing, isNull);
+    expect(await a.sync.peers.peer(b.id), isNotNull);
+  });
+
   test('a local change reaches the other device through a nudge', () async {
     final a = device('dev-a', credsA);
     final b = device('dev-b', credsB);

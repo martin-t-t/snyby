@@ -12,6 +12,12 @@ class PeerException implements Exception {
   String toString() => 'PeerException: $message';
 }
 
+/// The peer doesn't know this device: the pairing was never confirmed
+/// there (or it was unpaired there).
+class NotPairedThereException extends PeerException {
+  NotPairedThereException() : super('that device does not know this one');
+}
+
 /// The peer has the asked sync ([domain]) turned off (after 0.7.9).
 class DomainOffException extends PeerException {
   DomainOffException(this.domain)
@@ -118,6 +124,10 @@ class PeerClient implements PeerLink {
     if (res.statusCode == HttpStatus.conflict && domain != null) {
       await res.drain<void>();
       throw DomainOffException(domain);
+    }
+    if (res.statusCode == HttpStatus.forbidden) {
+      await res.drain<void>();
+      throw NotPairedThereException();
     }
     if (res.statusCode != HttpStatus.ok) {
       await res.drain<void>();

@@ -44,6 +44,10 @@ enum SyncDomain {
 /// `PeerStatus.reason` when the other device has this sync turned off.
 const kOffThere = 'off_there';
 
+/// [PeerStatus.reason]: the other device refused this one, which it doesn't
+/// know (its side of the pairing was never confirmed).
+const kNotPairedThere = 'not_paired_there';
+
 /// The `error` of a 409 answer to `GET /changes?domain=`: that sync is off
 /// on the device asked.
 const kDomainOff = 'domain_off';

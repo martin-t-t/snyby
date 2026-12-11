@@ -9,6 +9,7 @@ import 'package:snyby/sync/clock_repair.dart';
 import 'package:snyby/sync/discovery.dart';
 import 'package:snyby/sync/merger.dart';
 import 'package:snyby/sync/opt_out.dart';
+import 'package:snyby/sync/pairing.dart';
 import 'package:snyby/sync/sync_service.dart';
 import 'package:snyby/ui/sync/sync_page.dart';
 import 'package:snyby/ui/sync/sync_prompts.dart';
@@ -74,7 +75,32 @@ class FakeSync extends Fake implements SyncService {
   @override
   Future<void> syncPeer(String deviceId, {SyncDomain? domain}) async {}
 
-  Future<void> close() => _controller.close();
+  PairedDevice? pending;
+  final confirmed = <String>[];
+  final _pendingC = StreamController<PairedDevice?>.broadcast();
+  @override
+  PairedDevice? get pendingPairing => pending;
+  @override
+  Stream<PairedDevice?> get pendingPairingStream => _pendingC.stream;
+  @override
+  void offerPairing(PairedDevice? device) {
+    pending = device;
+    _pendingC.add(device);
+  }
+
+  @override
+  Future<void> confirmPendingPairing() async {
+    confirmed.add(pending!.deviceId);
+    offerPairing(null);
+  }
+
+  @override
+  String confirmationCodeWith(PairedDevice device) => '123456';
+
+  Future<void> close() async {
+    await _controller.close();
+    await _pendingC.close();
+  }
 }
 
 Future<void> _addPeer(FakeSync sync, String id, String name) =>
@@ -120,6 +146,28 @@ Future<void> _tearDown(WidgetTester tester, AppServices s, FakeSync sync) async 
 }
 
 void main() {
+  testWidgets('a pairing left unconfirmed is offered on the Sync page',
+      (tester) async {
+    final (s, sync) = await _setUp(tester, (sync) async {
+      sync.pending = PairedDevice(
+          deviceId: 'dev-i',
+          name: 'iPhone',
+          certPem: '',
+          host: '192.168.1.30',
+          port: 0);
+    });
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SyncPage())));
+    await _settle(tester);
+
+    expect(find.text('iPhone wants to pair'), findsOneWidget);
+    expect(find.text('123 456'), findsOneWidget);
+    await tester.tap(find.text('The codes match'));
+    await _settle(tester);
+    expect(sync.confirmed, ['dev-i']);
+    expect(find.text('iPhone wants to pair'), findsNothing);
+    await _tearDown(tester, s, sync);
+  });
+
   testWidgets('lists paired devices with their status', (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final (s, sync) = await _setUp(tester, (sync) async {
@@ -139,7 +187,11 @@ void main() {
     expect(find.text('Laptop'), findsOneWidget);
     expect(find.text('Up to date · synced just now'), findsOneWidget);
     expect(find.text('iPhone'), findsOneWidget);
-    expect(find.text('Offline · not seen yet'), findsOneWidget);
+    // Never reached: the hint points to the other side of the pairing.
+    expect(
+        find.text("Not reached yet · if iPhone doesn't list this device, "
+            'confirm the pairing on iPhone (Sync page)'),
+        findsOneWidget);
     expect(find.text('Old phone'), findsNothing);
     expect(find.text('Pair a new device'), findsOneWidget);
 
