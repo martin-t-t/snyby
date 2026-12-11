@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../ui/anime/episode_player.dart';
 import '../ui/anime/show_page.dart';
 import '../ui/anime/watching_page.dart';
 import '../ui/downloads/downloads_page.dart';
@@ -135,5 +136,12 @@ GoRouter buildRouter() => GoRouter(
           ],
         ),
         GoRoute(path: '/now-playing', builder: (_, _) => const NowPlayingPage()),
+        // An episode plays full window, outside the shell (0.7.1).
+        GoRoute(
+          path: '/anime/play/:id/:ep',
+          builder: (_, s) => EpisodePlayerPage(
+              mediaId: int.tryParse(s.pathParameters['id']!) ?? 0,
+              episode: int.tryParse(s.pathParameters['ep']!) ?? 0),
+        ),
       ],
     );
