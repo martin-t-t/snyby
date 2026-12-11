@@ -168,6 +168,11 @@ class EpisodeRepository {
                 w.deleted.equals(false)))
           .getSingleOrNull();
 
+  /// Every show's positions (the Watching list's next episodes).
+  Stream<List<AnimeWatchData>> watchAllPositions() => (db.select(db.animeWatch)
+        ..where((w) => w.deleted.equals(false)))
+      .watch();
+
   Stream<List<AnimeWatchData>> watchPositions(int mediaId) =>
       (db.select(db.animeWatch)
             ..where((w) => w.mediaId.equals(mediaId) & w.deleted.equals(false)))

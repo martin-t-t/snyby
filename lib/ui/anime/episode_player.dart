@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart'
+    show PointerDownEvent, kDoubleTapTimeout, kPrimaryMouseButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,7 @@ import '../../anime/episode_playback.dart';
 import '../../app/theme.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
+import '../window_frame.dart';
 
 /// Device prefs keeping your track choices per show.
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
@@ -57,7 +60,25 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
             ended: ended);
       },
     );
-    unawaited(_open());
+    unawaited(_openSafely());
+  }
+
+  /// Opens the episode; any failure shows a message, never an endless
+  /// spinner.
+  Future<void> _openSafely() async {
+    try {
+      await _open();
+    } on Object catch (e) {
+      final p = _player;
+      _player = null;
+      if (p != null) unawaited(p.dispose());
+      if (mounted) {
+        setState(() {
+          _video = null;
+          _error = 'This episode couldn’t be played.\n$e';
+        });
+      }
+    }
   }
 
   Future<void> _open() async {
@@ -76,20 +97,15 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final music = ref.read(playerProvider);
     if (music.state.playing) unawaited(music.pause());
 
-    final player = mk.Player();
-    final video = VideoController(player);
     final last = await eps.position(_id, widget.episode);
     final repo = ref.read(repoProvider);
     final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
-    if (!mounted) {
-      await player.dispose();
-      return;
-    }
-    setState(() {
-      _player = player;
-      _video = video;
-    });
+    if (!mounted) return;
+    final player = mk.Player();
+    _player = player;
+    final video = VideoController(player);
+    setState(() => _video = video);
 
     _subs
       ..add(player.stream.tracks.listen((t) {
@@ -190,6 +206,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   }
 
   void _leave() {
+    unawaited(WindowFrame.setFullscreen(false));
     if (context.canPop()) {
       context.pop();
     } else {
@@ -230,8 +247,37 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         TrackChoice(language: t.language, title: t.title).encode());
   }
 
+  bool get _full => WindowFrame.fullscreen.value;
+
+  Future<void> _toggleFullscreen() => WindowFrame.setFullscreen(!_full);
+
+  /// Esc leaves full screen first, then the player.
+  void _escape() {
+    if (_full) {
+      unawaited(WindowFrame.setFullscreen(false));
+    } else {
+      unawaited(_close());
+    }
+  }
+
+  /// Double-click toggles full screen. A [Listener] sees the clicks without
+  /// taking them from the controls.
+  DateTime? _lastDown;
+  void _onPointerDown(PointerDownEvent e) {
+    if (e.buttons != kPrimaryMouseButton) return;
+    final now = DateTime.now();
+    final last = _lastDown;
+    if (last != null && now.difference(last) < kDoubleTapTimeout) {
+      _lastDown = null;
+      unawaited(_toggleFullscreen());
+    } else {
+      _lastDown = now;
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(WindowFrame.setFullscreen(false));
     for (final s in _subs) {
       unawaited(s.cancel());
     }
@@ -262,16 +308,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                     const SingleActivator(LogicalKeyboardKey.space): () =>
                         unawaited(_player?.playOrPause()),
                     const SingleActivator(LogicalKeyboardKey.keyF): () =>
-                        unawaited(toggleFullscreen(context)),
+                        unawaited(_toggleFullscreen()),
+                    const SingleActivator(LogicalKeyboardKey.escape): _escape,
                   },
                   child: Focus(
                     autofocus: true,
                     child: Stack(children: [
                       Positioned.fill(
-                        child: MaterialDesktopVideoControlsTheme(
-                          normal: _controls(title),
-                          fullscreen: _controls(title),
-                          child: Video(controller: video),
+                        child: Listener(
+                          onPointerDown: _onPointerDown,
+                          child: MaterialDesktopVideoControlsTheme(
+                            normal: _controls(title),
+                            fullscreen: _controls(title),
+                            child: Video(controller: video),
+                          ),
                         ),
                       ),
                       if (_skip != null)
@@ -298,8 +348,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       MaterialDesktopVideoControlsThemeData(
         seekBarThumbColor: Inks.blue,
         seekBarPositionColor: Inks.blue,
-        toggleFullscreenOnDoublePress: true,
-        // Our own keys (←/→ 10 s, space, F) are above.
+        // Full screen is the window's own (see [WindowFrame.setFullscreen]),
+        // so this page, its keys and the Skip button stay on screen.
+        toggleFullscreenOnDoublePress: false,
+        // Our own keys (←/→ 10 s, space, F, Esc) are above.
         keyboardShortcuts: const {},
         topButtonBar: [
           MaterialDesktopCustomButton(
@@ -334,7 +386,13 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
             onSubtitle: (t) => unawaited(_chooseSubtitle(t)),
             onAudio: (t) => unawaited(_chooseAudio(t)),
           ),
-          const MaterialDesktopFullscreenButton(),
+          ValueListenableBuilder(
+            valueListenable: WindowFrame.fullscreen,
+            builder: (context, full, child) => MaterialDesktopCustomButton(
+              icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
+              onPressed: () => unawaited(_toggleFullscreen()),
+            ),
+          ),
         ],
       );
 }

@@ -64,7 +64,35 @@ FeedOffer _offer(int ep) => FeedOffer(
       episodes: [ep],
     );
 
+AnimeWatchData _watched(int ep, {bool done = true}) => AnimeWatchData(
+      id: '1|$ep',
+      hlc: '',
+      deleted: false,
+      mediaId: 1,
+      episode: ep,
+      positionMs: done ? 1400000 : 60000,
+      durationMs: 1440000,
+      watchedHere: done,
+      playedAt: 0,
+    );
+
 void main() {
+  test('episodes finished in SnyBy move "next" on', () {
+    final positions = [_watched(5), _watched(6), _watched(7, done: false)];
+    expect(progressWithWatched(_show(), positions), 6);
+    final v = episodeViews(show: _show(), deviceId: 'pc', positions: positions);
+    expect([for (final e in v) if (e.next) e.episode], [7]);
+    expect(
+        nextEpisode(
+            show: _show(),
+            deviceId: 'pc',
+            positions: positions,
+            files: [_file(7, 'pc')]),
+        isA<NextReady>().having((r) => r.episode, 'episode', 7));
+    // A gap doesn't count: 6 alone after progress 4 isn't the next.
+    expect(progressWithWatched(_show(), [_watched(6)]), 4);
+  });
+
   test('rows: where each episode is', () {
     final v = episodeViews(
       show: _show(),

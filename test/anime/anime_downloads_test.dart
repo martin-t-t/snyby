@@ -488,6 +488,13 @@ void main() {
       expect(b, isNot(contains('--seed-time=0')));
     });
 
+    test('seeding can be changed while aria2 runs', () {
+      expect(const TorrentSettings().global['seed-time'], '0');
+      final on = const TorrentSettings(seedRatio: 1.5).global;
+      expect(on['seed-ratio'], '1.5');
+      expect(on['seed-time'], isNot('0'));
+    });
+
     test('torrent settings are kept as prefs', () async {
       final prefs = <String, String>{};
       await TorrentPrefs.save((k, v) async => prefs[k] = v,

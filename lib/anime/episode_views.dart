@@ -67,6 +67,21 @@ class EpisodeView {
   }
 }
 
+/// Your progress in [show], counting the episodes that follow it and that
+/// you finished in SnyBy, before AniList hears of them (offline, signed
+/// out, or not saved there yet).
+int progressWithWatched(AnimeShow show, Iterable<AnimeWatchData> positions) {
+  final done = {
+    for (final w in positions)
+      if (w.mediaId == show.mediaId && w.watchedHere) w.episode
+  };
+  var p = show.progress;
+  while (done.contains(p + 1)) {
+    p++;
+  }
+  return p;
+}
+
 /// The rows for [show]: 1 to the last aired, plus the next to air.
 List<EpisodeView> episodeViews({
   required AnimeShow show,
@@ -78,6 +93,7 @@ List<EpisodeView> episodeViews({
 }) {
   final aired = show.aired ?? show.progress;
   final last = show.nextEpisode ?? aired;
+  final progress = progressWithWatched(show, positions);
   AnimeRequest? requestFor(int e) {
     for (final r in requests) {
       if (r.mediaId != show.mediaId) continue;
@@ -94,7 +110,7 @@ List<EpisodeView> episodeViews({
         episode: e,
         watchedOnAniList: e <= show.progress,
         aired: e <= aired,
-        next: e == show.progress + 1 && e <= aired,
+        next: e == progress + 1 && e <= aired,
         fileHere: files
             .where((f) => f.episode == e && f.deviceId == deviceId)
             .firstOrNull,
@@ -140,10 +156,11 @@ NextEpisode? nextEpisode({
   required AnimeShow show,
   required String deviceId,
   List<AnimeEpisode> files = const [],
+  List<AnimeWatchData> positions = const [],
   List<AnimeRequest> requests = const [],
   List<FeedOffer> offers = const [],
 }) {
-  final e = show.progress + 1;
+  final e = progressWithWatched(show, positions) + 1;
   final aired = show.aired;
   if (aired == null || e > aired) return null;
   final mine = [for (final f in files) if (f.mediaId == show.mediaId && f.episode == e) f];

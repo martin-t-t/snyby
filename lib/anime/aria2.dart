@@ -197,6 +197,18 @@ class Aria2Client {
   Future<void> changeGlobal(Map<String, String> options) =>
       rpc.call('aria2.changeGlobalOption', [options]);
 
+  /// Options of one download (those aria2 lets change while it runs).
+  Future<void> changeOption(String gid, Map<String, String> options) =>
+      rpc.call('aria2.changeOption', [gid, options]);
+
+  /// The downloads running or seeding now.
+  Future<List<String>> activeGids() async => [
+        for (final d in (await rpc.call('aria2.tellActive', [
+          ['gid']
+        ]) as List<Object?>)
+          (d! as Map<String, dynamic>)['gid'] as String
+      ];
+
   Future<String> version() async =>
       ((await rpc.call('aria2.getVersion', const []) as Map<String, dynamic>)[
           'version'] as String?) ??
@@ -220,7 +232,16 @@ class TorrentSettings {
   Map<String, String> get global => {
         'max-overall-download-limit': '${downloadKiBs}K',
         'max-overall-upload-limit': '${uploadKiBs}K',
+        ...seeding,
       };
+
+  /// Seeding off once done (seed time 0), or up to the ratio you chose (a
+  /// year is the time limit: aria2 stops at whichever comes first).
+  Map<String, String> get seeding => seedRatio > 0
+      ? {'seed-ratio': '$seedRatio', 'seed-time': '$_aYear'}
+      : const {'seed-time': '0'};
+
+  static const _aYear = 525600; // minutes
 }
 
 /// aria2c's command line: RPC on localhost only, with a secret, magnets
@@ -248,10 +269,8 @@ List<String> aria2Args({
       '--enable-dht=true',
       '--dht-file-path=$sessionDir${Platform.pathSeparator}dht.dat',
       // Seeding off once done, or up to the ratio you chose.
-      if (settings.seedRatio > 0)
-        '--seed-ratio=${settings.seedRatio}'
-      else
-        '--seed-time=0',
+      for (final MapEntry(:key, :value) in settings.seeding.entries)
+        '--$key=$value',
       '--max-overall-download-limit=${settings.downloadKiBs}K',
       '--max-overall-upload-limit=${settings.uploadKiBs}K',
       '--file-allocation=none',
@@ -351,7 +370,17 @@ class Aria2Daemon {
   /// Applies new limits to the running aria2c.
   Future<void> apply(TorrentSettings s) async {
     final c = _client;
-    if (c != null) await c.changeGlobal(s.global);
+    if (c == null) return;
+    await c.changeGlobal(s.global);
+    // New downloads take the global options; the running ones (seeding
+    // included) are told too.
+    for (final gid in await c.activeGids()) {
+      try {
+        await c.changeOption(gid, s.seeding);
+      } on Aria2Exception {
+        // Ended meanwhile.
+      }
+    }
   }
 
   Future<void> stop() async {

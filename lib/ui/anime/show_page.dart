@@ -19,6 +19,7 @@ import '../widgets/track_list.dart' show formatDuration;
 import '../widgets/uv_widgets.dart';
 import 'add_link.dart';
 import 'anime_widgets.dart';
+import 'feed_download.dart';
 
 final _log = Logger('anime');
 
@@ -298,9 +299,7 @@ class _Offer extends ConsumerWidget {
       const SizedBox(width: 10),
       OutlinedButton(
         style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-        onPressed: () async {
-          await ref.read(feedServiceProvider)?.download(o);
-        },
+        onPressed: () => unawaited(confirmFeedDownload(context, ref, o)),
         child: const Text('Download'),
       ),
     ]);
