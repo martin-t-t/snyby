@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../app/part.dart';
 import '../app/services.dart';
 import '../app/theme.dart';
 import '../core/format_bytes.dart';
@@ -151,78 +152,59 @@ class SettingsPage extends ConsumerWidget {
     final d = s.downloads;
     final downloadsCard = d == null ? null : DownloadSettingsCard(downloads: d);
 
+    // Each part shows its own settings (0.7.8); Sync, Appearance, Logs
+    // and About are the whole app's.
+    final anime = ref.watch(partProvider) == AppPart.anime;
+    final gap = SizedBox(height: wide ? 20 : 16);
+    final own = <Widget>[
+      if (anime) ...[
+        const AnimeSettingsCard(),
+        gap,
+        const AnimeFeedsCard(),
+        if (Platform.isWindows) ...[
+          gap,
+          const AnimeFoldersCard(),
+          gap,
+          const AnimeTorrentsCard(),
+        ],
+      ] else ...[
+        library,
+        if (sound != null) ...[gap, sound],
+        if (downloadsCard != null) ...[gap, downloadsCard],
+      ],
+    ];
+    final shared = <Widget>[
+      if (syncCard != null) ...[syncCard, gap],
+      appearance,
+      gap,
+      logs,
+      gap,
+      about,
+    ];
+
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
         PageHeader(
-            title: 'Settings',
+            title: anime ? 'Anime settings' : 'Music settings',
             subtitle: ref.watch(deviceNameProvider).value,
             padding: EdgeInsets.zero),
         const SizedBox(height: 22),
         if (wide)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              flex: 6,
-              child: Column(children: [
-                library,
-                if (sound != null) ...[const SizedBox(height: 20), sound],
-                if (downloadsCard != null) ...[
-                  const SizedBox(height: 20),
-                  downloadsCard,
-                ],
-                if (syncCard != null) ...[const SizedBox(height: 20), syncCard],
-              ]),
-            ),
+            Expanded(flex: 6, child: Column(children: own)),
             const SizedBox(width: 20),
-            Expanded(
-              flex: 5,
-              child: Column(children: [
-                const AnimeSettingsCard(),
-                const SizedBox(height: 20),
-                const AnimeFeedsCard(),
-                const SizedBox(height: 20),
-                if (Platform.isWindows) ...[
-                  const AnimeFoldersCard(),
-                  const SizedBox(height: 20),
-                  const AnimeTorrentsCard(),
-                  const SizedBox(height: 20),
-                ],
-                appearance,
-                const SizedBox(height: 20),
-                logs,
-                const SizedBox(height: 20),
-                about,
-              ]),
-            ),
+            Expanded(flex: 5, child: Column(children: shared)),
           ])
         else ...[
-          library,
-          if (sound != null) ...[const SizedBox(height: 16), sound],
-          if (downloadsCard != null) ...[
-            const SizedBox(height: 16),
-            downloadsCard,
-          ],
-          if (syncCard != null) ...[const SizedBox(height: 16), syncCard],
-          const SizedBox(height: 16),
-          const AnimeSettingsCard(),
-          const SizedBox(height: 16),
-          const AnimeFeedsCard(),
-          const SizedBox(height: 16),
-          if (Platform.isWindows) ...[
-            const AnimeFoldersCard(),
-            const SizedBox(height: 16),
-            const AnimeTorrentsCard(),
-            const SizedBox(height: 16),
-          ],
-          appearance,
-          const SizedBox(height: 16),
-          logs,
-          const SizedBox(height: 16),
-          about,
+          ...own,
+          gap,
+          ...shared,
         ],
       ]),
     );
   }
 }
+
 
 class _LogsPage extends StatelessWidget {
   const _LogsPage({required this.lines});
