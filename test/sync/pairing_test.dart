@@ -63,6 +63,21 @@ void main() {
       expect(back.token, payload.token);
     });
 
+    test("the QR code carries the host's other addresses", () {
+      final more = PairingPayload(
+          deviceId: 'dev-a',
+          fingerprint: payload.fingerprint,
+          host: '192.168.1.20',
+          port: 54321,
+          token: payload.token,
+          alternates: ['10.0.0.5', '172.22.176.1']);
+      final back = PairingPayload.parseUri(more.toUri())!;
+      expect(back.host, '192.168.1.20');
+      expect(back.alternates, ['10.0.0.5', '172.22.176.1']);
+      // An older code has none.
+      expect(PairingPayload.parseUri(payload.toUri())!.alternates, isEmpty);
+    });
+
     test('IPv6 hosts survive both forms', () {
       final v6 = PairingPayload(
           deviceId: 'dev-a',
@@ -196,6 +211,17 @@ void main() {
       expect(await b.repo.isTrusted('dev-a', credsA.fingerprint), isTrue);
       expect(a.server.isListening, isTrue);
       expect(b.server.isListening, isTrue);
+    });
+
+    test("the code's address can't be reached: its others are tried",
+        () async {
+      // The host listens on 127.0.0.1 only: 127.0.0.2 refuses.
+      final payload = await host.open(
+          advertisedHost: '127.0.0.2', alternates: ['127.0.0.1']);
+      expect(payload.alternates, ['127.0.0.1']);
+      final got = await join(payload);
+      expect(got.deviceId, 'dev-a');
+      expect(got.host, '127.0.0.1');
     });
 
     test('a wrong token is refused; the real device can still pair',

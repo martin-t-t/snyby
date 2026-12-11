@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -13,6 +14,8 @@ import '../../sync/pairing.dart';
 import '../../sync/sync_service.dart';
 import '../ink/kit.dart';
 import '../widgets/uv_widgets.dart';
+
+final _log = Logger('sync.pairing');
 
 enum PairMode { show, enter, scan }
 
@@ -90,7 +93,8 @@ class _PairPageState extends ConsumerState<PairPage> {
       _error = null;
       _found = null;
     });
-    final address = await SyncService.lanAddress();
+    final addresses = await SyncService.lanAddresses();
+    final address = addresses.firstOrNull;
     if (!mounted) return;
     if (address == null) {
       setState(() => _error = 'This device is not connected to a network.');
@@ -100,7 +104,8 @@ class _PairPageState extends ConsumerState<PairPage> {
     _host = host;
     final PairingPayload payload;
     try {
-      payload = await host.open(advertisedHost: address);
+      payload = await host.open(
+          advertisedHost: address, alternates: addresses.skip(1).toList());
     } on Object catch (e) {
       if (mounted) setState(() => _error = 'Could not start pairing: $e');
       return;
@@ -143,10 +148,13 @@ class _PairPageState extends ConsumerState<PairPage> {
       if (mounted) setState(() => _found = device);
     } on PairingException catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } on Object {
+    } on Object catch (e) {
+      _log.warning('pairing: could not reach ${payload.host}: $e');
       if (mounted) {
-        setState(() => _error = 'Could not reach the other device. Check that '
-            'both are on the same Wi-Fi network.');
+        setState(() => _error = 'Could not reach the other device at '
+            '${payload.host}. Check that both are on the same network. If '
+            'it is a PC, its network must be Private, not Public: Windows '
+            'Firewall blocks SnyBy on public networks.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -30,6 +30,7 @@ class PairingPayload {
     required this.host,
     required this.port,
     required this.token,
+    this.alternates = const [],
   });
 
   final String deviceId;
@@ -42,6 +43,10 @@ class PairingPayload {
   /// 26 base32 characters (128 random bits).
   final String token;
 
+  /// The host's other addresses (same port), tried when [host] can't be
+  /// reached. Only in the QR code.
+  final List<String> alternates;
+
   String get _hostPort => host.contains(':') ? '[$host]:$port' : '$host:$port';
 
   /// `snyby://pair?d=<id>&f=<fp>&h=<ip:port>&t=<token>`, shown as a QR code.
@@ -50,6 +55,7 @@ class PairingPayload {
         'f': fingerprint,
         'h': _hostPort,
         't': token,
+        if (alternates.isNotEmpty) 'a': alternates.join(','),
       }).toString();
 
   /// The typed form for PC ↔ PC: fingerprint (base32), address and token,
@@ -68,7 +74,20 @@ class PairingPayload {
     if (id == null || id.isEmpty || fp == null || h == null || t == null) {
       return null;
     }
-    return _build(id, fp, h, t);
+    final p = _build(id, fp, h, t);
+    if (p == null) return null;
+    final alternates = [
+      for (final a in (q['a'] ?? '').split(','))
+        if (InternetAddress.tryParse(a.trim()) case final ip?)
+          if (ip.address != p.host) ip.address
+    ];
+    return PairingPayload(
+        deviceId: p.deviceId,
+        fingerprint: p.fingerprint,
+        host: p.host,
+        port: p.port,
+        token: p.token,
+        alternates: alternates);
   }
 
   /// Parses [toTypedCode]'s three parts (any whitespace between them). The
@@ -205,7 +224,9 @@ class PairingHost {
   /// device's LAN address as the other device should dial it. The returned
   /// future [result] completes with the paired device, or null when the
   /// window closes without one.
-  Future<PairingPayload> open({required String advertisedHost}) async {
+  Future<PairingPayload> open(
+      {required String advertisedHost,
+      List<String> alternates = const []}) async {
     await close();
     final server = await HttpServer.bindSecure(
         address ?? InternetAddress.anyIPv6, 0, credentials.securityContext());
@@ -221,7 +242,11 @@ class PairingHost {
         fingerprint: credentials.fingerprint,
         host: advertisedHost,
         port: server.port,
-        token: _token!.value);
+        token: _token!.value,
+        alternates: [
+          for (final a in alternates)
+            if (a != advertisedHost) a
+        ]);
   }
 
   Future<PairedDevice?> get result =>
@@ -319,13 +344,43 @@ Future<PairedDevice> joinPairing(
   required String deviceName,
   required int mainPort,
 }) async {
+  // The code's address, then the host's others: a PC has several (WSL,
+  // Hyper-V, a VPN…), and only one may be reachable from here.
+  Object? last;
+  StackTrace? lastTrace;
+  for (final host in [payload.host, ...payload.alternates]) {
+    try {
+      return await _joinAt(host, payload,
+          credentials: credentials,
+          deviceId: deviceId,
+          deviceName: deviceName,
+          mainPort: mainPort);
+    } on PairingException {
+      rethrow;
+    } on Object catch (e, st) {
+      _log.info('pairing: $host:${payload.port} not reachable: $e');
+      last = e;
+      lastTrace = st;
+    }
+  }
+  Error.throwWithStackTrace(last!, lastTrace!);
+}
+
+Future<PairedDevice> _joinAt(
+  String address,
+  PairingPayload payload, {
+  required DeviceCredentials credentials,
+  required String deviceId,
+  required String deviceName,
+  required int mainPort,
+}) async {
   final client = HttpClient(context: credentials.securityContext())
     ..connectionTimeout = const Duration(seconds: 5)
     ..badCertificateCallback = (cert, h, p) =>
         DeviceCredentials.fingerprintOf(cert.der) == payload.fingerprint;
   try {
     final req = await client.postUrl(Uri(
-        scheme: 'https', host: payload.host, port: payload.port, path: '/pair'));
+        scheme: 'https', host: address, port: payload.port, path: '/pair'));
     req.headers.contentType = ContentType.json;
     req.write(jsonEncode({
       'token': payload.token,
@@ -346,7 +401,7 @@ Future<PairedDevice> joinPairing(
         deviceId: j['id'] as String,
         name: j['name'] as String,
         certPem: j['cert'] as String,
-        host: payload.host,
+        host: address,
         port: j['port'] as int? ?? 0);
     if (host.fingerprint != payload.fingerprint ||
         (payload.deviceId.isNotEmpty && host.deviceId != payload.deviceId)) {

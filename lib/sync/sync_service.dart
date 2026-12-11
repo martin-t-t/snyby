@@ -482,24 +482,58 @@ class SyncService {
   String confirmationCodeWith(PairedDevice device) =>
       confirmationCode(credentials.fingerprint, device.fingerprint);
 
-  /// This device's address on the local network, for the pairing code: the
-  /// first private IPv4 address, else any non-loopback one.
-  static Future<String?> lanAddress() async {
-    final all = [
-      for (final i in await NetworkInterface.list(
-          type: InternetAddressType.IPv4, includeLoopback: false))
-        ...i.addresses,
-    ];
-    bool private(InternetAddress a) {
+  /// This device's address on the local network, for the pairing code and
+  /// "Add device by IP": the likeliest of [lanAddresses].
+  static Future<String?> lanAddress() async =>
+      (await lanAddresses()).firstOrNull;
+
+  /// This device's IPv4 addresses, likeliest first (see [rankLanAddresses]).
+  static Future<List<String>> lanAddresses() async => rankLanAddresses([
+        for (final i in await NetworkInterface.list(
+            type: InternetAddressType.IPv4, includeLoopback: false))
+          for (final a in i.addresses) (i.name, a.address),
+      ]);
+
+  /// Ranks (interface name, IPv4) pairs: the Wi-Fi or Ethernet a phone can
+  /// reach first. Virtual adapters (WSL, Hyper-V, VirtualBox, VMware) and
+  /// VPNs (WireGuard, Tailscale, ZeroTier) come last, and self-assigned
+  /// 169.254 addresses are left out. Among the rest, 192.168 before 10
+  /// before 172.16–31, then the others.
+  static List<String> rankLanAddresses(List<(String, String)> all) {
+    final virtual = RegExp(
+        r'vethernet|wsl|hyper-?v|virtualbox|vbox|vmware|vmnet|docker|'
+        r'wintun|wireguard|tailscale|zerotier|openvpn|tap-|tun|utun|ipsec|'
+        r'loopback|bluetooth|npcap|vpn',
+        caseSensitive: false);
+    int rank((String, String) e) {
+      final (name, ip) = e;
+      final a = InternetAddress.tryParse(ip);
+      if (a == null || a.type != InternetAddressType.IPv4) return 99;
       final b = a.rawAddress;
-      return b[0] == 10 ||
-          (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
-          (b[0] == 192 && b[1] == 168);
+      if (b[0] == 169 && b[1] == 254) return 99;
+      final kind = b[0] == 192 && b[1] == 168
+          ? 0
+          : b[0] == 10
+              ? 1
+              : b[0] == 172 && b[1] >= 16 && b[1] < 32
+                  ? 2
+                  : 3;
+      return (virtual.hasMatch(name) ? 10 : 0) + kind;
     }
-    for (final a in all) {
-      if (private(a)) return a.address;
-    }
-    return all.isEmpty ? null : all.first.address;
+
+    final ranked = [
+      for (final e in all)
+        if (rank(e) < 99) e
+    ];
+    // A stable sort: the system's order breaks ties.
+    final order = [for (var i = 0; i < ranked.length; i++) i]
+      ..sort((x, y) {
+        final r = rank(ranked[x]).compareTo(rank(ranked[y]));
+        return r != 0 ? r : x.compareTo(y);
+      });
+    return <String>{
+      for (final i in order) ranked[i].$2,
+    }.toList();
   }
 
   /// "Add device by IP": remembers [input] (`ip:port`) and tries it now.
