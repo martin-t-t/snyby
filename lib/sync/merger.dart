@@ -19,16 +19,26 @@ class MergeResult {
   /// Tracks and playlists that were live here and are now tombstoned.
   int tombstones = 0;
 
+  /// Live tracks here whose file was replaced by another (a different
+  /// `contentHash`): the old file goes once the new one arrives, so the
+  /// guard counts them like deletions.
+  int replacements = 0;
+
+  /// What the bulk-deletion guard counts in this page.
+  int get guardCount => tombstones + replacements;
+
   /// True when nothing was applied because sync with this peer is paused
   /// (bulk-deletion guard). The caller must not advance the watermark.
   bool paused = false;
 
-  /// Set when this page tripped the guard: the deletions it holds back.
+  /// Set when this page tripped the guard: the deletions (and file
+  /// replacements) it holds back.
   int blockedDeletes = 0;
 
   @override
   String toString() => 'MergeResult(applied: $applied, unchanged: $unchanged, '
-      'skipped: $skipped, tombstones: $tombstones, paused: $paused, '
+      'skipped: $skipped, tombstones: $tombstones, '
+      'replacements: $replacements, paused: $paused, '
       'blockedDeletes: $blockedDeletes)';
 }
 
@@ -69,10 +79,14 @@ class _BulkDelete implements Exception {
 /// two peers from bouncing the same change back and forth.
 ///
 /// Bulk-deletion guard (spec §4.4): tombstones of live tracks and playlists
-/// received from one peer are counted over a rolling 24 h window. A page that
+/// received from one peer are counted over a rolling 24 h window, and so are
+/// live tracks whose file it replaces (a new `contentHash`): file sync drops
+/// the old file once the new one is here, so replacing every file with junk
+/// would wipe a library as surely as deleting it. A page that
 /// takes the count above [bulkDeleteLimit] is rolled back and the peer is
 /// paused until the user approves ([approveDeletes]) or rejects
-/// ([rejectDeletes]) the deletions.
+/// ([rejectDeletes]) the deletions. The count lives in the sync log, where
+/// the trimming of other entries never drops it (see [PeerRepository.log]).
 ///
 /// Trust sets (spec §4.4): `trusted_devices` and `revoked_devices` are
 /// add-only. Entries are accepted only from a peer this device currently
@@ -100,7 +114,7 @@ class Merger {
   final _newlyTrusted = <String>[];
 
   static const bulkDeleteLimit = 50;
-  static const bulkDeleteWindow = Duration(hours: 24);
+  static const bulkDeleteWindow = kBulkDeleteWindow;
 
   /// One merge at a time: every peer syncs at once, and [_fromTrusted] /
   /// [_newlyRevoked] belong to the page being applied.
@@ -151,21 +165,23 @@ class Merger {
         for (final row in rows) {
           await _applyRow(row, result);
         }
-        if (result.tombstones == 0) return;
+        final n = result.guardCount;
+        if (n == 0) return;
         if (!approved) {
           final since = _now() - bulkDeleteWindow.inMilliseconds;
           final recent = await peers.deletionsSince(fromPeer, since);
-          if (recent + result.tombstones > bulkDeleteLimit) {
-            throw _BulkDelete(result.tombstones);
-          }
+          if (recent + n > bulkDeleteLimit) throw _BulkDelete(n);
         }
+        final what = [
+          if (result.tombstones > 0) '${result.tombstones} deletions',
+          if (result.replacements > 0)
+            '${result.replacements} replaced files',
+        ].join(', ');
         await peers.log(
           SyncLogKind.deleted,
-          approved
-              ? '${result.tombstones} deletions approved'
-              : '${result.tombstones} deletions',
+          approved ? '$what approved' : what,
           peerId: fromPeer,
-          itemCount: approved ? 0 : result.tombstones,
+          itemCount: approved ? 0 : n,
           domain: SyncDomain.music.wire,
         );
       });
@@ -285,7 +301,8 @@ class Merger {
         ));
   }
 
-  /// The user accepts the held-back deletions: the next pull applies them.
+  /// The user accepts the held-back deletions (and file replacements): the
+  /// next pull applies them.
   Future<void> approveDeletes(String peerId) async {
     final p = await peers.peer(peerId);
     await peers.pause(peerId, PauseReason.bulkDeleteApproved,
@@ -357,11 +374,15 @@ class Merger {
     }
 
     await entity.save(db, merged);
-    if (entity.countsTombstones &&
-        merged['deleted'] == true &&
-        local != null &&
-        local['deleted'] == false) {
-      result.tombstones++;
+    if (entity.countsTombstones && local != null && local['deleted'] == false) {
+      if (merged['deleted'] == true) {
+        result.tombstones++;
+      } else if (row.entity == SyncEntity.tracks &&
+          merged['contentHash'] != local['contentHash']) {
+        // Its file goes once the new one is here (file sync): as good as a
+        // deletion if the new one is junk.
+        result.replacements++;
+      }
     }
 
     final maxHlc = entity.groups.keys

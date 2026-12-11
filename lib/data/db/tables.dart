@@ -369,7 +369,8 @@ class RevokedDevices extends Table {
 enum SyncLogKind { sent, received, deleted, paired, error }
 
 /// Recent sync activity for the Sync page. Local only; trimmed to the last
-/// [kSyncLogKeep] rows.
+/// [kSyncLogKeep] rows, except the bulk-deletion guard's own entries
+/// ([SyncLogKind.deleted]) younger than [kBulkDeleteWindow], which it counts.
 @DataClassName('SyncLogEntry')
 class SyncLog extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -378,8 +379,8 @@ class SyncLog extends Table {
   TextColumn get peerId => text().nullable()();
   TextColumn get summary => text()();
 
-  /// For [SyncLogKind.deleted]: tombstones counted by the bulk-deletion
-  /// guard (0 once the user approved them).
+  /// For [SyncLogKind.deleted]: tombstones and file replacements counted by
+  /// the bulk-deletion guard (0 once the user approved them).
   IntColumn get itemCount => integer().withDefault(const Constant(0))();
 
   /// The sync it is about (`music`, `anime`; after 0.7.9), or null for both
@@ -388,3 +389,6 @@ class SyncLog extends Table {
 }
 
 const kSyncLogKeep = 500;
+
+/// How far back the bulk-deletion guard counts a peer's deletions.
+const kBulkDeleteWindow = Duration(hours: 24);

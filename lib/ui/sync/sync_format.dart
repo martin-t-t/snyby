@@ -96,14 +96,15 @@ String formatBytes(int bytes) {
       if (reason == PauseReason.bulkDelete) {
         return (
           Uv.warning,
-          'Paused · ${peer.pendingDeletes} deletions to review'
+          'Paused · ${peer.pendingDeletes} deletions or replacements '
+              'to review'
         );
       }
       if (reason == PauseReason.bulkDeleteRejected) {
-        return (Uv.warning, 'Paused · you kept its deletions');
+        return (Uv.warning, 'Paused · you kept your files');
       }
       if (reason == PauseReason.bulkDeleteApproved) {
-        return (Uv.muted, 'Deletions approved · waiting to sync');
+        return (Uv.muted, 'Changes approved · waiting to sync');
       }
       final s = seen();
       return (Uv.muted, '${s[0].toUpperCase()}${s.substring(1)}');
