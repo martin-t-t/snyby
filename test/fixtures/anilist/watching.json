@@ -1,0 +1,49 @@
+{
+  "data": {
+    "MediaListCollection": {
+      "lists": [
+        {
+          "entries": [
+            {
+              "progress": 5, "score": 0, "status": "CURRENT", "updatedAt": 1765400000,
+              "media": {
+                "id": 900001, "idMal": 700001,
+                "title": {"romaji": "Shiosai no Shingou", "english": "Tidewater Signal", "native": "潮騒の信号"},
+                "synonyms": ["Tidewater"], "episodes": 12, "status": "RELEASING",
+                "nextAiringEpisode": {"episode": 8, "airingAt": 1765600000},
+                "coverImage": {"extraLarge": "https://example.invalid/cover/900001.jpg", "color": "#2b3a6e"},
+                "bannerImage": null, "season": "FALL", "seasonYear": 2026, "format": "TV", "duration": 24
+              }
+            },
+            {
+              "progress": 20, "score": 8.5, "status": "REPEATING", "updatedAt": 1765500000,
+              "media": {
+                "id": 900002, "idMal": null,
+                "title": {"romaji": "Garasu no Niwa", "english": null, "native": null},
+                "synonyms": [], "episodes": 22, "status": "FINISHED",
+                "nextAiringEpisode": null,
+                "coverImage": {"extraLarge": null, "color": null},
+                "bannerImage": null, "season": "SPRING", "seasonYear": 2025, "format": "TV", "duration": 23
+              }
+            }
+          ]
+        },
+        {
+          "entries": [
+            {
+              "progress": 5, "score": 0, "status": "CURRENT", "updatedAt": 1765400000,
+              "media": {
+                "id": 900001, "idMal": 700001,
+                "title": {"romaji": "Shiosai no Shingou", "english": "Tidewater Signal", "native": "潮騒の信号"},
+                "synonyms": [], "episodes": 12, "status": "RELEASING",
+                "nextAiringEpisode": {"episode": 8, "airingAt": 1765600000},
+                "coverImage": {"extraLarge": null, "color": null},
+                "bannerImage": null, "season": "FALL", "seasonYear": 2026, "format": "TV", "duration": 24
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
