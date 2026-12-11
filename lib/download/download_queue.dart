@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/hlc.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
 import '../data/repo/library_repository.dart';
@@ -360,9 +361,14 @@ class DownloadQueue {
   /// (R15). Songs added elsewhere only when [_forOthers] allows it.
   Future<WantedSong?> _nextCandidate() async {
     final staleBefore = _now().subtract(staleClaim).millisecondsSinceEpoch;
-    final revoked = (await _db.select(_db.revokedDevices).get())
-        .map((r) => r.deviceId)
-        .toList();
+    final trusted = {
+      for (final t in await _db.select(_db.trustedDevices).get())
+        t.deviceId: t.hlc,
+    };
+    final revoked = [
+      for (final r in await _db.select(_db.revokedDevices).get())
+        if (!trustedAfterRevoked(trusted[r.deviceId], r.hlc)) r.deviceId,
+    ];
     final others = await _forOthers();
     final rows = await (_db.select(_db.wantedSongs)
           ..where((w) {
