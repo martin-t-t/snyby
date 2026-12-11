@@ -193,11 +193,9 @@ class AnimeFolders {
       keep.add(EpisodeRepository.episodeId(
           episodes.deviceId, m.mediaId, m.episode));
       final old = await episodes.fileHere(m.mediaId, m.episode);
-      // A download already there stays while its file does; a folder file
-      // is updated.
+      // A download or link already there stays; a folder file is updated.
       if (old != null &&
-          ((old.source != EpisodeSource.folder.name &&
-                  await File(old.path).exists()) ||
+          (old.source != EpisodeSource.folder.name ||
               (old.path == m.file.path && old.size == m.file.size))) {
         continue;
       }
@@ -210,13 +208,10 @@ class AnimeFolders {
         releaseName: p.basename(m.file.path),
       );
     }
-    for (final f in await episodes.filesHere()) {
-      // A folder file no longer found, or a download whose file was
-      // deleted: the episode is no longer here (and feeds offer it again).
-      final gone = f.source == EpisodeSource.folder.name
-          ? !keep.contains(f.id)
-          : !await File(f.path).exists();
-      if (gone) await episodes.removeEpisodeFile(f.mediaId, f.episode);
+    for (final f in await episodes.filesHere(source: EpisodeSource.folder)) {
+      if (!keep.contains(f.id)) {
+        await episodes.removeEpisodeFile(f.mediaId, f.episode);
+      }
     }
     return scan;
   }
