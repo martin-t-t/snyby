@@ -203,7 +203,12 @@ void main() {
     expect(marks, greaterThan(0));
     expect(find.byTooltip('Mark as not watched'), findsNothing);
 
-    await tester.tap(find.byTooltip(mark).first);
+    final ep6 = find.ancestor(
+        of: find.text('Ep 6'), matching: find.byType(EpisodeRow));
+    final toggle = find.descendant(of: ep6, matching: find.byTooltip(mark));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
@@ -213,6 +218,8 @@ void main() {
         () => eps.watchAllPositions().first))!;
     expect(marked.single.watchedHere, isTrue);
 
+    await tester.ensureVisible(find.byTooltip('Mark as not watched'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Mark as not watched'));
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)));

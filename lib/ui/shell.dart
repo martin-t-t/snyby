@@ -298,12 +298,17 @@ class _NavItem extends StatelessWidget {
               child: Row(children: [
                 Icon(icon, size: 18, color: color),
                 const SizedBox(width: 12),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 14,
-                        color: color,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500)),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14,
+                          color: color,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500)),
+                ),
               ]),
             ),
           ),
