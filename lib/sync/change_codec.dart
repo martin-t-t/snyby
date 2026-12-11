@@ -300,6 +300,10 @@ abstract final class ChangeCodec {
               '${clean['mediaId']}|${clean['episode']}' == id
           ? null
           : (RejectReason.idMismatch, id),
+      // Its id names a folder on the device that downloads it.
+      SyncEntity.animeRequests => clean['id'] == id && isSafeId(id)
+          ? null
+          : (RejectReason.idMismatch, id),
       _ => clean['id'] == id ? null : (RejectReason.idMismatch, id),
     };
     if (problem != null) return reject(problem.$1, problem.$2);

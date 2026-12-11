@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/repo/episode_repository.dart';
 import 'aria2.dart';
@@ -234,6 +235,7 @@ class AnimeDownloads {
   }
 
   Future<void> _deleteIncoming(String id) async {
+    if (!isSafeId(id)) return;
     final dir = Directory(_dir(id));
     try {
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -252,7 +254,14 @@ class AnimeDownloads {
     return s.length > 200 ? '${s.substring(0, 200)}…' : s;
   }
 
-  String _dir(String id) => p.join(incomingRoot, id);
+  /// The request's own folder, inside [incomingRoot] and nowhere else.
+  String _dir(String id) {
+    final dir = p.join(incomingRoot, id);
+    if (!isSafeId(id) || !p.isWithin(incomingRoot, dir)) {
+      throw Aria2Exception('This download has an invalid id.');
+    }
+    return dir;
+  }
 
   Future<void> _start(AnimeRequest r) async {
     final c = await _aria2();
@@ -266,6 +275,12 @@ class AnimeDownloads {
         if (r.link.startsWith(RegExp('https?://'))) {
           gid = await _eng(c.addUri([r.link], {'dir': dir}));
         } else {
+          // A network path would make Windows send the user's login to
+          // whoever runs it: only a file on this PC.
+          if (r.link.startsWith(r'\\') || r.link.startsWith('//')) {
+            throw Aria2Exception('A .torrent on a network share is not '
+                'opened. Download it to this PC first.');
+          }
           final file = File(r.link);
           if (!await file.exists()) {
             throw Aria2Exception('The .torrent file is not on this PC '

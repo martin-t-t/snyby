@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 
+import '../anime/release_name.dart';
 import '../core/hlc.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
@@ -134,7 +135,9 @@ class SyncService {
               e.episode.equals(episode) &
               e.deleted.equals(false)))
         .getSingleOrNull();
-    return row?.path;
+    final path = row?.path;
+    // Only ever a video file, whatever the row says.
+    return path != null && isVideoPath(path) ? path : null;
   }
 
   /// Copies [deviceId]'s file of an episode into [dest] (resuming a
