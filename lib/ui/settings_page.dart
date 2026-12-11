@@ -178,8 +178,12 @@ class SettingsPage extends ConsumerWidget {
               child: Column(children: [
                 const AnimeSettingsCard(),
                 const SizedBox(height: 20),
+                const AnimeFeedsCard(),
+                const SizedBox(height: 20),
                 if (Platform.isWindows) ...[
                   const AnimeFoldersCard(),
+                  const SizedBox(height: 20),
+                  const AnimeTorrentsCard(),
                   const SizedBox(height: 20),
                 ],
                 appearance,
@@ -201,8 +205,12 @@ class SettingsPage extends ConsumerWidget {
           const SizedBox(height: 16),
           const AnimeSettingsCard(),
           const SizedBox(height: 16),
+          const AnimeFeedsCard(),
+          const SizedBox(height: 16),
           if (Platform.isWindows) ...[
             const AnimeFoldersCard(),
+            const SizedBox(height: 16),
+            const AnimeTorrentsCard(),
             const SizedBox(height: 16),
           ],
           appearance,
