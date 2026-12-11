@@ -3,6 +3,15 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.1 — 11 December 2026
+- Anime episodes on the PC: SnyBy plays them in its own player, full window. It remembers where you stopped and your subtitle and audio choice for each show, offers to skip openings and endings when the file marks them, and pauses your music.
+- Add the folders where you keep anime (Settings › Anime folders): SnyBy reads the file names, matches them to your shows and plays them where they are. Files it can't place wait for you to choose the show.
+- Add a link: a magnet, a .torrent or a link to a video. SnyBy guesses the show and episodes, you confirm, and it downloads them into Anime in your library folder, two at a time. Only the episodes you asked for are taken from a batch.
+- Release feeds (Settings › Release feeds): add RSS feeds and SnyBy looks every 30 minutes for the episodes you still need, best first in your resolution and the group you picked last. Nothing downloads until you click.
+- Watching cards say when your next episode is ready, downloading or available, with Watch and Get. A show's episodes say where each one is, with Play, Download or its progress.
+- Anime › Downloads: what's running, waiting, done or failed, with speeds, stop, try again and remove. Speed limits and sharing back are in Settings › Torrents.
+- The iPhone sees which episodes are on your PC and where you stopped, and can ask the PC to download one. Episodes play on the PC for now.
+
 ## 0.7.0 — 11 December 2026
 - SnyBy has parts now, one per circle of the icon: Music, Anime, and TV & Series (coming later). Pick one at the first start; switch any time from the circles at the top of the sidebar, Ctrl+1 and Ctrl+2 on the PC, or the circles at the top of each page on the iPhone.
 - Anime: add your AniList username and SnyBy shows your Watching list, with the episode you're on, how many are out and when the next airs. Shows with episodes to watch come first.
