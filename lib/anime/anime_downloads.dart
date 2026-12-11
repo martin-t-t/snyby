@@ -37,6 +37,7 @@ class AnimeDownloads {
     this.maxActive = 2,
     this.every = const Duration(seconds: 2),
     this.claimDelay = const Duration(seconds: 10),
+    this.engineTimeout = const Duration(seconds: 45),
     int Function()? nowMillis,
   }) : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
 
@@ -68,6 +69,11 @@ class AnimeDownloads {
   /// PC that claimed it at the same time is heard from first (the later
   /// claim wins everywhere, and the other PC leaves it).
   final Duration claimDelay;
+
+  /// How long one call to the engine may take. A call that hangs (the
+  /// iPhone's engine stopping a torrent, say) would hold the whole queue:
+  /// past this it fails, and the queue goes on.
+  final Duration engineTimeout;
   final int Function() _now;
 
   /// The aria2 run the gids belong to: a new one knows none of them.
@@ -219,7 +225,7 @@ class AnimeDownloads {
     _written.remove(id);
     if (gid != null) {
       try {
-        await (await _aria2()).remove(gid);
+        await _eng((await _aria2()).remove(gid));
       } on Object catch (e) {
         _log.fine('$id: $e');
       }
@@ -236,6 +242,11 @@ class AnimeDownloads {
     }
   }
 
+  Future<T> _eng<T>(Future<T> call) => call.timeout(engineTimeout,
+      onTimeout: () => throw Aria2Exception(
+          'The download engine did not answer in '
+          '${engineTimeout.inSeconds} s.'));
+
   static String _short(Object e) {
     final s = e is Aria2Exception ? e.message : '$e';
     return s.length > 200 ? '${s.substring(0, 200)}…' : s;
@@ -250,10 +261,10 @@ class AnimeDownloads {
     final String gid;
     switch (r.requestKind) {
       case RequestKind.magnet:
-        gid = await c.addUri([r.link], {'dir': dir});
+        gid = await _eng(c.addUri([r.link], {'dir': dir}));
       case RequestKind.torrent:
         if (r.link.startsWith(RegExp('https?://'))) {
-          gid = await c.addUri([r.link], {'dir': dir});
+          gid = await _eng(c.addUri([r.link], {'dir': dir}));
         } else {
           final file = File(r.link);
           if (!await file.exists()) {
@@ -261,10 +272,10 @@ class AnimeDownloads {
                 'any more: ${p.basename(r.link)}');
           }
           final bytes = await file.readAsBytes();
-          gid = await c.addTorrent(bytes, {'dir': dir, 'pause': 'true'});
+          gid = await _eng(c.addTorrent(bytes, {'dir': dir, 'pause': 'true'}));
         }
       case RequestKind.direct:
-        gid = await c.addUri([r.link], {'dir': dir});
+        gid = await _eng(c.addUri([r.link], {'dir': dir}));
     }
     _gids[r.id] = gid;
     _claimedAt.remove(r.id);
@@ -278,7 +289,7 @@ class AnimeDownloads {
     final c = await _aria2();
     final Aria2Status st;
     try {
-      st = await c.tellStatus(gid);
+      st = await _eng(c.tellStatus(gid));
     } on Aria2Exception catch (e) {
       // aria2 forgot it (removed by hand, or restarted under us): it
       // starts again next pass, where it was.
@@ -298,7 +309,7 @@ class AnimeDownloads {
     if (st.failed) {
       _gids.remove(r.id);
       _live.remove(r.id);
-      await c.remove(gid);
+      await _eng(c.remove(gid));
       await episodes.updateRequest(r.id,
           state: RequestState.failed,
           error: st.errorMessage ?? 'stopped by aria2');
@@ -308,14 +319,14 @@ class AnimeDownloads {
       final pick = pickFiles(st.files, r.episodeList);
       if (pick.isEmpty) {
         _gids.remove(r.id);
-        await c.remove(gid);
+        await _eng(c.remove(gid));
         await episodes.updateRequest(r.id,
             state: RequestState.failed,
             error: 'None of the episodes asked for is in it.');
         return;
       }
-      await c.selectFiles(gid, [for (final f in pick) f.index]);
-      await c.unpause(gid);
+      await _eng(c.selectFiles(gid, [for (final f in pick) f.index]));
+      await _eng(c.unpause(gid));
       return;
     }
     if (st.complete) {
@@ -350,7 +361,7 @@ class AnimeDownloads {
     _gids.remove(r.id);
     _live.remove(r.id);
     _written.remove(r.id);
-    await c.remove(st.gid);
+    await _eng(c.remove(st.gid));
     // Files that couldn't be filed stay in the incoming folder.
     if (filed.count > 0 && filed.kept == 0) await _deleteIncoming(r.id);
     await episodes.updateRequest(r.id,

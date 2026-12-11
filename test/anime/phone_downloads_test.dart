@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -105,6 +106,50 @@ void main() {
     });
   });
 
+  test('an engine that hangs never holds the queue', () async {
+    // Moving a download to the PC and back: stopping it hung the iPhone's
+    // engine, and the queue waited on it for ever ("waiting to start").
+    final tmp = await Directory.systemTemp.createTemp('snyby_hang_');
+    final db = AppDatabase.memory();
+    addTearDown(() async {
+      await db.close();
+      await tmp.delete(recursive: true);
+    });
+    final repo = LibraryRepository(db, HlcClock('phone', nowMillis: () => _now),
+        deviceId: 'phone', nowMillis: () => _now);
+    final eps = EpisodeRepository(repo, nowMillis: () => _now);
+    final engine = _HangingEngine();
+    final q = AnimeDownloads(
+      episodes: eps,
+      aria2: () async => engine,
+      animeRoot: p.join(tmp.path, 'Anime'),
+      incomingRoot: p.join(tmp.path, 'incoming'),
+      showTitle: (id) async => 'Show',
+      takeUnclaimed: false,
+      claimDelay: Duration.zero,
+      engineTimeout: const Duration(milliseconds: 50),
+    );
+    final r = await eps.addRequest(
+        kind: RequestKind.direct,
+        link: 'https://example.org/Show%20-%2001.mkv',
+        title: 'Show 01',
+        mediaId: 7,
+        episodes: [1],
+        runBy: 'phone');
+    await q.tick();
+    expect((await eps.request(r.id))!.requestState, RequestState.downloading);
+
+    // Let the PC download it: the iPhone lets go (its engine hangs).
+    await eps.updateRequest(r.id,
+        state: RequestState.waiting, clearRunBy: true);
+    await q.tick();
+    // Back on the iPhone: it starts again.
+    await eps.updateRequest(r.id, runBy: 'phone');
+    await q.tick();
+    expect((await eps.request(r.id))!.requestState, RequestState.downloading);
+    expect(engine.added, 2);
+  });
+
   group('PhoneTorrentEngine links', () {
     late Directory tmp;
     late HttpServer server;
@@ -182,4 +227,30 @@ void main() {
       expect(st.errorMessage, contains('404'));
     });
   });
+}
+
+/// An engine whose stop never ends, as the iPhone's could.
+class _HangingEngine implements TorrentEngine {
+  int added = 0;
+
+  @override
+  Future<String> addUri(List<String> uris, Map<String, String> options) async =>
+      'g${++added}';
+
+  @override
+  Future<String> addTorrent(List<int> torrent, Map<String, String> options) async =>
+      'g${++added}';
+
+  @override
+  Future<Aria2Status> tellStatus(String gid) async =>
+      Aria2Status(gid: gid, status: 'active');
+
+  @override
+  Future<void> selectFiles(String gid, List<int> indexes) async {}
+
+  @override
+  Future<void> unpause(String gid) async {}
+
+  @override
+  Future<void> remove(String gid) => Completer<void>().future;
 }
