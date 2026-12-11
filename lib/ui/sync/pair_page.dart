@@ -26,9 +26,13 @@ bool get _canScan => Platform.isIOS || Platform.isAndroid;
 /// confirmation code, and the pairing is saved only once the user says the
 /// codes match.
 class PairPage extends ConsumerStatefulWidget {
-  const PairPage({super.key, this.mode});
+  const PairPage({super.key, this.mode, this.back = '/sync'});
 
   final PairMode? mode;
+
+  /// The Sync page it came from (Music's or Anime's): one pairing serves
+  /// both.
+  final String back;
 
   @override
   ConsumerState<PairPage> createState() => _PairPageState();
@@ -200,7 +204,7 @@ class _PairPageState extends ConsumerState<PairPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Paired with ${device.name}')));
-    context.go('/sync');
+    context.go(widget.back);
   }
 
   void _reject() => setState(() {
@@ -216,7 +220,7 @@ class _PairPageState extends ConsumerState<PairPage> {
     final found = _found;
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
-        BackLink('Sync', onTap: () => context.go('/sync')),
+        BackLink('Sync', onTap: () => context.go(widget.back)),
         const SizedBox(height: 12),
         const PageTitle('Pair a new device'),
         const SizedBox(height: 18),

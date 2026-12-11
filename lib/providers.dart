@@ -114,12 +114,40 @@ final playerStateProvider = StreamProvider<PlayerState>((ref) async* {
 final syncProvider =
     Provider<SyncService?>((ref) => ref.watch(servicesProvider).sync);
 
-/// Live status per paired device id.
-final peerStatusesProvider = StreamProvider<Map<String, PeerStatus>>((ref) async* {
+/// Live status of one sync (music, anime) per paired device id.
+final peerStatusesProvider =
+    StreamProvider.family<Map<String, PeerStatus>, SyncDomain>(
+        (ref, domain) async* {
   final sync = ref.watch(syncProvider);
   if (sync == null) return;
-  yield sync.statuses;
-  yield* sync.statusStream;
+  yield sync.statusesOf(domain);
+  yield* sync.statusStream
+      .where((d) => d == domain)
+      .map((_) => sync.statusesOf(domain));
+});
+
+/// Whether a sync is on on this device (Music's or Anime's Sync page).
+final syncEnabledProvider = FutureProvider.autoDispose.family<bool, SyncDomain>(
+    (ref, domain) async {
+  final sync = ref.watch(syncProvider);
+  if (sync == null) return false;
+  return sync.enabled(domain);
+});
+
+/// How far one sync got with each paired device (last synced), by id.
+final peerDomainsProvider = StreamProvider.autoDispose
+    .family<Map<String, PeerDomain>, SyncDomain>((ref, domain) {
+  final sync = ref.watch(syncProvider);
+  if (sync == null) return Stream.value(const {});
+  return sync.peers.watchDomain(domain.wire);
+});
+
+/// This device's changes of one sync each paired device was not sent yet.
+final pendingChangesProvider = StreamProvider.autoDispose
+    .family<Map<String, int>, SyncDomain>((ref, domain) {
+  final sync = ref.watch(syncProvider);
+  if (sync == null) return Stream.value(const {});
+  return sync.peers.watchPending(domain.wire, domain.entities);
 });
 
 /// Paired devices, unpaired (revoked) ones left out.
@@ -132,10 +160,12 @@ final pairedPeersProvider = StreamProvider.autoDispose<List<Peer>>((ref) {
       ]);
 });
 
-final syncLogProvider = StreamProvider.autoDispose<List<SyncLogEntry>>((ref) {
+/// One sync's recent activity, with what is about both (pairing).
+final syncLogProvider = StreamProvider.autoDispose
+    .family<List<SyncLogEntry>, SyncDomain>((ref, domain) {
   final sync = ref.watch(syncProvider);
   if (sync == null) return Stream.value(const []);
-  return sync.peers.watchLog(limit: 20);
+  return sync.peers.watchLog(limit: 20, domain: domain.wire);
 });
 
 final keepFullCopyProvider = FutureProvider.autoDispose<bool>((ref) async =>

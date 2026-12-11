@@ -1,8 +1,17 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.7.2 (v9)
+/// layout: one sync, its position in `peers`. Rows are kept.
+Future<void> downgradeToV9(AppDatabase db) async {
+  await db.customStatement('DROP TABLE peer_domains');
+  await db.customStatement('ALTER TABLE sync_log DROP COLUMN domain');
+  await db.customStatement('PRAGMA user_version = 9');
+}
+
 /// Turns a database built with today's schema back into the 0.7.1 (v8)
 /// layout: anime feeds and requests in one sync group. Rows are kept.
 Future<void> downgradeToV8(AppDatabase db) async {
+  await downgradeToV9(db);
   await db.customStatement('ALTER TABLE anime_sources DROP COLUMN check_hlc');
   await db
       .customStatement('ALTER TABLE anime_requests DROP COLUMN progress_hlc');
@@ -12,6 +21,7 @@ Future<void> downgradeToV8(AppDatabase db) async {
 /// Turns a database built with today's schema back into the 0.7.0 (v7)
 /// layout: no episode tables. Rows are kept.
 Future<void> downgradeToV7(AppDatabase db) async {
+  await downgradeToV9(db);
   for (final t in [
     'anime_episodes',
     'anime_watch',

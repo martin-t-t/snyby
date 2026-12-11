@@ -22,6 +22,7 @@ const _idxPlaysTrack = 'CREATE INDEX idx_plays_track ON plays(track_id)';
   LocalFiles,
   DevicePrefs,
   Peers,
+  PeerDomains,
   TrustedDevices,
   RevokedDevices,
   SyncLog,
@@ -43,7 +44,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -123,6 +124,21 @@ class AppDatabase extends _$AppDatabase {
               await m.addColumn(animeSources, animeSources.checkHlc);
               await m.addColumn(animeRequests, animeRequests.progressHlc);
             }
+          }
+          if (from < 10) {
+            // After 0.7.9: Music and Anime sync apart, each from its own position
+            // in each peer's change log, starting where the one sync was.
+            await m.createTable(peerDomains);
+            // (sync_log was created with this column when coming from <2.)
+            if (from >= 2) await m.addColumn(syncLog, syncLog.domain);
+            await customStatement(
+                'INSERT INTO peer_domains (device_id, domain, seq_from_them) '
+                "SELECT device_id, 'music', last_synced_seq_from_them "
+                'FROM peers');
+            await customStatement(
+                'INSERT INTO peer_domains (device_id, domain, seq_from_them) '
+                "SELECT device_id, 'anime', last_synced_seq_from_them "
+                'FROM peers');
           }
         },
         beforeOpen: (details) async {

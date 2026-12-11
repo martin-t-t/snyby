@@ -13,6 +13,7 @@ import '../providers.dart';
 import '../sync/sync_service.dart';
 import 'parts/part_picker.dart';
 import 'sync/sync_format.dart';
+import 'sync/sync_page.dart' show syncPathOf;
 import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
@@ -48,13 +49,13 @@ class Shell extends ConsumerWidget {
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
-  /// Anime: Watching, Downloads (0.7.1), Downloaded (the files here), then
-  /// the shared Sync and Settings.
+  /// Anime: Watching, Downloads (0.7.1), Downloaded (the files here), its
+  /// own Sync (after 0.7.9), then the shared Settings.
   static const _animeTabs = [
     ('/anime', Icons.video_library_outlined, Icons.video_library, 'Watching'),
     ('/anime/downloads', Icons.download_outlined, Icons.download, 'Downloads'),
     ('/anime/files', Icons.folder_outlined, Icons.folder, 'Downloaded'),
-    ('/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
+    ('/anime/sync', Icons.sync_outlined, Icons.sync, 'Sync'),
     ('/settings', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
@@ -219,23 +220,31 @@ class _Sidebar extends StatelessWidget {
   }
 }
 
-/// "Synced · 2 devices" with a status dot, under the sidebar.
+/// "Synced · 2 devices" with a status dot, under the sidebar: the sync of
+/// the part shown (after 0.7.9).
 class _SyncFooter extends ConsumerWidget {
   const _SyncFooter();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(syncProvider) == null) return const SizedBox.shrink();
+    final domain = ref.watch(partProvider) == AppPart.anime
+        ? SyncDomain.anime
+        : SyncDomain.music;
     final peers = ref.watch(pairedPeersProvider).value ?? const [];
-    final statuses = ref.watch(peerStatusesProvider).value ?? const {};
+    final statuses = ref.watch(peerStatusesProvider(domain)).value ?? const {};
     final states = [
       for (final p in peers)
         statuses[p.deviceId]?.state ??
-            (p.pausedReason != null ? PeerState.paused : PeerState.idle),
+            (domain == SyncDomain.music && p.pausedReason != null
+                ? PeerState.paused
+                : PeerState.idle),
     ];
     final n = peers.length;
     final (color, text) = n == 0
         ? (Uv.muted, 'Not paired yet')
+        : states.isNotEmpty && states.every((s) => s == PeerState.off)
+            ? (Uv.muted, '${domain.label} sync is off')
         : states.contains(PeerState.syncing)
             ? (
                 Uv.accentText,
@@ -254,7 +263,7 @@ class _SyncFooter extends ConsumerWidget {
                   );
     return InkWell(
       borderRadius: BorderRadius.circular(Uv.radiusRow),
-      onTap: () => context.go('/sync'),
+      onTap: () => context.go(syncPathOf(domain)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [

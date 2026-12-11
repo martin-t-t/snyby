@@ -21,6 +21,9 @@ import 'opt_out.dart';
 import 'pairing.dart';
 import 'peer_client.dart';
 import 'peer_server.dart';
+import 'sync_domain.dart';
+
+export 'sync_domain.dart';
 
 final _log = Logger('sync');
 
@@ -28,9 +31,10 @@ final _log = Logger('sync');
 /// (Sync › Add device by IP) keeps working across restarts.
 const kSyncPort = 47321;
 
-enum PeerState { idle, syncing, upToDate, offline, paused, error }
+/// [off]: this sync is turned off on this device (after 0.7.9).
+enum PeerState { idle, syncing, upToDate, offline, paused, error, off }
 
-/// What the Sync page shows for one paired device.
+/// What a Sync page shows for one paired device, for one sync.
 class PeerStatus {
   const PeerStatus(this.state,
       {this.done = 0, this.total = 0, this.reason, this.at});
@@ -41,8 +45,8 @@ class PeerStatus {
   final int done;
   final int total;
 
-  /// [PeerState.paused]: `bulk_delete`, `bulk_delete_rejected`, `revoked`;
-  /// [PeerState.error]: `clock` or a message.
+  /// [PeerState.paused]: `bulk_delete`, `bulk_delete_rejected`, `revoked`,
+  /// [kOffThere]; [PeerState.error]: `clock` or a message.
   final String? reason;
 
   /// When this status was reached (epoch ms).
@@ -64,6 +68,12 @@ typedef PeerIdentifier = Future<String?> Function(
 /// Runs sync (spec §4.4): serves this device's changes, pulls from paired
 /// devices when they show up, when they nudge, when local data changes and
 /// periodically, and keeps a status per device.
+///
+/// Music and Anime are two syncs (after 0.7.9, [SyncDomain]): each has its own
+/// switch (a device pref), its own position in each peer's change log, its
+/// own status per device and its own runs, so one never waits on or fails
+/// because of the other. Pairing is shared: one pairing of two devices
+/// serves both, and the trust sets ride with either.
 class SyncService {
   SyncService({
     required this.db,
@@ -109,8 +119,9 @@ class SyncService {
       resolvePath: resolvePath,
       address: serverAddress,
       preferredPort: serverPort,
-      onNudge: (id) => unawaited(syncPeer(id)),
+      onNudge: (id, domain) => unawaited(syncPeer(id, domain: domain)),
       resolveEpisode: _episodePath,
+      serves: isEnabled,
     );
   }
 
@@ -130,6 +141,10 @@ class SyncService {
   /// partial copy). Throws when that device can't be reached.
   Future<void> copyEpisode(String deviceId, int mediaId, int episode,
       File dest, {CopyProgress? onProgress}) async {
+    await _prefsLoaded();
+    if (!isEnabled(SyncDomain.anime)) {
+      throw PeerException('Anime sync is off on this device');
+    }
     final peer = await peers.peer(deviceId);
     final hostPort = peer?.lastHost;
     if (peer == null || hostPort == null) {
@@ -174,22 +189,75 @@ class SyncService {
   late final PeerLinkFactory _linkFactory;
   late final PeerIdentifier _identify;
 
-  final _statuses = <String, PeerStatus>{};
-  final _statusController =
-      StreamController<Map<String, PeerStatus>>.broadcast();
+  final _statuses = {
+    for (final d in SyncDomain.values) d: <String, PeerStatus>{},
+  };
+  final _statusController = StreamController<SyncDomain>.broadcast();
+
+  /// Runs in progress and runs asked for during them, by [_key].
   final _running = <String, Future<void>>{};
   final _again = <String>{};
   final _subs = <StreamSubscription<Object?>>[];
   Timer? _periodicTimer;
   Timer? _debounceTimer;
-  int _lastAnnouncedSeq = 0;
+  final _lastAnnouncedSeq = {for (final d in SyncDomain.values) d: 0};
   bool _started = false;
   bool _foreground = true;
 
-  /// Current status per paired device id.
-  Map<String, PeerStatus> get statuses => Map.unmodifiable(_statuses);
+  /// Each sync's switch; on until turned off.
+  final _enabled = {for (final d in SyncDomain.values) d: true};
+  Future<void>? _prefsLoad;
 
-  Stream<Map<String, PeerStatus>> get statusStream => _statusController.stream;
+  static String _key(String deviceId, SyncDomain d) => '$deviceId/${d.name}';
+
+  /// Current status of the [domain] sync per paired device id.
+  Map<String, PeerStatus> statusesOf(SyncDomain domain) =>
+      Map.unmodifiable(_statuses[domain]!);
+
+  /// The sync whose statuses changed.
+  Stream<SyncDomain> get statusStream => _statusController.stream;
+
+  /// Whether the [domain] sync is on on this device (as last read).
+  bool isEnabled(SyncDomain domain) => _enabled[domain]!;
+
+  /// Whether the [domain] sync is on on this device.
+  Future<bool> enabled(SyncDomain domain) async {
+    await _prefsLoaded();
+    return isEnabled(domain);
+  }
+
+  Future<void> _prefsLoaded() => _prefsLoad ??= () async {
+        for (final d in SyncDomain.values) {
+          _enabled[d] = await repo.pref(d.prefKey) != '0';
+        }
+      }();
+
+  /// Turns the [domain] sync on or off on this device. Off, this device
+  /// neither pulls it nor serves it to updated devices; its position in each
+  /// peer's log stays, so turning it back on picks up where it stopped and
+  /// nothing is lost or sent twice.
+  Future<void> setEnabled(SyncDomain domain, bool on) async {
+    await _prefsLoaded();
+    await repo.setPref(domain.prefKey, on ? '1' : '0');
+    _enabled[domain] = on;
+    for (final p in await db.select(db.peers).get()) {
+      _setStatus(domain, p.deviceId, _restingStatus(p, domain));
+    }
+    if (on) unawaited(syncAll(domain: domain));
+  }
+
+  /// A device's status for [domain] when no run is going.
+  PeerStatus _restingStatus(Peer p, SyncDomain domain) {
+    if (!isEnabled(domain)) return const PeerStatus(PeerState.off);
+    final reason = p.pausedReason;
+    if (reason == PauseReason.revoked ||
+        (domain == SyncDomain.music &&
+            reason != null &&
+            reason != PauseReason.bulkDeleteApproved)) {
+      return PeerStatus(PeerState.paused, reason: reason);
+    }
+    return const PeerStatus(PeerState.idle);
+  }
 
   /// Completes when no sync is running.
   Future<void> get settled async {
@@ -203,19 +271,25 @@ class SyncService {
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    _lastAnnouncedSeq = await _maxSeq();
+    await _prefsLoaded();
+    for (final d in SyncDomain.values) {
+      _lastAnnouncedSeq[d] = await _maxSeq(d);
+    }
     for (final p in await db.select(db.peers).get()) {
-      _setStatus(p.deviceId,
-          p.pausedReason != null
-              ? PeerStatus(PeerState.paused, reason: p.pausedReason)
-              : const PeerStatus(PeerState.idle));
+      for (final d in SyncDomain.values) {
+        _setStatus(d, p.deviceId, _restingStatus(p, d));
+      }
     }
     await _reloadServer();
     _subs
       ..add(discovery.sightings.listen((s) => unawaited(_onSighting(s))))
       ..add(discovery.lost.listen((id) {
-        if (_statuses.containsKey(id) && !_running.containsKey(id)) {
-          _setStatus(id, const PeerStatus(PeerState.offline));
+        for (final d in SyncDomain.values) {
+          if (isEnabled(d) &&
+              _statuses[d]!.containsKey(id) &&
+              !_running.containsKey(_key(id, d))) {
+            _setStatus(d, id, const PeerStatus(PeerState.offline));
+          }
         }
       }))
       ..add(db
@@ -283,16 +357,24 @@ class SyncService {
   }
 
   /// When this device's change log grew (local edit or merge), nudges every
-  /// reachable peer so they pull from us, and pulls from them.
+  /// reachable peer about each sync that changed, so they pull it from us.
   Future<void> _announce() async {
-    final seq = await _maxSeq();
-    if (seq <= _lastAnnouncedSeq) return;
-    _lastAnnouncedSeq = seq;
+    final changed = <SyncDomain>[];
+    for (final d in SyncDomain.values) {
+      if (!isEnabled(d)) continue;
+      final seq = await _maxSeq(d);
+      if (seq <= _lastAnnouncedSeq[d]!) continue;
+      _lastAnnouncedSeq[d] = seq;
+      changed.add(d);
+    }
+    if (changed.isEmpty) return;
     for (final p in await _syncablePeers()) {
       final (host, port) = ManualPeers.split(p.lastHost!);
       final link = _linkFactory(host, port, p.certFingerprint);
       try {
-        await link.nudge();
+        for (final d in changed) {
+          await link.nudge(domain: d);
+        }
       } on Object catch (e) {
         _log.fine('nudge ${p.name} failed: $e');
       } finally {
@@ -301,20 +383,28 @@ class SyncService {
     }
   }
 
-  Future<int> _maxSeq() async {
+  /// Highest seq of this device's change log among the rows [domain]
+  /// carries.
+  Future<int> _maxSeq(SyncDomain domain) async {
+    final entities = domain.carries.toList();
+    final marks = List.filled(entities.length, '?').join(', ');
     final r = await db
-        .customSelect('SELECT COALESCE(MAX(seq), 0) AS s FROM changes',
+        .customSelect(
+            'SELECT COALESCE(MAX(seq), 0) AS s FROM changes '
+            'WHERE entity IN ($marks)',
+            variables: [for (final e in entities) Variable.withString(e)],
             readsFrom: {db.changes})
         .getSingle();
     return r.read<int>('s');
   }
 
   /// Pulls from every paired device with a known address, after checking the
-  /// typed addresses.
-  Future<void> syncAll() async {
+  /// typed addresses: the [domain] sync, or every sync that is on.
+  Future<void> syncAll({SyncDomain? domain}) async {
     await _probeManual();
     await Future.wait([
-      for (final p in await _syncablePeers()) syncPeer(p.deviceId),
+      for (final p in await _syncablePeers())
+        syncPeer(p.deviceId, domain: domain),
     ]);
   }
 
@@ -338,58 +428,89 @@ class SyncService {
 
   // ------------------------------------------------------------ one peer
 
-  /// Pulls changes, then files, from [deviceId]. At most one sync per peer
-  /// runs at a time; a request during a sync runs once more after it.
-  Future<void> syncPeer(String deviceId) {
-    final running = _running[deviceId];
+  /// Pulls the [domain] sync from [deviceId], or every sync that is on:
+  /// changes, then (music) files. The syncs run side by side, each on its
+  /// own. At most one run per peer and sync at a time; a request during a
+  /// run makes it run once more after.
+  Future<void> syncPeer(String deviceId, {SyncDomain? domain}) async {
+    await _prefsLoaded();
+    await Future.wait([
+      for (final d in domain == null ? SyncDomain.values : [domain])
+        if (isEnabled(d)) _syncDomain(deviceId, d),
+    ]);
+  }
+
+  Future<void> _syncDomain(String deviceId, SyncDomain d) {
+    final key = _key(deviceId, d);
+    final running = _running[key];
     if (running != null) {
-      _again.add(deviceId);
+      _again.add(key);
       return running;
     }
-    final f = IosBackground.run(() => _syncLoop(deviceId));
-    _running[deviceId] = f;
-    return f.whenComplete(() => _running.remove(deviceId));
+    final f = IosBackground.run(() => _syncLoop(deviceId, d));
+    _running[key] = f;
+    return f.whenComplete(() => _running.remove(key));
   }
 
-  Future<void> _syncLoop(String deviceId) async {
+  Future<void> _syncLoop(String deviceId, SyncDomain d) async {
+    final key = _key(deviceId, d);
     do {
-      _again.remove(deviceId);
-      await _syncOnce(deviceId);
-    } while (_again.contains(deviceId) && _started);
+      _again.remove(key);
+      await _syncOnce(deviceId, d);
+    } while (_again.contains(key) && _started);
   }
 
-  Future<void> _syncOnce(String deviceId) async {
+  Future<void> _syncOnce(String deviceId, SyncDomain d) async {
     final peer = await peers.peer(deviceId);
     if (peer == null) return;
-    if (peer.pausedReason != null &&
-        peer.pausedReason != PauseReason.bulkDeleteApproved) {
-      _setStatus(deviceId,
-          PeerStatus(PeerState.paused, reason: peer.pausedReason));
+    if (!isEnabled(d)) {
+      _setStatus(d, deviceId, const PeerStatus(PeerState.off));
+      return;
+    }
+    final resting = _restingStatus(peer, d);
+    if (resting.state == PeerState.paused) {
+      _setStatus(d, deviceId, resting);
       return;
     }
     final hostPort = peer.lastHost;
     if (hostPort == null) {
-      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+      _setStatus(d, deviceId, const PeerStatus(PeerState.offline));
       return;
     }
     final (host, port) = ManualPeers.split(hostPort);
     final link = _linkFactory(host, port, peer.certFingerprint);
-    _setStatus(deviceId, const PeerStatus(PeerState.syncing));
+    _setStatus(d, deviceId, const PeerStatus(PeerState.syncing));
     var received = 0, futureRows = 0;
     try {
-      var after = peer.lastSyncedSeqFromThem;
+      var after = await peers.seqFromThem(deviceId, d.wire);
       while (true) {
-        final page = await link.fetchChanges(after, nowMillis: _now());
+        final page =
+            await link.fetchChanges(after, domain: d, nowMillis: _now());
+        // A device on 0.7.9 or older sends every row: keep this sync's. The
+        // other sync's rows come through its own pull, from its own
+        // position, so none is lost.
+        final legacy = page.domain == null;
+        if (!legacy && page.domain != d.wire) {
+          throw PeerException('asked for ${d.wire}, got ${page.domain}');
+        }
+        final rows = legacy
+            ? [
+                for (final c in page.changes)
+                  if (d.carries.contains(c.entity)) c
+              ]
+            : page.changes;
         final future = [
           for (final r in page.rejected)
-            if (r.reason == RejectReason.future) r
+            if (r.reason == RejectReason.future &&
+                (!legacy || d.carries.contains(r.entity)))
+              r
         ];
         futureRows += future.length;
-        final r = await merger.apply(page.changes,
-            fromPeer: deviceId, lastPage: !page.more);
+        final r = await merger.apply(rows,
+            fromPeer: deviceId, lastPage: !page.more, domain: d);
         if (r.paused) {
           final p = await peers.peer(deviceId);
-          _setStatus(deviceId,
+          _setStatus(d, deviceId,
               PeerStatus(PeerState.paused, reason: p?.pausedReason));
           return;
         }
@@ -403,68 +524,83 @@ class SyncService {
             .fold<int?>(null, (m, s) => m == null || s < m ? s : m);
         if (firstFuture != null) {
           if (firstFuture - 1 > after) {
-            await peers.setLastSyncedSeq(deviceId, firstFuture - 1);
+            await peers.setSeqFromThem(deviceId, d.wire, firstFuture - 1);
           }
           break;
         }
         after = page.nextAfter;
-        await peers.setLastSyncedSeq(deviceId, after);
+        await peers.setSeqFromThem(deviceId, d.wire, after);
         if (!page.more) break;
       }
-      final fr = await files.download(link.downloadFile,
-          onProgress: (done, total) => _setStatus(deviceId,
-              PeerStatus(PeerState.syncing, done: done, total: total)));
-      final removed = await files.removeDeleted();
+      // Files are music's: the Anime sync carries no files (episodes are
+      // copied when played, see [copyEpisode]).
+      final music = d == SyncDomain.music;
+      final fr = music
+          ? await files.download(link.downloadFile,
+              onProgress: (done, total) => _setStatus(d, deviceId,
+                  PeerStatus(PeerState.syncing, done: done, total: total)))
+          : FileSyncResult();
+      final removed = music ? await files.removeDeleted() : 0;
       await peers.markSeen(deviceId, hostPort);
+      final what = d.label;
       if (received > 0 || fr.downloaded > 0) {
         await peers.log(
             SyncLogKind.received,
-            'From ${peer.name}: $received change(s)'
+            '$what from ${peer.name}: $received change(s)'
             '${fr.downloaded > 0 ? ', ${fr.downloaded} file(s)' : ''}'
             '${removed > 0 ? ', $removed file(s) removed' : ''}',
-            peerId: deviceId);
+            peerId: deviceId,
+            domain: d.wire);
       }
       if (fr.corrupt > 0) {
         await peers.log(SyncLogKind.error,
             '${fr.corrupt} file(s) from ${peer.name} were damaged in transfer',
-            peerId: deviceId);
+            peerId: deviceId, domain: d.wire);
       }
       if (futureRows > 0) {
         await peers.log(SyncLogKind.error,
             '${peer.name}: $futureRows change(s) dated more than a day ahead '
             'of this device; check the date and time on both devices. They '
             'arrive once the clocks agree',
-            peerId: deviceId);
-        _setStatus(deviceId, const PeerStatus(PeerState.error, reason: 'clock'));
+            peerId: deviceId, domain: d.wire);
+        _setStatus(
+            d, deviceId, const PeerStatus(PeerState.error, reason: 'clock'));
       } else if (fr.failed > 0) {
-        _setStatus(deviceId, PeerStatus(PeerState.error,
+        _setStatus(d, deviceId, PeerStatus(PeerState.error,
             reason: '${fr.failed} file(s) not downloaded'));
       } else {
-        _setStatus(deviceId, const PeerStatus(PeerState.upToDate));
+        await peers.markSynced(deviceId, d.wire);
+        _setStatus(d, deviceId, const PeerStatus(PeerState.upToDate));
       }
+    } on DomainOffException {
+      _setStatus(d, deviceId,
+          const PeerStatus(PeerState.paused, reason: kOffThere));
     } on SocketException catch (e) {
       _log.fine('${peer.name} unreachable: $e');
-      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+      _setStatus(d, deviceId, const PeerStatus(PeerState.offline));
     } on TimeoutException {
-      _setStatus(deviceId, const PeerStatus(PeerState.offline));
+      _setStatus(d, deviceId, const PeerStatus(PeerState.offline));
     } on HandshakeException catch (e) {
       _log.warning('${peer.name}: TLS refused: $e');
-      _setStatus(deviceId,
+      _setStatus(d, deviceId,
           const PeerStatus(PeerState.error, reason: 'certificate refused'));
     } on Object catch (e, st) {
-      _log.warning('sync with ${peer.name} failed', e, st);
-      await peers.log(SyncLogKind.error, 'Sync with ${peer.name} failed: $e',
-          peerId: deviceId);
-      _setStatus(deviceId, PeerStatus(PeerState.error, reason: '$e'));
+      _log.warning('${d.wire} sync with ${peer.name} failed', e, st);
+      await peers.log(SyncLogKind.error,
+          '${d.label} sync with ${peer.name} failed: $e',
+          peerId: deviceId, domain: d.wire);
+      _setStatus(d, deviceId, PeerStatus(PeerState.error, reason: '$e'));
     } finally {
       link.close();
     }
   }
 
-  void _setStatus(String deviceId, PeerStatus s) {
-    _statuses[deviceId] =
-        PeerStatus(s.state, done: s.done, total: s.total, reason: s.reason, at: _now());
-    _statusController.add(statuses);
+  void _setStatus(SyncDomain d, String deviceId, PeerStatus status) {
+    // A run that ends after its sync was turned off doesn't show.
+    final s = isEnabled(d) ? status : const PeerStatus(PeerState.off);
+    _statuses[d]![deviceId] = PeerStatus(s.state,
+        done: s.done, total: s.total, reason: s.reason, at: _now());
+    if (!_statusController.isClosed) _statusController.add(d);
   }
 
   static String _hostPort(String host, int port) =>
@@ -472,14 +608,16 @@ class SyncService {
 
   // ------------------------------------------------------------ user actions
 
+  /// The bulk-deletion guard watches music: approving or rejecting is about
+  /// the Music sync only.
   Future<void> approveDeletes(String deviceId) async {
     await merger.approveDeletes(deviceId);
-    await syncPeer(deviceId);
+    await syncPeer(deviceId, domain: SyncDomain.music);
   }
 
   Future<void> rejectDeletes(String deviceId) async {
     await merger.rejectDeletes(deviceId);
-    _setStatus(deviceId, const PeerStatus(PeerState.paused,
+    _setStatus(SyncDomain.music, deviceId, const PeerStatus(PeerState.paused,
         reason: PauseReason.bulkDeleteRejected));
   }
 
@@ -488,7 +626,11 @@ class SyncService {
     await savePairing(device, peers: peers, repo: repo, server: server);
     final port = server.port;
     if (port != null) await discovery.advertise(port);
-    _setStatus(device.deviceId, const PeerStatus(PeerState.idle));
+    await _prefsLoaded();
+    for (final d in SyncDomain.values) {
+      _setStatus(d, device.deviceId,
+          PeerStatus(isEnabled(d) ? PeerState.idle : PeerState.off));
+    }
     unawaited(syncPeer(device.deviceId));
   }
 
@@ -604,13 +746,13 @@ class SyncService {
   /// nothing by itself: see [removeUnwantedFiles].
   Future<void> setKeepFullCopy(bool keep) async {
     await optOut.setKeepFullCopy(keep);
-    if (keep) unawaited(syncAll());
+    if (keep) unawaited(syncAll(domain: SyncDomain.music));
   }
 
   /// "Don't keep on this device" for a playlist, or keep it again.
   Future<void> setPlaylistKept(String playlistId, bool keep) async {
     await optOut.setPlaylistKept(playlistId, keep);
-    if (keep) unawaited(syncAll());
+    if (keep) unawaited(syncAll(domain: SyncDomain.music));
   }
 
   /// Deletes the local copies of music this device no longer keeps, once the
@@ -648,7 +790,9 @@ class SyncService {
     await peers.pause(deviceId, PauseReason.revoked);
     await peers.log(SyncLogKind.paired, 'Unpaired a device', peerId: deviceId);
     await _reloadServer();
-    _setStatus(deviceId,
-        const PeerStatus(PeerState.paused, reason: PauseReason.revoked));
+    for (final d in SyncDomain.values) {
+      _setStatus(d, deviceId,
+          const PeerStatus(PeerState.paused, reason: PauseReason.revoked));
+    }
   }
 }

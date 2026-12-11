@@ -310,7 +310,9 @@ class Peers extends Table {
   TextColumn get certFingerprint => text().unique()();
   IntColumn get lastSeen => integer().nullable()(); // epoch ms
   TextColumn get lastHost => text().nullable()(); // "ip:port"
-  /// Highest `changes.seq` of theirs already merged here.
+  /// Highest `changes.seq` of theirs already merged here, up to 0.7.9.
+  /// Since then each sync keeps its own in [PeerDomains]; this is only read
+  /// once, to start them from it.
   IntColumn get lastSyncedSeqFromThem =>
       integer().withDefault(const Constant(0))();
   /// Why pulling from this peer is paused (e.g. `bulk_delete`), or null.
@@ -318,6 +320,28 @@ class Peers extends Table {
   IntColumn get pendingDeletes => integer().withDefault(const Constant(0))();
   @override
   Set<Column> get primaryKey => {deviceId};
+}
+
+/// How far each sync (music, anime; after 0.7.9) got with a paired device. Local
+/// only: never synced. One row per device and domain, created on first use.
+@DataClassName('PeerDomain')
+class PeerDomains extends Table {
+  TextColumn get deviceId => text()();
+
+  /// `SyncDomain.name`.
+  TextColumn get domain => text()();
+
+  /// Highest `changes.seq` of theirs already merged here for this domain.
+  IntColumn get seqFromThem => integer().withDefault(const Constant(0))();
+
+  /// Highest `changes.seq` of ours they were sent for this domain (pending
+  /// changes are this domain's rows after it).
+  IntColumn get seqSent => integer().withDefault(const Constant(0))();
+
+  /// When this domain last finished a sync with them (epoch ms).
+  IntColumn get syncedAt => integer().nullable()();
+  @override
+  Set<Column> get primaryKey => {deviceId, domain};
 }
 
 /// Devices allowed to sync. Synced and add-only: rows are never updated or
@@ -357,6 +381,10 @@ class SyncLog extends Table {
   /// For [SyncLogKind.deleted]: tombstones counted by the bulk-deletion
   /// guard (0 once the user approved them).
   IntColumn get itemCount => integer().withDefault(const Constant(0))();
+
+  /// The sync it is about (`music`, `anime`; after 0.7.9), or null for both
+  /// (pairing, the sync clock).
+  TextColumn get domain => text().nullable()();
 }
 
 const kSyncLogKeep = 500;

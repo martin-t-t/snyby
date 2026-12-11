@@ -31,11 +31,30 @@ class FakeSync extends Fake implements SyncService {
   final ManualPeers manual;
   @override
   Future<String?> ownAddress() async => null;
-  @override
+  /// Music sync statuses.
   Map<String, PeerStatus> statuses = {};
-  final _controller = StreamController<Map<String, PeerStatus>>.broadcast();
+  Map<String, PeerStatus> animeStatuses = {};
   @override
-  Stream<Map<String, PeerStatus>> get statusStream => _controller.stream;
+  Map<String, PeerStatus> statusesOf(SyncDomain domain) =>
+      domain == SyncDomain.music ? statuses : animeStatuses;
+  final _controller = StreamController<SyncDomain>.broadcast();
+  @override
+  Stream<SyncDomain> get statusStream => _controller.stream;
+
+  final enabledSyncs = {...SyncDomain.values};
+  final synced = <SyncDomain?>[];
+  @override
+  bool isEnabled(SyncDomain domain) => enabledSyncs.contains(domain);
+  @override
+  Future<bool> enabled(SyncDomain domain) async => isEnabled(domain);
+  @override
+  Future<void> setEnabled(SyncDomain domain, bool on) async {
+    if (on) {
+      enabledSyncs.add(domain);
+    } else {
+      enabledSyncs.remove(domain);
+    }
+  }
 
   final unpaired = <String>[];
   final approved = <String>[];
@@ -51,9 +70,9 @@ class FakeSync extends Fake implements SyncService {
   @override
   Future<void> rejectDeletes(String deviceId) async => rejected.add(deviceId);
   @override
-  Future<void> syncAll() async {}
+  Future<void> syncAll({SyncDomain? domain}) async => synced.add(domain);
   @override
-  Future<void> syncPeer(String deviceId) async {}
+  Future<void> syncPeer(String deviceId, {SyncDomain? domain}) async {}
 
   Future<void> close() => _controller.close();
 }
@@ -170,6 +189,42 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Unpair'));
     await _frames(tester);
     expect(sync.unpaired, ['dev-b']);
+
+    await _tearDown(tester, s, sync);
+  });
+
+  testWidgets('Music and Anime each have their own sync page', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final (s, sync) = await _setUp(tester, (sync) async {
+      await _addPeer(sync, 'dev-b', 'Laptop');
+      sync.statuses = {'dev-b': PeerStatus(PeerState.upToDate, at: now)};
+      sync.animeStatuses = {
+        'dev-b': const PeerStatus(PeerState.paused, reason: kOffThere),
+      };
+    });
+
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SyncPage())));
+    await _settle(tester);
+    expect(find.text('Music sync'), findsOneWidget);
+    expect(find.text('Up to date · synced just now'), findsOneWidget);
+    expect(find.text('Keep a full copy of all music'), findsOneWidget);
+    await tester.tap(find.text('Sync now'));
+    await _frames(tester);
+    expect(sync.synced, [SyncDomain.music]);
+
+    await tester.pumpWidget(scoped(
+        s, const MaterialApp(home: SyncPage(domain: SyncDomain.anime))));
+    await _settle(tester);
+    expect(find.text('Anime sync'), findsOneWidget);
+    expect(find.text('Anime sync is off on Laptop'), findsOneWidget);
+    expect(find.text('Keep a full copy of all music'), findsNothing);
+    // Pairing is shared.
+    expect(find.text('Pair a new device'), findsOneWidget);
+
+    // Turning Anime sync off here leaves Music's on.
+    await tester.tap(find.byType(Switch).first);
+    await _settle(tester);
+    expect(sync.enabledSyncs, {SyncDomain.music});
 
     await _tearDown(tester, s, sync);
   });

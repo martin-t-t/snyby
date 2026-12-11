@@ -150,7 +150,8 @@ class _SyncPromptsState extends ConsumerState<SyncPrompts> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(peerStatusesProvider, (_, next) {
+    // The deletion guard pauses the Music sync only.
+    ref.listen(peerStatusesProvider(SyncDomain.music), (_, next) {
       final v = next.value;
       if (v != null) unawaited(_check(v));
     });

@@ -201,6 +201,7 @@ const sectionPaths = [
   '/anime',
   '/anime/downloads',
   '/anime/files',
+  '/anime/sync',
 ];
 
 /// Shows the section at [path] as it was left (its page, scroll and state),

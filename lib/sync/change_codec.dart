@@ -35,7 +35,8 @@ abstract final class SyncEntity {
   static const animeSources = 'anime_sources';
   static const animeRequests = 'anime_requests';
 
-  static const all = {
+  /// The music library: what the Music sync carries (after 0.7.9).
+  static const music = {
     tracks,
     playlists,
     playlistItems,
@@ -43,8 +44,10 @@ abstract final class SyncEntity {
     trackPlayCounts,
     wantedSongs,
     plays,
-    trustedDevices,
-    revokedDevices,
+  };
+
+  /// The anime part: what the Anime sync carries (after 0.7.9).
+  static const anime = {
     animeShows,
     animeSettings,
     animeEpisodes,
@@ -52,6 +55,15 @@ abstract final class SyncEntity {
     animeSources,
     animeRequests,
   };
+
+  /// Who belongs to the group of paired devices: shared, so it rides with
+  /// both syncs.
+  static const shared = {
+    trustedDevices,
+    revokedDevices,
+  };
+
+  static const all = {...music, ...anime, ...shared};
 }
 
 /// One change as sent on the wire. [payload] is the full row (drift JSON,
@@ -135,9 +147,15 @@ class ChangePage {
     required this.nextAfter,
     required this.more,
     this.rejected = const [],
+    this.domain,
   });
 
   final List<ChangeRow> changes;
+
+  /// The sync this page belongs to (`music`, `anime`), as the sender says;
+  /// null from a sender on 0.7.9 or older, which ignores `?domain=` and sends
+  /// every entity.
+  final String? domain;
 
   /// Watermark to ask for next (`GET /changes?after=`): the highest sender
   /// `seq` in this page, valid rows or not.
@@ -148,11 +166,12 @@ class ChangePage {
 
 abstract final class ChangeCodec {
   static String encodePage(List<ChangeRow> changes,
-          {required int nextAfter, required bool more}) =>
+          {required int nextAfter, required bool more, String? domain}) =>
       jsonEncode({
         'changes': [for (final c in changes) c.toJson()],
         'nextAfter': nextAfter,
         'more': more,
+        'domain': ?domain,
       });
 
   /// Decodes and validates a page. Throws [FormatException] only when the
@@ -162,7 +181,8 @@ abstract final class ChangeCodec {
     if (root is! Map<String, dynamic> ||
         root['changes'] is! List<dynamic> ||
         root['nextAfter'] is! int ||
-        root['more'] is! bool) {
+        root['more'] is! bool ||
+        (root['domain'] != null && root['domain'] is! String)) {
       throw const FormatException('bad change page envelope');
     }
     final accepted = <ChangeRow>[];
@@ -180,6 +200,7 @@ abstract final class ChangeCodec {
       nextAfter: root['nextAfter'] as int,
       more: root['more'] as bool,
       rejected: rejected,
+      domain: root['domain'] as String?,
     );
   }
 

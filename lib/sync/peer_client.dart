@@ -3,12 +3,20 @@ import 'dart:io';
 
 import 'change_codec.dart';
 import 'credentials.dart';
+import 'sync_domain.dart';
 
 class PeerException implements Exception {
   PeerException(this.message);
   final String message;
   @override
   String toString() => 'PeerException: $message';
+}
+
+/// The peer has the asked sync ([domain]) turned off (after 0.7.9).
+class DomainOffException extends PeerException {
+  DomainOffException(this.domain)
+      : super('${domain.label} sync is off on that device');
+  final SyncDomain domain;
 }
 
 /// Largest change page accepted from a peer (a full page of 500 rows is
@@ -26,7 +34,12 @@ typedef CopyProgress = void Function(int received, int? total);
 
 /// What [SyncService] needs from a connection to one peer (faked in tests).
 abstract class PeerLink {
-  Future<ChangePage> fetchChanges(int after, {int? nowMillis});
+  /// One page of the peer's change log after [after]: of the [domain] sync
+  /// only (after 0.7.9), or every row without it. A peer on 0.7.9 or older ignores
+  /// [domain] and sends every row ([ChangePage.domain] null). Throws
+  /// [DomainOffException] when that sync is off there.
+  Future<ChangePage> fetchChanges(int after,
+      {SyncDomain? domain, int? nowMillis});
 
   /// Downloads (or resumes) the content [hash] into [dest]. A file growing
   /// past [maxBytes] (default [kMaxPeerFileBytes]) is deleted and the
@@ -41,8 +54,8 @@ abstract class PeerLink {
   /// Whether the peer has a copy of the content [hash].
   Future<bool> hasFile(String hash);
 
-  /// Tells the peer this device has new changes.
-  Future<void> nudge();
+  /// Tells the peer this device has new changes (of the [domain] sync).
+  Future<void> nudge({SyncDomain? domain});
   void close();
 }
 
@@ -83,8 +96,9 @@ class PeerClient implements PeerLink {
           queryParameters: query);
 
   @override
-  Future<void> nudge() async {
-    final req = await _http.postUrl(_uri('/nudge'));
+  Future<void> nudge({SyncDomain? domain}) async {
+    final req = await _http.postUrl(_uri(
+        '/nudge', domain == null ? null : {'domain': domain.wire}));
     final res = await req.close().timeout(idleTimeout);
     await res.drain<void>();
     if (res.statusCode != HttpStatus.noContent) {
@@ -94,9 +108,17 @@ class PeerClient implements PeerLink {
 
   /// One page of the peer's change log after [after], decoded and validated.
   @override
-  Future<ChangePage> fetchChanges(int after, {int? nowMillis}) async {
-    final req = await _http.getUrl(_uri('/changes', {'after': '$after'}));
+  Future<ChangePage> fetchChanges(int after,
+      {SyncDomain? domain, int? nowMillis}) async {
+    final req = await _http.getUrl(_uri('/changes', {
+      'after': '$after',
+      if (domain != null) 'domain': domain.wire,
+    }));
     final res = await req.close().timeout(idleTimeout);
+    if (res.statusCode == HttpStatus.conflict && domain != null) {
+      await res.drain<void>();
+      throw DomainOffException(domain);
+    }
     if (res.statusCode != HttpStatus.ok) {
       await res.drain<void>();
       throw PeerException('GET /changes: HTTP ${res.statusCode}');

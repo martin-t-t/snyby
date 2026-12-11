@@ -18,21 +18,34 @@ import 'package:snyby/sync/sync_service.dart';
 
 import 'fake_discovery.dart';
 
-/// Wraps the real client to count and time calls.
+/// Wraps the real client to count and time calls. With
+/// [Device.asOldVersion], it talks like a device on 0.7.9 or older: no
+/// `?domain=`, so the other side sends every row.
 class CountingLink implements PeerLink {
   CountingLink(this.inner, this.device);
   final PeerLink inner;
   final Device device;
 
   @override
-  Future<ChangePage> fetchChanges(int after, {int? nowMillis}) async {
+  Future<ChangePage> fetchChanges(int after,
+      {SyncDomain? domain, int? nowMillis}) async {
     device.fetches++;
     device.active++;
     device.peakActive =
         device.active > device.peakActive ? device.active : device.peakActive;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      return await inner.fetchChanges(after, nowMillis: nowMillis);
+      if (device.asOldVersion) {
+        final page = await inner.fetchChanges(after, nowMillis: nowMillis);
+        // What an old server answers: every row, no domain in the page.
+        return ChangePage(
+            changes: page.changes,
+            nextAfter: page.nextAfter,
+            more: page.more,
+            rejected: page.rejected);
+      }
+      return await inner.fetchChanges(after,
+          domain: domain, nowMillis: nowMillis);
     } finally {
       device.active--;
     }
@@ -51,7 +64,7 @@ class CountingLink implements PeerLink {
   Future<bool> hasFile(String hash) => inner.hasFile(hash);
 
   @override
-  Future<void> nudge() => inner.nudge();
+  Future<void> nudge({SyncDomain? domain}) => inner.nudge(domain: domain);
 
   @override
   void close() => inner.close();
@@ -98,7 +111,13 @@ class Device {
   late final SyncService sync;
   int fetches = 0, active = 0, peakActive = 0;
 
-  PeerStatus? statusOf(Device other) => sync.statuses[other.id];
+  /// Pulls the way a device on 0.7.9 or older does (see [CountingLink]).
+  bool asOldVersion = false;
+
+  /// The other device's status in this device's Music sync, or [domain]'s.
+  PeerStatus? statusOf(Device other,
+          [SyncDomain domain = SyncDomain.music]) =>
+      sync.statusesOf(domain)[other.id];
 
   Future<void> dispose() async {
     await sync.stop();
@@ -213,7 +232,8 @@ void main() {
     await pair(a, b);
     await a.sync.server.reloadTrust();
     await Future.wait([
-      for (var i = 0; i < 5; i++) b.sync.syncPeer('dev-a'),
+      for (var i = 0; i < 5; i++)
+        b.sync.syncPeer('dev-a', domain: SyncDomain.music),
     ]);
     expect(b.peakActive, 1);
     expect(b.fetches, lessThanOrEqualTo(2)); // one run plus one re-run

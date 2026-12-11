@@ -17,6 +17,7 @@ import '../ui/now_playing_page.dart';
 import '../ui/search/search_page.dart';
 import '../ui/settings_page.dart';
 import '../ui/shell.dart';
+import '../sync/sync_domain.dart';
 import '../ui/stats/stats_page.dart';
 import '../ui/sync/pair_page.dart';
 import '../ui/sync/sync_page.dart';
@@ -152,6 +153,22 @@ GoRouter buildRouter() => GoRouter(
             GoRoute(
                 path: '/anime/files',
                 builder: (_, _) => const AnimeFilesPage()),
+            ]),
+            // Anime's own sync (after 0.7.9); pairing is shared with Music's.
+            StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/anime/sync',
+              builder: (_, _) => const SyncPage(domain: SyncDomain.anime),
+              routes: [
+                GoRoute(
+                  path: 'pair',
+                  builder: (_, s) => PairPage(
+                      back: '/anime/sync',
+                      mode: PairMode.values
+                          .asNameMap()[s.uri.queryParameters['mode']]),
+                ),
+              ],
+            ),
             ]),
           ],
         ),
