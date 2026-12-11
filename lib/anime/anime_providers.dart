@@ -51,6 +51,16 @@ final allPositionsProvider = StreamProvider<List<AnimeWatchData>>(
 final allEpisodesProvider = StreamProvider<List<AnimeEpisode>>(
     (ref) => ref.watch(episodeRepoProvider).watchAllEpisodes());
 
+/// This device's episode files, all shows (the Downloaded page).
+final filesHereProvider = StreamProvider<List<AnimeEpisode>>(
+    (ref) => ref.watch(episodeRepoProvider).watchFilesHere());
+
+/// Every show SnyBy knows, by id (titles on the Downloaded page).
+final allShowsProvider = StreamProvider<Map<int, AnimeShow>>((ref) => ref
+    .watch(animeRepoProvider)
+    .watchAllShows()
+    .map((l) => {for (final s in l) s.mediaId: s}));
+
 /// Downloads, newest first.
 final animeRequestsProvider = StreamProvider<List<AnimeRequest>>(
     (ref) => ref.watch(episodeRepoProvider).watchRequests());

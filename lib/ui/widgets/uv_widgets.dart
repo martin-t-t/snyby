@@ -200,6 +200,7 @@ const sectionPaths = [
   '/settings',
   '/anime',
   '/anime/downloads',
+  '/anime/files',
 ];
 
 /// Shows the section at [path] as it was left (its page, scroll and state),
