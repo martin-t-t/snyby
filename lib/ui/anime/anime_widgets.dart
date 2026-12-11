@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
-import '../widgets/uv_widgets.dart';
+import '../ink/figures.dart';
 
 /// A show's cover: AniList's picture when there is one (D11), else ink
 /// figures seeded by the title. A picture that fails to load falls back
@@ -24,14 +24,10 @@ class AnimeCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ground = _ground(show.color);
-    Widget figures() => ColoredBox(
-          color: ground,
-          child: Center(
-            child: CoverPlaceholder(
-                size: width < height ? width : height,
-                radius: 0,
-                seed: show.title),
-          ),
+    Widget figures() => RepaintBoundary(
+          child: CustomPaint(
+              size: Size(width, height),
+              painter: FigureCoverPainter(show.title)),
         );
     final url = show.coverUrl;
     return ClipRRect(

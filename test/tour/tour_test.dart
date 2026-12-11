@@ -233,6 +233,13 @@ void main() {
             certFingerprint: 'a' * 64);
         final all = withSync(withDl, sync);
         await _seed(all);
+        // Anime (0.7.0): fictional shows, read 3 min ago.
+        final anime = AnimeRepository(all.repo);
+        await anime.setUserName('kaito');
+        await anime.saveWatching(_tourShows());
+        await all.repo.setPref(
+            AnimeService.updatedKey,
+            '${DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch}');
         return (all, sync);
       }))!;
 
@@ -281,15 +288,7 @@ void main() {
       router.go('/search');
       await shot('search_empty');
 
-      // Anime (0.7.0): fictional shows, read before; no network.
-      await tester.runAsync(() async {
-        final anime = AnimeRepository(s.repo);
-        await anime.setUserName('kaito');
-        await anime.saveWatching(_tourShows());
-        await s.repo.setPref(
-            AnimeService.updatedKey,
-            '${DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch}');
-      });
+      // Anime (0.7.0): the shows were saved with the rest; no network.
       ProviderScope.containerOf(tester.element(find.byType(Shell)))
           .read(partProvider.notifier)
           .choose(AppPart.anime);
