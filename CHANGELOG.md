@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.7.4 — 11 December 2026
+- nyaa.si on a show's page: pick a group above the episodes (the groups that released the show, with their quality and how many episodes they have) and each episode shows that group's release, with Download. Your last group comes first.
+- The search finds shows whose AniList title has season words, like "2nd & 3rd STAGE", and tries the English title when the Japanese one finds nothing.
+- Groups that number from a show's first part are renumbered as on AniList, and the episode is filed under AniList's number.
+
 ## 0.7.3 — 11 December 2026
 - Find episodes, on a show's page: SnyBy searches nyaa.si for the episodes you don't have yet, in the group and quality you choose, and offers the best release for each. Tick the ones you want and they join your downloads.
 - The part picker: the circle you point at lifts and brightens, and its name lights up in its colour. Instant when Reduce motion is on.
