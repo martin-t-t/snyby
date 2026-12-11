@@ -144,6 +144,11 @@ class ReleaseName {
       episodeEnd = null;
       if (m.group(2) != null) version = int.parse(m.group(2)!);
       cut(m);
+    } else if (RegExp(r'^(\d{1,3})(?:v(\d))?$').firstMatch(s) case final m?) {
+      // Only a number: "05.mkv" in a show's folder.
+      episode = int.parse(m.group(1)!);
+      if (m.group(2) != null) version = int.parse(m.group(2)!);
+      title = '';
     } else if (_trailing.firstMatch(s) case final m?) {
       final n = int.parse(m.group(1)!);
       // A year is part of the title, not an episode.
