@@ -165,6 +165,37 @@ void main() {
       expect(r?.$1, HttpStatus.ok);
     });
 
+    test('a revoked device trusted again with another certificate, until '
+        'paired again in person', () async {
+      await repo.trustDevice(
+          deviceId: 'dev-c',
+          certFingerprint: clientCreds.fingerprint,
+          name: 'Client');
+      expect((await get('/changes?after=0', who: clientCreds))?.$1,
+          HttpStatus.ok);
+      // Stolen and unpaired; then dev-c is trusted again with a new
+      // certificate (here: the stranger's).
+      await repo.revokeDevice('dev-c');
+      await repo.trustDevice(
+          deviceId: 'dev-c',
+          certFingerprint: stranger.fingerprint,
+          name: 'Client');
+      // The old (stolen) key is refused, before and after a reload...
+      await expectRefused(clientCreds);
+      await server.reloadTrust();
+      expect(server.isListening, isFalse);
+      // ...and the new one is served once paired again here.
+      await peers.savePeer(
+          deviceId: 'dev-c',
+          name: 'Client',
+          certDer: stranger.certDer,
+          certFingerprint: stranger.fingerprint);
+      await server.reloadTrust();
+      expect((await get('/changes?after=0', who: stranger))?.$1,
+          HttpStatus.ok);
+      await expectRefused(clientCreds);
+    });
+
     test('a device that was revoked through sync', () async {
       await peers.pause('dev-c', 'revoked');
       await expectRefused(clientCreds);

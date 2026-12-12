@@ -6,6 +6,7 @@ import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
 import 'package:snyby/sync/merger.dart';
+import 'package:snyby/sync/peer_server.dart';
 
 final _fpC = 'c' * 64;
 
@@ -258,5 +259,62 @@ void main() {
     expect((await b.merger.apply([], fromPeer: 'dev-c')).paused, isTrue);
     await b.pull(a);
     expect(b.revoked, ['dev-c']);
+  });
+
+  test('a device trusted again with a new certificate stays paused here '
+      'until paired again in person', () async {
+    // B paired dev-c itself and pins its certificate.
+    await b.merger.peers.savePeer(
+        deviceId: 'dev-c',
+        name: 'iPhone',
+        certDer: Uint8List(0),
+        certFingerprint: _fpC);
+    await a.trust('dev-c', fp: _fpC);
+    await b.pull(a);
+    expect((await authorizedPeers(b.db)).map((p) => p.deviceId),
+        contains('dev-c'));
+
+    // dev-c is stolen and unpaired, then paired again on A with a new
+    // certificate.
+    a.now = 2000;
+    await a.repo.revokeDevice('dev-c');
+    await b.pull(a);
+    a.now = 3000;
+    final fpNew = 'e' * 64;
+    expect(await a.trust('dev-c', fp: fpNew), isTrue);
+    await b.pull(a);
+
+    // B trusts the new certificate, but its pairing still pins the stolen
+    // one: sync stays paused, the server and the client refuse it.
+    expect(await b.repo.isTrusted('dev-c', fpNew), isTrue);
+    final peer = (await b.merger.peers.peer('dev-c'))!;
+    expect(peer.certFingerprint, _fpC);
+    expect(peer.pausedReason, PauseReason.revoked);
+    expect((await authorizedPeers(b.db)).map((p) => p.deviceId),
+        isNot(contains('dev-c')));
+
+    // Paired again in person on B: the new certificate is pinned.
+    await b.merger.peers.savePeer(
+        deviceId: 'dev-c',
+        name: 'iPhone',
+        certDer: Uint8List(0),
+        certFingerprint: fpNew);
+    await b.merger.peers.resume('dev-c');
+    final back = (await authorizedPeers(b.db)).single;
+    expect(back.deviceId, 'dev-c');
+    expect(back.certFingerprint, fpNew);
+  });
+
+  test('a pinned certificate other than the trusted one is never '
+      'authorised', () async {
+    await b.merger.peers.savePeer(
+        deviceId: 'dev-c',
+        name: 'iPhone',
+        certDer: Uint8List(0),
+        certFingerprint: _fpC);
+    // A pairing from before the trust sets (no trusted row) still counts.
+    expect((await authorizedPeers(b.db)).single.deviceId, 'dev-c');
+    await b.trust('dev-c', fp: 'e' * 64);
+    expect(await authorizedPeers(b.db), isEmpty);
   });
 }

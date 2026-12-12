@@ -157,9 +157,11 @@ Future<void> eventually(Future<bool> Function() check,
 void main() {
   late DeviceCredentials credsA;
   late DeviceCredentials credsB;
+  late DeviceCredentials credsX;
   setUpAll(() {
     credsA = DeviceCredentials.generate('dev-a');
     credsB = DeviceCredentials.generate('dev-b');
+    credsX = DeviceCredentials.generate('dev-x');
   });
 
   late Directory tmp;
@@ -209,6 +211,115 @@ void main() {
     // Sightings of unknown devices are ignored.
     b.discovery.see(const PeerSighting(
         deviceId: 'dev-unknown', name: 'X', host: '127.0.0.1', port: 1));
+  });
+
+  test('a spoofed sighting does not replace the address of a paired device',
+      () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    final good = '127.0.0.1:${a.sync.server.port}';
+    expect((await b.sync.peers.peer('dev-a'))!.lastHost, good);
+    // Another machine on the network advertises dev-a, with its own
+    // certificate.
+    final spoof = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4, 0, credsX.securityContext());
+    addTearDown(() => spoof.close(force: true));
+    spoof.listen((r) async {
+      r.response.statusCode = HttpStatus.noContent;
+      await r.response.close();
+    });
+    await b.sync.start();
+    await eventually(() async => b.statusOf(a)?.state == PeerState.upToDate);
+    await b.sync.settled;
+    await a.repo.createPlaylist('Mix');
+    b.discovery.see(PeerSighting(
+        deviceId: 'dev-a', name: 'A', host: '127.0.0.1', port: spoof.port));
+    // The advertised address did not answer as dev-a: the last good one is
+    // kept, and the sync went there.
+    await eventually(() async => await playlists(b) == 1);
+    await b.sync.settled;
+    expect((await b.sync.peers.peer('dev-a'))!.lastHost, good);
+    expect(b.statusOf(a)!.state, PeerState.upToDate);
+  });
+
+  test('a sighting at a new address is kept once the device answers there',
+      () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    // B only knows an old address of A.
+    await b.sync.peers.markSeen('dev-a', '127.0.0.1:1');
+    await b.sync.start();
+    await eventually(() async => b.statusOf(a)?.state == PeerState.offline,
+        timeout: const Duration(seconds: 30));
+    await a.repo.createPlaylist('Mix');
+    b.discovery.see(PeerSighting(
+        deviceId: 'dev-a',
+        name: 'A',
+        host: '127.0.0.1',
+        port: a.sync.server.port!));
+    await eventually(() async => await playlists(b) == 1,
+        timeout: const Duration(seconds: 30));
+    expect((await b.sync.peers.peer('dev-a'))!.lastHost,
+        '127.0.0.1:${a.sync.server.port}');
+  });
+
+  test('a device trusted with another certificate than the one pinned is '
+      'not synced with until paired again in person', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    // On B, dev-a was unpaired, then trusted again with another
+    // certificate: B's pairing still pins the old one.
+    await b.repo.revokeDevice('dev-a');
+    await b.repo.trustDevice(
+        deviceId: 'dev-a', certFingerprint: credsX.fingerprint, name: 'A');
+    await b.sync.syncPeer('dev-a');
+    expect(b.fetches, 0);
+    expect(b.statusOf(a)!.state, PeerState.paused);
+    expect(b.statusOf(a)!.reason, PauseReason.revoked);
+
+    // Paired again in person, with the certificate it really has.
+    await b.sync.addPairedDevice(PairedDevice(
+        deviceId: 'dev-a',
+        name: 'dev-a',
+        certPem: credsA.certPem,
+        host: '',
+        port: 0));
+    await b.sync.settled;
+    expect(await b.repo.isTrusted('dev-a', credsA.fingerprint), isTrue);
+    await b.sync.syncPeer('dev-a');
+    expect(b.fetches, greaterThan(0));
+    expect(b.statusOf(a)!.state, PeerState.upToDate);
+  });
+
+  test('pairing again in person with a new certificate replaces the old '
+      'one everywhere', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    // dev-a got a new identity; B pairs with it again without unpairing.
+    await b.sync.addPairedDevice(PairedDevice(
+        deviceId: 'dev-a',
+        name: 'dev-a',
+        certPem: credsX.certPem,
+        host: '',
+        port: 0));
+    await b.sync.settled;
+    expect(await b.repo.isTrusted('dev-a', credsX.fingerprint), isTrue);
+    expect(await b.repo.isTrusted('dev-a', credsA.fingerprint), isFalse);
+    final peer = (await b.sync.peers.peer('dev-a'))!;
+    expect(peer.certFingerprint, credsX.fingerprint);
+    expect(peer.pausedReason, isNull);
+    // The old certificate was revoked for the group, then the new one
+    // trusted after it.
+    final entities = [
+      for (final c in await b.db.select(b.db.changes).get())
+        if (c.entityId == 'dev-a') c.entity,
+    ];
+    expect(entities,
+        unorderedEquals(['trusted_devices', 'revoked_devices']));
   });
 
   test('a pairing left unconfirmed waits on the Sync page', () async {

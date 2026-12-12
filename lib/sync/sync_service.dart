@@ -153,7 +153,7 @@ class SyncService {
     if (!isEnabled(SyncDomain.anime)) {
       throw PeerException('Anime sync is off on this device');
     }
-    final peer = await peers.peer(deviceId);
+    final peer = await _authorized(deviceId);
     final hostPort = peer?.lastHost;
     if (peer == null || hostPort == null) {
       throw PeerException('that device has no known address');
@@ -394,10 +394,23 @@ class SyncService {
 
   // ------------------------------------------------------------ triggers
 
+  /// A paired device advertised itself. Anyone on the network can
+  /// advertise any device id, so a new address is only remembered once it
+  /// answered with that device's pinned certificate; otherwise the last good
+  /// one stays, and the sync below tries it.
   Future<void> _onSighting(PeerSighting s) async {
     final p = await peers.peer(s.deviceId);
     if (p == null) return;
-    await peers.markSeen(s.deviceId, _hostPort(s.host, s.port));
+    final sighted = _hostPort(s.host, s.port);
+    if (sighted != p.lastHost && await _authorized(p.deviceId) != null) {
+      final fp = await _identify(s.host, s.port, {p.certFingerprint});
+      if (fp == p.certFingerprint) {
+        await peers.markSeen(s.deviceId, sighted);
+      } else {
+        _log.info('${p.name} not found at the advertised $sighted; '
+            'keeping ${p.lastHost}');
+      }
+    }
     await syncPeer(s.deviceId);
   }
 
@@ -481,9 +494,18 @@ class SyncService {
   }
 
   Future<List<Peer>> _syncablePeers() async => [
-        for (final p in await db.select(db.peers).get())
-          if (p.lastHost != null && p.pausedReason != PauseReason.revoked) p,
+        for (final p in await authorizedPeers(db))
+          if (p.lastHost != null) p,
       ];
+
+  /// [deviceId]'s pairing, if this device may sync with it now (see
+  /// [authorizedPeers]).
+  Future<Peer?> _authorized(String deviceId) async {
+    for (final p in await authorizedPeers(db)) {
+      if (p.deviceId == deviceId) return p;
+    }
+    return null;
+  }
 
   Future<void> _probeManual() async {
     final addresses = await manual.list();
@@ -542,6 +564,13 @@ class SyncService {
     final resting = _restingStatus(peer, d);
     if (resting.state == PeerState.paused) {
       _setStatus(d, deviceId, resting);
+      return;
+    }
+    // Unpaired, or trusted again with a certificate other than the one
+    // pinned here: not until it is paired again in person.
+    if (await _authorized(deviceId) == null) {
+      _setStatus(d, deviceId,
+          const PeerStatus(PeerState.paused, reason: PauseReason.revoked));
       return;
     }
     final hostPort = peer.lastHost;
