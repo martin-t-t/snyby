@@ -41,6 +41,9 @@ void main() {
   late CoverCache cache;
   late _Web web;
 
+  /// Covers embedded in the songs' files, by content hash.
+  late Map<String, Uint8List> files;
+
   /// Lets real file and database work go on until [done] (or a while).
   Future<void> settle(WidgetTester tester, [Finder? done]) async {
     for (var i = 0; i < 100; i++) {
@@ -92,9 +95,13 @@ void main() {
     addTearDown(tester.view.reset);
     s = (await tester.runAsync(buildTestServices))!.$1;
     web = _Web();
+    files = {};
     cache = CoverCache(
       dir: Directory(p.join(s.paths.appSupport, 'covers')),
-      locate: (_) async => null,
+      locate: (h) async => files.containsKey(h)
+          ? CoverSource('/music/$h.mp3', inUserFolder: false)
+          : null,
+      read: (src) async => files[p.basenameWithoutExtension(src.path)],
       resize: (bytes, _) async => bytes,
     );
   }
@@ -116,6 +123,7 @@ void main() {
 
     expect(find.text('Cover found'), findsOneWidget);
     expect(find.text('Find cover'), findsNothing);
+    expect(find.text('Find another cover'), findsOneWidget);
     expect(web.downloads, hasLength(1));
     expect(await tester.runAsync(() => cache.hasCover(t.contentHash)), isTrue);
 
@@ -137,15 +145,78 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
-  testWidgets('a song with a cover: not offered', (tester) async {
+  testWidgets('a song with a cover: Find another cover', (tester) async {
     await setUpServices(tester);
     final t = await song(tester, 'covered');
     await tester.runAsync(
         () => cache.put(t.contentHash, Uint8List.fromList([1, 2])));
     await open(tester, t);
 
-    expect(find.text('Source'), findsOneWidget);
+    expect(find.text('Cover'), findsOneWidget);
     expect(find.text('Find cover'), findsNothing);
+    expect(find.text('No cover'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Find another cover'),
+        findsOneWidget);
+
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('picking another cover over the file\'s, then undoing it',
+      (tester) async {
+    await setUpServices(tester);
+    final t = await song(tester, 'thumbnail',
+        coverUrl: 'https://lh3.googleusercontent.com/c=w544');
+    // A poor cover in the file.
+    files[t.contentHash] = Uint8List.fromList([1, 2]);
+    await open(tester, t);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Find another cover'), findsNWidgets(2));
+    await settle(tester, find.text('YouTube Music'));
+    expect(find.text('YouTube Music'), findsOneWidget);
+    expect(find.text("Use the file's cover"), findsNothing);
+    await settle(tester);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.tap(find.text('YouTube Music'));
+    await settle(tester, find.byType(SnackBar));
+    expect(find.text('Cover changed'), findsOneWidget);
+    expect(await tester.runAsync(() => cache.chosen(t.contentHash)), isTrue);
+    expect(await tester.runAsync(() => cache.full(t.contentHash)), [3, 3]);
+    await settle(tester);
+    expect(find.text('Picked by you, on this device'), findsOneWidget);
+
+    // The file's cover back.
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester, find.text("Use the file's cover"));
+    await tester.tap(find.text("Use the file's cover"));
+    await settle(tester, find.text("The file's cover is back"));
+    expect(find.text("The file's cover is back"), findsOneWidget);
+    expect(await tester.runAsync(() => cache.chosen(t.contentHash)), isFalse);
+    expect(await tester.runAsync(() => cache.full(t.contentHash)), [1, 2]);
+    await settle(tester);
+    expect(find.text('Picked by you, on this device'), findsNothing);
+
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('nothing else found: said so', (tester) async {
+    await setUpServices(tester);
+    final t = await song(tester, 'alone');
+    files[t.contentHash] = Uint8List.fromList([1]);
+    await open(tester, t);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester, find.text('No other cover found.'));
+    expect(find.text('No other cover found.'), findsOneWidget);
+    expect(find.text("Use the file's cover"), findsNothing);
+    expect(web.downloads, isEmpty);
 
     await disposeTestServices(tester, s);
   });

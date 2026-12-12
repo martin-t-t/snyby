@@ -8,9 +8,10 @@ import '../../catalog/ytmusic.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../library/missing_cover_settings.dart'
-    show coverMissingProvider, missingCoversProvider;
+    show coverMissingProvider, missingCoversProvider, pickedCoverProvider;
 import '../search/search_widgets.dart';
 import '../widgets/uv_widgets.dart';
+import 'cover_picker.dart';
 
 final _log = Logger('track_info');
 
@@ -39,8 +40,9 @@ final _infoProvider = FutureProvider.autoDispose
   );
 });
 
-/// Song info, "Find cover" for a song without one, and "Wrong version?
-/// Pick another" (mockup UV-D-TrackInfo).
+/// Song info, its cover ("Find cover" for a song without one, else "Find
+/// another cover") and "Wrong version? Pick another" (mockup
+/// UV-D-TrackInfo).
 class TrackInfoPage extends ConsumerStatefulWidget {
   const TrackInfoPage({super.key, required this.track});
   final Track track;
@@ -94,8 +96,10 @@ class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
   Widget build(BuildContext context) {
     final info = ref.watch(_infoProvider(t.id)).value;
     final d = ref.watch(downloadsProvider);
-    final noCover =
-        ref.watch(coverMissingProvider(t.contentHash)).value ?? false;
+    // Null while it is read.
+    final noCover = ref.watch(coverMissingProvider(t.contentHash)).value;
+    final picked =
+        ref.watch(pickedCoverProvider(t.contentHash)).value?.$1 ?? false;
     final query = '${t.artist} ${t.title}'.trim();
     return Scaffold(
       appBar: AppBar(title: const Text('Song info')),
@@ -110,18 +114,38 @@ class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
         const SizedBox(height: 18),
         UvCard(gap: 4, children: [
           CardRow(label: 'Source', sub: sourceText(t, info?.$1)),
-          if (noCover || _findingCover)
-            CardRow(
-              label: 'Cover',
-              sub: _findingCover ? 'Looking for a cover…' : 'No cover',
-              trailing: _findingCover
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : OutlinedButton(
-                      onPressed: () => unawaited(_findCover()),
-                      child: const Text('Find cover')),
-            ),
+          CardRow(
+            label: 'Cover',
+            sub: _findingCover
+                ? 'Looking for a cover…'
+                : noCover == true
+                    ? 'No cover'
+                    : picked
+                        ? 'Picked by you, on this device'
+                        : null,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              CoverThumb(
+                  contentHash: t.contentHash,
+                  seed: t.album,
+                  size: 44,
+                  radius: 6),
+              const SizedBox(width: 12),
+              if (_findingCover)
+                const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+              else if (noCover == true)
+                OutlinedButton(
+                    onPressed: () => unawaited(_findCover()),
+                    child: const Text('Find cover'))
+              else
+                OutlinedButton(
+                    onPressed: noCover == null
+                        ? null
+                        : () => unawaited(showCoverPicker(context, t)),
+                    child: const Text('Find another cover')),
+            ]),
+          ),
           if (info != null && info.$2.isNotEmpty)
             CardRow(label: 'In playlists', sub: info.$2.join(', ')),
           if (info != null)

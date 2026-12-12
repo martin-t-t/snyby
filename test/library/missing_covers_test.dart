@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:snyby/catalog/ytmusic.dart';
+import 'package:snyby/core/cover_url.dart';
 import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
@@ -16,6 +19,7 @@ import 'package:snyby/library/musicbrainz.dart';
 class _Web implements Fetcher {
   final searches = <String>[];
   final downloads = <String>[];
+  bool byUrl = false;
 
   @override
   Future<String> getText(Uri uri, {int? maxBytes}) async {
@@ -30,7 +34,8 @@ class _Web implements Fetcher {
       int? maxBytes}) async {
     downloads.add('$uri');
     if (uri.host.endsWith('googleusercontent.com')) {
-      await into.writeAsBytes([3, 3]);
+      // One picture per link when asked.
+      await into.writeAsBytes(byUrl ? utf8.encode(uri.path) : [3, 3]);
     } else if (uri.host == 'coverartarchive.org') {
       await into.writeAsBytes([4]);
     } else {
@@ -259,6 +264,135 @@ void main() {
     });
   });
 
+  group('Find another cover', () {
+    const hurry = "Hurry Up, We're Dreaming";
+    late _Catalog catalog;
+
+    MissingCoverService withCatalog() => MissingCoverService(
+          db: db,
+          cache: cache,
+          fetcher: web,
+          catalog: catalog,
+          jobsRoot: Directory(p.join(tmp.path, 'jobs')),
+          musicBrainz: MusicBrainz(web,
+              minGap: Duration.zero, sleep: (_) async {}),
+        );
+
+    Future<List<CoverCandidate>> candidates(Track t) =>
+        withCatalog().candidatesFor(t).toList();
+
+    String path(String name) => '/$name$kHdCoverSuffix';
+
+    setUp(() {
+      catalog = _Catalog();
+      web.byUrl = true;
+    });
+
+    test('every source, the current cover and repeats skipped', () async {
+      final t = await track('Midnight City',
+          artist: 'M83', album: hurry, durationMs: 244000);
+      files[hash('Midnight City')] = Uint8List.fromList([1]);
+      art[hash('Midnight City')] = Uint8List.fromList([2]);
+      final w = await repo.addWanted(const NewWanted(
+          sourceKey: 'ytm:mc',
+          title: 'Midnight City',
+          coverUrl: 'https://lh3.googleusercontent.com/dl=w544'));
+      await repo.resolveWanted(w.id, t.id);
+      catalog.songs = [
+        _song('single', 'M83', 'Midnight City', 'single'),
+        _song('album', 'M83', hurry, 'hurry'),
+        // Another artist; a video frame; the download's own cover.
+        _song('other', 'Someone', 'Else', 'other'),
+        _song('video', 'M83', hurry, null),
+        _song('same', 'M83', hurry, 'dl'),
+      ];
+
+      final found = await candidates(t);
+
+      expect(found.map((c) => c.source), [
+        'Music library',
+        'YouTube Music',
+        'YouTube Music',
+        'YouTube Music',
+        'MusicBrainz',
+      ]);
+      expect(found[0].bytes, [2]);
+      // The download's cover, then its album's first.
+      expect(found.skip(1).take(3).map((c) => utf8.decode(c.bytes)),
+          [path('dl'), path('hurry'), path('single')]);
+      expect(found[4].bytes, [4]);
+      // Only the artist and title asked for.
+      expect(catalog.queries, ['M83 Midnight City']);
+      expect(web.searches.single, contains('Midnight City'));
+      expect(web.downloads.where((u) => u.contains('other')), isEmpty);
+      expect(Directory(p.join(tmp.path, 'jobs')).listSync(), isEmpty);
+    });
+
+    test('nothing new: the current cover is not offered', () async {
+      final t = await track('Midnight City',
+          artist: 'M83', album: hurry, durationMs: 244000);
+      files[hash('Midnight City')] = Uint8List.fromList([4]);
+      art[hash('Midnight City')] = Uint8List.fromList([4]);
+      expect(await candidates(t), isEmpty);
+    });
+
+    test('no song found by title: its album is looked for', () async {
+      final t = await track('Rare B-side', artist: 'M83', album: hurry);
+      catalog.byQuery = {
+        'M83 $hurry': [
+          _song('a', 'M83', hurry, 'hurry'),
+          _song('b', 'M83', 'Saturdays = Youth', 'youth'),
+        ],
+      };
+      final found = await candidates(t);
+      expect(catalog.queries, ['M83 Rare B-side', 'M83 $hurry']);
+      expect(found.map((c) => utf8.decode(c.bytes)), [path('hurry')]);
+    });
+
+    test('offline: nothing, no error', () async {
+      final t = await track('Midnight City', artist: 'M83', album: hurry);
+      catalog.fail = true;
+      final s = MissingCoverService(
+        db: db,
+        cache: cache,
+        fetcher: web,
+        catalog: catalog,
+        jobsRoot: Directory(p.join(tmp.path, 'jobs')),
+        musicBrainz: MusicBrainz(_Offline(),
+            minGap: Duration.zero, sleep: (_) async {}),
+      );
+      expect(await s.candidatesFor(t).toList(), isEmpty);
+    });
+
+    test('choose: the album takes it over its files\' covers, until undone',
+        () async {
+      final a = await track('a', album: 'Discovery');
+      await track('b', album: 'discovery');
+      await track('c', album: 'Homework');
+      files[hash('a')] = Uint8List.fromList([1]);
+      files[hash('b')] = Uint8List.fromList([1]);
+      expect(await thumbOf('a'), [1]);
+
+      final s = withCatalog();
+      expect(await s.choose(a, Uint8List.fromList([6, 6])), isTrue);
+      expect(await thumbOf('a'), [6, 6]);
+      expect(await thumbOf('b'), [6, 6]);
+      expect(await cache.full(hash('a')), [6, 6]);
+      expect(await thumbOf('c'), isNull);
+      expect(await cache.chosen(hash('b')), isTrue);
+      // "Find missing covers" leaves it alone.
+      expect((await s.start()).found, 0);
+      expect(await cache.put(hash('a'), Uint8List.fromList([9])), isFalse);
+      expect(await thumbOf('a'), [6, 6]);
+
+      await s.useFileCover(a);
+      expect(await thumbOf('a'), [1]);
+      expect(await thumbOf('b'), [1]);
+      expect(await cache.full(hash('a')), [1]);
+      expect(await cache.chosen(hash('a')), isFalse);
+    });
+  });
+
   test('sameAlbum', () {
     expect(MissingCoverService.sameAlbum('', 'Anything'), isTrue);
     expect(MissingCoverService.sameAlbum('Discovery', 'discovery'), isTrue);
@@ -287,3 +421,46 @@ class _Offline implements Fetcher {
           int? maxBytes}) =>
       throw FetchException('network error');
 }
+
+/// YouTube Music search: [songs] for every query, else [byQuery]'s.
+class _Catalog implements Catalog {
+  final queries = <String>[];
+  List<CatalogSong> songs = const [];
+  Map<String, List<CatalogSong>>? byQuery;
+  bool fail = false;
+
+  @override
+  Future<List<CatalogSong>> searchSongs(String query) async {
+    queries.add(query);
+    if (fail) throw CatalogException('offline');
+    return byQuery == null ? songs : byQuery![query] ?? const [];
+  }
+
+  @override
+  Future<SearchResults> search(String query) => throw UnimplementedError();
+  @override
+  Future<AlbumPage> album(String browseId) => throw UnimplementedError();
+  @override
+  Future<ArtistPage> artist(String browseId) => throw UnimplementedError();
+  @override
+  Future<PlaylistPage> playlist(String playlistId) =>
+      throw UnimplementedError();
+}
+
+/// A catalog song whose cover is [cover] on Google's image server, or a
+/// video frame when null.
+CatalogSong _song(String id, String artist, String album, String? cover) =>
+    CatalogSong(
+      videoId: id,
+      title: 'Midnight City',
+      artists: [ArtistRef(artist)],
+      album: AlbumRef(album),
+      thumbnails: [
+        Thumbnail(
+            cover == null
+                ? 'https://i.ytimg.com/vi/$id-video/hqdefault.jpg'
+                : 'https://lh3.googleusercontent.com/$cover=w544',
+            544,
+            544),
+      ],
+    );

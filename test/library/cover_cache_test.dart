@@ -280,5 +280,58 @@ void main() {
         expect(await c.stored('n'), isFalse);
       });
     });
+
+    group('choose', () {
+      test('comes before the file\'s cover, until unchoose', () async {
+        pictures['a'] = Uint8List.fromList([1]);
+        final c = cache();
+        expect((await c.thumb('a'))!.readAsBytesSync(), [1]);
+        expect(await c.chosen('a'), isFalse);
+
+        expect(await c.choose('a', Uint8List.fromList([7, 7])), isTrue);
+        expect(await c.chosen('a'), isTrue);
+        expect(c.peek('a').$2!.readAsBytesSync(), [7, 7]);
+        expect((await c.thumb('a'))!.readAsBytesSync(), [7, 7]);
+        expect(await c.full('a'), [7, 7]);
+        expect(await c.hasCover('a'), isTrue);
+        // The file is left as it is.
+        expect(await c.fileCover('a'), [1]);
+        // The next start too.
+        final next = cache();
+        expect((await next.thumb('a'))!.readAsBytesSync(), [7, 7]);
+        expect(await next.full('a'), [7, 7]);
+        // Automatic fills never replace it.
+        expect(await next.put('a', Uint8List.fromList([9])), isFalse);
+        expect((await next.thumb('a'))!.readAsBytesSync(), [7, 7]);
+
+        await next.unchoose('a');
+        expect(await next.chosen('a'), isFalse);
+        expect((await next.thumb('a'))!.readAsBytesSync(), [1]);
+        expect(await next.full('a'), [1]);
+      });
+
+      test('over a cover kept by put, which comes back after', () async {
+        final c = cache(paths: {});
+        expect(await c.put('x', Uint8List.fromList([8])), isTrue);
+        expect(await c.choose('x', Uint8List.fromList([5]), keepFull: false),
+            isTrue);
+        expect((await c.thumb('x'))!.readAsBytesSync(), [5]);
+        // Not kept full size: the player shows its thumbnail.
+        expect(await c.full('x'), [5]);
+        await c.unchoose('x');
+        expect((await c.thumb('x'))!.readAsBytesSync(), [8]);
+        expect(await c.full('x'), [8]);
+      });
+
+      test('a picture that cannot be read is not kept', () async {
+        final c = CoverCache(
+          dir: Directory(p.join(tmp.path, 'cache')),
+          locate: (_) async => null,
+          resize: (_, _) async => null,
+        );
+        expect(await c.choose('z', Uint8List.fromList([1])), isFalse);
+        expect(await c.chosen('z'), isFalse);
+      });
+    });
   });
 }
