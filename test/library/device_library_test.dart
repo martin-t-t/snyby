@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Value;
@@ -8,6 +10,7 @@ import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/library/content_store.dart';
+import 'package:snyby/library/cover_cache.dart';
 import 'package:snyby/library/device_library.dart';
 import 'package:snyby/library/device_music_library.dart';
 import 'package:snyby/library/importer.dart';
@@ -388,5 +391,72 @@ void main() {
     final run = await lib.reconcile();
     expect(run.matched, 0);
     expect(music.listed, 1);
+  });
+
+  group('covers from the Music library', () {
+    /// Songs with a file here: their embedded picture by content hash.
+    late Map<String, Uint8List?> files;
+    setUp(() => files = {});
+
+    CoverCache covers() => CoverCache(
+          dir: Directory(p.join(tmp.path, 'covers')),
+          locate: (hash) async => files.containsKey(hash)
+              ? CoverSource('/music/$hash.mp3', inUserFolder: false)
+              : null,
+          read: (s) async => files[p.basenameWithoutExtension(s.path)],
+          resize: (bytes, size) async => bytes,
+          fallback: (hash, size) => lib.artwork(hash, maxSize: size),
+        );
+
+    test('a matched track gets its artwork when it is matched', () async {
+      await track(0);
+      await track(1);
+      music.songList = [song(0)];
+      music.artworks['100'] = Uint8List.fromList([7, 7]);
+      final cache = covers();
+      final filled = Completer<int>();
+      lib.onMatched = (hashes) => filled.complete(cache.fill(hashes));
+
+      expect((await lib.reconcile()).matched, 1);
+      expect(await filled.future, 1);
+      expect(music.artworkAsked, ['100']);
+      expect(await cache.stored(hashOf(0)), isTrue);
+      expect((await cache.thumb(hashOf(0)))!.readAsBytesSync(), [7, 7]);
+      expect(await cache.full(hashOf(0)), [7, 7]);
+      // Not in the Music library: nothing to ask.
+      expect(await lib.artwork(hashOf(1)), isNull);
+      expect(await cache.thumb(hashOf(1)), isNull);
+      expect(music.artworkAsked, ['100', '100']);
+    });
+
+    test('a track matched before takes its artwork when first shown',
+        () async {
+      await track(0);
+      music.songList = [song(0)];
+      await lib.reconcile();
+      music.artworks['100'] = Uint8List.fromList([4]);
+      final cache = covers();
+      expect((await cache.thumb(hashOf(0)))!.readAsBytesSync(), [4]);
+      expect(cache.fromFallback(hashOf(0)), isTrue);
+    });
+
+    test('an existing cover is never replaced', () async {
+      await track(0);
+      await track(1);
+      files[hashOf(1)] = Uint8List.fromList([1]);
+      final cache = covers();
+      // A cover found before the song was matched.
+      expect(await cache.put(hashOf(0), Uint8List.fromList([5])), isTrue);
+      music.songList = [song(0)];
+      music.artworks['100'] = Uint8List.fromList([7]);
+      final filled = Completer<int>();
+      lib.onMatched = (hashes) => filled.complete(cache.fill(hashes));
+      expect((await lib.reconcile()).matched, 1);
+      expect(await filled.future, 0);
+      expect((await cache.thumb(hashOf(0)))!.readAsBytesSync(), [5]);
+      expect((await cache.thumb(hashOf(1)))!.readAsBytesSync(), [1]);
+      expect(await cache.put(hashOf(1), Uint8List.fromList([9])), isFalse);
+      expect((await cache.thumb(hashOf(1)))!.readAsBytesSync(), [1]);
+    });
   });
 }

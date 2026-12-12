@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:snyby/library/device_music_library.dart';
@@ -39,6 +40,10 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   int copying = 0;
   int mostAtOnce = 0;
 
+  /// Artwork by persistent id; the ids asked, in order.
+  final artworks = <String, Uint8List>{};
+  final artworkAsked = <String>[];
+
   @override
   Future<MusicAccess> status() async => access;
 
@@ -77,5 +82,11 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
     } finally {
       copying--;
     }
+  }
+
+  @override
+  Future<Uint8List?> artwork(String persistentId, {int maxSize = 512}) async {
+    artworkAsked.add(persistentId);
+    return artworks[persistentId];
   }
 }

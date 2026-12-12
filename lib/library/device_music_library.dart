@@ -40,6 +40,10 @@ abstract class DeviceMusicLibrary {
   /// path written. Throws when it is gone or cannot be read.
   Future<String> export(String persistentId, String destPath);
 
+  /// The artwork of the song [persistentId] (JPEG, at most [maxSize] px on
+  /// its longer side), or null when it has none or is gone.
+  Future<Uint8List?> artwork(String persistentId, {int maxSize = 512});
+
   /// The iPhone's library on iOS; nothing elsewhere.
   static DeviceMusicLibrary forPlatform() =>
       Platform.isIOS ? IosMusicLibrary() : const NoDeviceMusicLibrary();
@@ -60,6 +64,9 @@ class NoDeviceMusicLibrary implements DeviceMusicLibrary {
   @override
   Future<String> export(String persistentId, String destPath) async =>
       throw StateError('no Music library on this device');
+  @override
+  Future<Uint8List?> artwork(String persistentId, {int maxSize = 512}) async =>
+      null;
 }
 
 /// `snyby/media_library` (iOS, `MPMediaLibrary`).
@@ -98,4 +105,9 @@ class IosMusicLibrary implements DeviceMusicLibrary {
       await _channel.invokeMethod<String>('export',
           {'persistentID': persistentId, 'destPath': destPath}) ??
       destPath;
+
+  @override
+  Future<Uint8List?> artwork(String persistentId, {int maxSize = 512}) =>
+      _channel.invokeMethod<Uint8List>(
+          'artwork', {'persistentID': persistentId, 'maxSize': maxSize});
 }

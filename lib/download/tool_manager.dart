@@ -154,8 +154,11 @@ class ToolManager {
     this.specs = kWindowsTools,
     Uri? githubBase,
     Uri? githubApi,
+    this.updateEvery = const Duration(days: 1),
+    DateTime Function()? now,
   })  : githubBase = githubBase ?? Uri.parse('https://github.com/'),
-        githubApi = githubApi ?? Uri.parse('https://api.github.com/');
+        githubApi = githubApi ?? Uri.parse('https://api.github.com/'),
+        _now = now ?? DateTime.now;
 
   final Directory root;
   final Fetcher fetcher;
@@ -164,6 +167,12 @@ class ToolManager {
   final Uri githubBase;
   final Uri githubApi;
 
+  /// How often [ensureFresh] looks for a newer release of an updatable
+  /// tool. YouTube changes often and an old yt-dlp gets refused (or
+  /// "asked to slow down") where a current one works.
+  final Duration updateEvery;
+  final DateTime Function() _now;
+
   final _locks = <ToolId, Future<void>>{};
   final _random = Random.secure();
 
@@ -171,6 +180,7 @@ class ToolManager {
 
   Directory _dir(ToolId id) => Directory(p.join(root.path, id.name));
   File _current(ToolId id) => File(p.join(_dir(id).path, 'current.json'));
+  File _checked(ToolId id) => File(p.join(_dir(id).path, 'checked.json'));
 
   Future<ToolStatus> status(ToolId id) async {
     final f = _current(id);
@@ -193,7 +203,64 @@ class ToolManager {
   Future<String> ensure(ToolId id) async {
     final s = await status(id);
     if (s.exePath case final path?) return path;
-    return (await install(id)).exePath!;
+    final installed = await install(id);
+    if (spec(id).updatable) await _markChecked(id);
+    return installed.exePath!;
+  }
+
+  /// Like [ensure], but an updatable tool (yt-dlp) is first updated to the
+  /// latest release when it was last checked more than [updateEvery] ago.
+  /// When the check fails (offline, GitHub busy) the installed version is
+  /// used and the next check waits [updateEvery] again.
+  Future<String> ensureFresh(ToolId id) async {
+    final s = spec(id);
+    if (!s.updatable) return ensure(id);
+    final installed = await status(id);
+    if (installed.installed && !await _checkDue(id)) {
+      return installed.exePath!;
+    }
+    await _locked(id, () async {
+      // Another caller may have just checked.
+      final current = await status(id);
+      if (current.installed && !await _checkDue(id)) return;
+      try {
+        await _install(s);
+      } on Object catch (e) {
+        if (!current.installed) {
+          if (e is FetchException) {
+            throw ToolException('could not download ${id.name}: ${e.message}');
+          }
+          rethrow;
+        }
+        _log.info('could not update ${id.name}, keeping ${current.version}: $e');
+      }
+      await _markChecked(id);
+    });
+    return ensure(id);
+  }
+
+  Future<bool> _checkDue(ToolId id) async {
+    try {
+      final j = jsonDecode(await _checked(id).readAsString())
+          as Map<String, dynamic>;
+      final at = DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
+      final age = _now().difference(at);
+      // A clock set back counts as due.
+      return age.isNegative || age >= updateEvery;
+    } on Object {
+      return true;
+    }
+  }
+
+  Future<void> _markChecked(ToolId id) async {
+    try {
+      await _dir(id).create(recursive: true);
+      await _checked(id).writeAsString(
+          jsonEncode({'at': _now().millisecondsSinceEpoch}),
+          flush: true);
+    } on FileSystemException catch (e) {
+      _log.info('could not record the ${id.name} check: ${e.message}');
+    }
   }
 
   /// Installs [id]: its pinned version, or for an updatable tool the latest
@@ -232,7 +299,11 @@ class ToolManager {
   }
 
   /// "Update yt-dlp": installs the latest release if it is newer.
-  Future<ToolStatus> update(ToolId id) => install(id);
+  Future<ToolStatus> update(ToolId id) async {
+    final s = await install(id);
+    if (spec(id).updatable) await _markChecked(id);
+    return s;
+  }
 
   Future<T> _locked<T>(ToolId id, Future<T> Function() body) {
     final prev = _locks[id] ?? Future<void>.value();

@@ -30,13 +30,15 @@ void main() {
 
   Uri url(String path) => Uri.parse('http://127.0.0.1:${server.port}/$path');
 
-  ToolManager manager(List<ToolSpec> specs) => ToolManager(
+  ToolManager manager(List<ToolSpec> specs, {DateTime Function()? now}) =>
+      ToolManager(
         root: Directory(p.join(tmp.path, 'tools')),
         fetcher: fetcher,
         unpacker: FakeUnpacker(),
         specs: specs,
         githubBase: url('gh/'),
         githubApi: url('api/'),
+        now: now,
       );
 
   ToolSpec pinned(String version, String body, {String? hash}) => ToolSpec(
@@ -221,6 +223,77 @@ void main() {
       release('../../evil', 'ytdlp v1');
       await expectLater(
           manager([ytdlp]).ensure(ToolId.ytDlp), throwsA(isA<ToolException>()));
+    });
+
+    group('ensureFresh: at most one release check a day', () {
+      const latest = 'api/repos/yt-dlp/yt-dlp/releases/latest';
+      var clock = DateTime.utc(2026, 12, 12, 9);
+      setUp(() => clock = DateTime.utc(2026, 12, 12, 9));
+
+      test('installs, then does not ask GitHub again the same day', () async {
+        release('2026.12.06', 'ytdlp v1');
+        final m = manager([ytdlp], now: () => clock);
+        final path = await m.ensureFresh(ToolId.ytDlp);
+        expect(File(path).readAsStringSync(), 'ytdlp v1');
+        hits.clear();
+        clock = clock.add(const Duration(hours: 23));
+        expect(await m.ensureFresh(ToolId.ytDlp), path);
+        expect(hits, isEmpty);
+      });
+
+      test('a day later it updates to a newer release', () async {
+        release('2026.12.06', 'ytdlp v1');
+        final m = manager([ytdlp], now: () => clock);
+        await m.ensureFresh(ToolId.ytDlp);
+        release('2026.12.13', 'ytdlp v2');
+        clock = clock.add(const Duration(days: 1));
+        final path = await m.ensureFresh(ToolId.ytDlp);
+        expect(File(path).readAsStringSync(), 'ytdlp v2');
+        expect((await m.status(ToolId.ytDlp)).version, '2026.12.13');
+        hits.clear();
+        await m.ensureFresh(ToolId.ytDlp);
+        expect(hits, isEmpty);
+      });
+
+      test('a tool installed by ensure counts as checked', () async {
+        release('2026.12.06', 'ytdlp v1');
+        final m = manager([ytdlp], now: () => clock);
+        await m.ensure(ToolId.ytDlp);
+        hits.clear();
+        await m.ensureFresh(ToolId.ytDlp);
+        expect(hits, isEmpty);
+      });
+
+      test('GitHub unreachable: keeps the installed one, retries a day later',
+          () async {
+        release('2026.12.06', 'ytdlp v1');
+        final m = manager([ytdlp], now: () => clock);
+        final path = await m.ensureFresh(ToolId.ytDlp);
+        files.remove(latest);
+        clock = clock.add(const Duration(days: 2));
+        expect(await m.ensureFresh(ToolId.ytDlp), path);
+        hits.clear();
+        expect(await m.ensureFresh(ToolId.ytDlp), path);
+        expect(hits, isEmpty);
+      });
+
+      test('nothing installed and GitHub unreachable is an error', () async {
+        await expectLater(manager([ytdlp], now: () => clock)
+            .ensureFresh(ToolId.ytDlp), throwsA(isA<ToolException>()));
+      });
+
+      test('two downloads at once check once', () async {
+        release('2026.12.06', 'ytdlp v1');
+        final m = manager([ytdlp], now: () => clock);
+        await m.ensureFresh(ToolId.ytDlp);
+        release('2026.12.13', 'ytdlp v2');
+        clock = clock.add(const Duration(days: 1));
+        hits.clear();
+        final both = await Future.wait(
+            [m.ensureFresh(ToolId.ytDlp), m.ensureFresh(ToolId.ytDlp)]);
+        expect(both[0], both[1]);
+        expect(hits.where((h) => h == latest), hasLength(1));
+      });
     });
 
     test('only date tags are accepted', () async {

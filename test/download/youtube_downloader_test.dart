@@ -38,7 +38,12 @@ void main() {
     expect(args, containsAllInOrder(['--js-runtimes', 'deno:/tools/deno.exe']));
     expect(args, containsAllInOrder(['--ffmpeg-location', '/tools/ffmpeg']));
     expect(args, containsAllInOrder(['-f', 'bestaudio', '-x']));
-    expect(args, containsAll(['--embed-metadata', '--embed-thumbnail']));
+    expect(args, contains('--embed-metadata'));
+    // No extra thumbnail fetch: the catalog tagger sets the cover.
+    expect(args, isNot(contains('--embed-thumbnail')));
+    expect(args, containsAllInOrder(['--sleep-requests', '1']));
+    // No cookies, no account, no other client tricks.
+    expect(args.where((a) => a.contains('cookies')), isEmpty);
     expect(args, containsAllInOrder(['-o', p.join(job.path, '%(id)s.%(ext)s')]));
     // The URL comes last, after "--", so it can never be read as an option.
     expect(args.sublist(args.length - 2),
@@ -116,6 +121,125 @@ void main() {
         DownloadErrorKind.network);
     expect(await kindOf(FakeRun(exitCode: 2, stderr: ['ERROR: something odd'])),
         DownloadErrorKind.failed);
+  });
+
+  group('classify (real-looking yt-dlp stderr)', () {
+    const botWarning = "WARNING: [youtube] $_id: Sign in to confirm you're "
+        'not a bot. This helps protect our community. Learn more';
+
+    DownloadException c(List<String> lines) =>
+        YoutubeDownloader.classify(lines.join('\n'));
+
+    test('a bot warning, then a success: one run, no error', () async {
+      final r = FakeRunner([
+        FakeRun(
+          effect: (_) =>
+              File(p.join(job.path, '$_id.opus')).writeAsString('audio'),
+          stdout: [p.join(job.path, '$_id.opus')],
+          stderr: [
+            botWarning,
+            'WARNING: [youtube] $_id: Some tv client https formats have '
+                'been skipped as they are missing a url.',
+          ],
+        ),
+      ]);
+      final f = await downloader(r).download(_id, job);
+      expect(f.existsSync(), isTrue);
+      expect(r.calls, hasLength(1));
+    });
+
+    test('a bot warning, then an unrelated error is not a bot check', () {
+      final e = c([
+        botWarning,
+        'ERROR: Postprocessing: audio conversion failed: Error opening '
+            'output files: Invalid argument',
+      ]);
+      expect(e.kind, DownloadErrorKind.failed);
+      expect(e.message, startsWith('ERROR: Postprocessing'));
+
+      expect(
+          c([
+            botWarning,
+            'ERROR: [youtube] $_id: Video unavailable. This video is no '
+                'longer available because the YouTube account associated '
+                'with this video has been terminated.',
+          ]).kind,
+          DownloadErrorKind.unavailable);
+
+      expect(
+          c([
+            botWarning,
+            'ERROR: [youtube] $_id: Unable to download webpage: <urlopen '
+                'error [Errno 11001] getaddrinfo failed> (caused by '
+                "URLError(gaierror(11001, 'getaddrinfo failed')))",
+          ]).kind,
+          DownloadErrorKind.network);
+    });
+
+    test('no format left after refused clients: retried, not "Not found"',
+        () {
+      final e = c([
+        botWarning,
+        'WARNING: [youtube] $_id: n challenge solving failed: Some formats '
+            'may be missing.',
+        'ERROR: [youtube] $_id: Requested format is not available. Use '
+            '--list-formats for a list of available formats',
+      ]);
+      expect(e.kind, DownloadErrorKind.failed);
+      // Without such warnings it really is not there.
+      expect(
+          c([
+            'ERROR: [youtube] $_id: Requested format is not available. Use '
+                '--list-formats for a list of available formats',
+          ]).kind,
+          DownloadErrorKind.unavailable);
+    });
+
+    test('a real bot check (ERROR line) is one', () {
+      final e = c([
+        botWarning,
+        "ERROR: [youtube] $_id: Sign in to confirm you’re not a bot. "
+            'Use --cookies-from-browser or --cookies for the authentication. '
+            'See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-'
+            'cookies-to-yt-dlp  for how to manually pass cookies.',
+      ]);
+      expect(e.kind, DownloadErrorKind.botCheck);
+      expect(e.message, contains('not a bot'));
+      expect(
+          c([
+            "ERROR: [youtube] $_id: This content isn't available, try again "
+                'later. The current session has been rate-limited by '
+                'YouTube for up to an hour.',
+          ]).kind,
+          DownloadErrorKind.botCheck);
+    });
+
+    test('429 is a bot check', () {
+      expect(
+          c([
+            '[download] Destination: x.webm',
+            'ERROR: unable to download video data: HTTP Error 429: Too Many '
+                'Requests',
+          ]).kind,
+          DownloadErrorKind.botCheck);
+    });
+
+    test('an age gate is no bot check: waiting will not help', () {
+      expect(
+          c([
+            'ERROR: [youtube] $_id: Sign in to confirm your age. This video '
+                'may be inappropriate for some users.',
+          ]).kind,
+          DownloadErrorKind.unavailable);
+    });
+
+    test('warnings alone never make a bot check', () {
+      final e = c([botWarning, 'something went wrong']);
+      expect(e.kind, DownloadErrorKind.failed);
+      expect(e.message, 'something went wrong');
+      expect(c([botWarning]).kind, DownloadErrorKind.failed);
+      expect(c(const []).message, 'yt-dlp failed');
+    });
   });
 
   test('cancel and timeout', () async {
