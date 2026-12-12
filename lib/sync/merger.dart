@@ -324,8 +324,15 @@ class Merger {
   }
 
   Future<void> _applyRow(ChangeRow row, MergeResult result) async {
+    // The row's HLC and the ones in its payload (what is actually stored
+    // and compared): the clock moves past all of them, so a later local
+    // edit always wins over what was just received.
     try {
       clock.receive(Hlc.parse(row.hlc));
+      for (final h in ChangeCodec.payloadHlcs(row)) {
+        final parsed = Hlc.tryParse(h);
+        if (parsed != null) clock.receive(parsed);
+      }
     } on ClockDriftException {
       result.skipped++;
       return;

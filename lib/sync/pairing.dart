@@ -126,11 +126,16 @@ class PairedDevice {
     required this.certPem,
     required this.host,
     required this.port,
+    this.token = '',
   });
 
   final String deviceId;
   final String name;
   final String certPem;
+
+  /// The pairing code's one-time token, which both devices know: it goes
+  /// into the confirmation code (see [confirmationCode]).
+  final String token;
 
   /// Where its sync server was, as far as the pairing could tell.
   final String host;
@@ -202,7 +207,9 @@ class PairingHost {
     required this.mainPort,
     this.address,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    List<InternetAddress> Function()? localAddresses,
+  })  : _clock = clock ?? DateTime.now,
+        localAddresses = localAddresses ?? (() => const []);
 
   final DeviceCredentials credentials;
   final String deviceId;
@@ -212,6 +219,10 @@ class PairingHost {
   final int Function() mainPort;
   final InternetAddress? address;
   final DateTime Function() _clock;
+
+  /// This device's own addresses, for the same-/64 IPv6 rule of
+  /// [isAllowedPeerAddress].
+  final List<InternetAddress> Function() localAddresses;
 
   HttpServer? _server;
   PairingToken? _token;
@@ -271,7 +282,9 @@ class PairingHost {
     try {
       if (req.method != 'POST' || req.uri.path != '/pair') {
         res.statusCode = HttpStatus.notFound;
-      } else if (remote == null || !isAllowedPeerAddress(remote)) {
+      } else if (remote == null ||
+          !isAllowedPeerAddress(remote,
+              localAddresses: localAddresses())) {
         res.statusCode = HttpStatus.forbidden;
       } else {
         final body = jsonDecode(utf8.decode(await _readLimited(req)))
@@ -286,9 +299,13 @@ class PairingHost {
               name: body['name'] as String,
               certPem: body['cert'] as String,
               host: remote.address,
-              port: body['port'] as int? ?? 0);
+              port: body['port'] as int? ?? 0,
+              token: token.value);
           if (!isHexSha256(paired.fingerprint)) {
             throw const FormatException('bad certificate');
+          }
+          if (!isValidPeerId(paired.deviceId, ownId: deviceId)) {
+            throw const FormatException('bad device id');
           }
           res.headers.contentType = ContentType.json;
           res.write(jsonEncode({
@@ -327,6 +344,14 @@ Future<List<int>> _readLimited(Stream<List<int>> s) async {
   }
   return out;
 }
+
+/// Whether [id], the device id another device claims while pairing, can be
+/// recorded on the device whose own id is [ownId]: not empty, not too long,
+/// and not [ownId] (a device pairing as this one would take over its rows).
+/// An id already paired with another certificate is fine: [savePairing]
+/// revokes the old one.
+bool isValidPeerId(String id, {required String ownId}) =>
+    id.trim().isNotEmpty && id.length <= 200 && id != ownId;
 
 class PairingException implements Exception {
   PairingException(this.message);
@@ -402,9 +427,11 @@ Future<PairedDevice> _joinAt(
         name: j['name'] as String,
         certPem: j['cert'] as String,
         host: address,
-        port: j['port'] as int? ?? 0);
+        port: j['port'] as int? ?? 0,
+        token: payload.token);
     if (host.fingerprint != payload.fingerprint ||
-        (payload.deviceId.isNotEmpty && host.deviceId != payload.deviceId)) {
+        (payload.deviceId.isNotEmpty && host.deviceId != payload.deviceId) ||
+        !isValidPeerId(host.deviceId, ownId: deviceId)) {
       throw PairingException('The other device is not the one in the code');
     }
     return host;
@@ -424,6 +451,9 @@ Future<void> savePairing(
   required LibraryRepository repo,
   required PeerServer server,
 }) async {
+  if (!isValidPeerId(device.deviceId, ownId: repo.deviceId)) {
+    throw PairingException('The other device sent a bad device id');
+  }
   await peers.savePeer(
       deviceId: device.deviceId,
       name: device.name,

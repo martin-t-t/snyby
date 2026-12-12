@@ -128,8 +128,28 @@ class SyncService {
       onNudge: _onNudge,
       resolveEpisode: _episodePath,
       serves: isEnabled,
+      localAddresses: () => _localAddresses,
     );
   }
+
+  /// This device's interface addresses, for the same-/64 IPv6 rule of
+  /// [isAllowedPeerAddress]. Read on start, when back in the foreground,
+  /// at each periodic sync and when a pairing window opens.
+  List<InternetAddress> _localAddresses = const [];
+
+  Future<void> _refreshLocalAddresses() async {
+    try {
+      _localAddresses = await interfaceAddresses();
+    } on Object catch (e) {
+      _log.fine('could not list network interfaces: $e');
+    }
+  }
+
+  /// Every address of this device's network interfaces.
+  static Future<List<InternetAddress>> interfaceAddresses() async => [
+        for (final i in await NetworkInterface.list(includeLinkLocal: true))
+          ...i.addresses,
+      ];
 
   /// This device's file of an episode, for a peer copying it (0.7.8).
   Future<String?> _episodePath(int mediaId, int episode) async {
@@ -318,6 +338,7 @@ class SyncService {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    await _refreshLocalAddresses();
     await _prefsLoaded();
     for (final d in SyncDomain.values) {
       _lastAnnouncedSeq[d] = await _maxSeq(d);
@@ -370,6 +391,7 @@ class SyncService {
     if (_foreground == foreground) return;
     _foreground = foreground;
     if (foreground) {
+      unawaited(_refreshLocalAddresses());
       _startPeriodic();
       unawaited(discovery.start());
       unawaited(syncAll());
@@ -383,7 +405,10 @@ class SyncService {
     _periodicTimer?.cancel();
     final every = periodic;
     if (every == null || !_foreground) return;
-    _periodicTimer = Timer.periodic(every, (_) => unawaited(syncAll()));
+    _periodicTimer = Timer.periodic(every, (_) {
+      unawaited(_refreshLocalAddresses());
+      unawaited(syncAll());
+    });
   }
 
   Future<void> _reloadServer() async {
@@ -742,13 +767,17 @@ class SyncService {
   }
 
   /// The host side of pairing (the device showing the code).
-  PairingHost pairingHost() => PairingHost(
-        credentials: credentials,
-        deviceId: clock.deviceId,
-        deviceName: deviceName,
-        mainPort: () => server.port ?? 0,
-        address: serverAddress,
-      );
+  PairingHost pairingHost() {
+    unawaited(_refreshLocalAddresses());
+    return PairingHost(
+      credentials: credentials,
+      deviceId: clock.deviceId,
+      deviceName: deviceName,
+      mainPort: () => server.port ?? 0,
+      address: serverAddress,
+      localAddresses: () => _localAddresses,
+    );
+  }
 
   /// The joining side: reaches the device in [payload]. The pairing is not
   /// recorded until the user checked the confirmation code and
@@ -761,7 +790,8 @@ class SyncService {
 
   /// The 6-digit code both devices show for [device].
   String confirmationCodeWith(PairedDevice device) =>
-      confirmationCode(credentials.fingerprint, device.fingerprint);
+      confirmationCode(
+          credentials.fingerprint, device.fingerprint, device.token);
 
   /// This device's address on the local network, for the pairing code and
   /// "Add device by IP": the likeliest of [lanAddresses].

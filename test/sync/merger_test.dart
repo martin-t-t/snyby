@@ -298,6 +298,42 @@ void main() {
     expect(next.compareTo(Hlc.parse(incoming)), greaterThan(0));
   });
 
+  test('the clock also moves past the HLCs inside the payload', () async {
+    await a.repo.createTrack(_sample());
+    final r = (await a.changesAfter(0)).single;
+    // A group stamp later than the row's own HLC (as a relayed row can
+    // carry): what is stored and compared is the payload's.
+    final group = Hlc(1000 + 3600000, 7, 'dev-a');
+    final row = ChangeRow(
+        seq: r.seq,
+        entity: r.entity,
+        entityId: r.entityId,
+        hlc: r.hlc,
+        originDevice: r.originDevice,
+        payload: {...r.payload, 'tagsHlc': group.toString()});
+    await b.merger.apply([row], fromPeer: 'dev-a');
+    expect(b.clock.send().compareTo(group), greaterThan(0));
+  });
+
+  test('a payload HLC from far in the future skips the row', () async {
+    final t = await a.repo.createTrack(_sample());
+    final r = (await a.changesAfter(0)).single;
+    final row = ChangeRow(
+        seq: r.seq,
+        entity: r.entity,
+        entityId: r.entityId,
+        hlc: r.hlc,
+        originDevice: r.originDevice,
+        payload: {
+          ...r.payload,
+          'tagsHlc':
+              Hlc(1000 + kMaxFutureMillis + 60000, 0, 'dev-a').toString(),
+        });
+    final res = await b.merger.apply([row], fromPeer: 'dev-a');
+    expect(res.skipped, 1);
+    expect(await b.repo.trackById(t.id), isNull);
+  });
+
   test('a row from far in the future is skipped, not applied', () async {
     a.now = 1000 + kMaxFutureMillis + 60000;
     final t = await a.repo.createTrack(_sample());

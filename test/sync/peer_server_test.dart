@@ -9,8 +9,11 @@ import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/data/repo/peer_repository.dart';
 import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/importer.dart';
+import 'package:snyby/sync/change_codec.dart';
 import 'package:snyby/sync/credentials.dart';
+import 'package:snyby/sync/peer_client.dart';
 import 'package:snyby/sync/peer_server.dart';
+import 'package:snyby/sync/sync_domain.dart';
 
 final _hash = '0123456789abcdef' * 4;
 final _bytes = List<int>.generate(1000, (i) => i % 256);
@@ -134,6 +137,83 @@ void main() {
     expect((await get('/changes?after=-1', who: clientCreds))!.$1, 400);
   });
 
+  /// Restarts the server with only the syncs [on] turned on.
+  Future<void> serveOnly(Set<SyncDomain> on, {String? episode}) async {
+    await server.stop();
+    server = PeerServer(
+      db: db,
+      credentials: serverCreds,
+      resolvePath: server.resolvePath,
+      address: InternetAddress.loopbackIPv4,
+      serves: on.contains,
+      resolveEpisode: (id, ep) async => episode,
+    );
+    await server.start();
+  }
+
+  Future<void> addChanges(List<String> entities, {String payload = '{}'}) =>
+      db.batch((b) => b.insertAll(db.changes, [
+            for (var i = 0; i < entities.length; i++)
+              ChangesCompanion.insert(
+                  entity: entities[i],
+                  entityId: 'e$i',
+                  hlc: Hlc(1000 + i, 0, 'dev-s').toString(),
+                  payload: payload,
+                  originDevice: 'dev-s'),
+          ]));
+
+  Future<List<String>> entitiesServed(String query) async {
+    final r = (await get('/changes?$query', who: clientCreds))!;
+    expect(r.$1, 200);
+    final page = jsonDecode(utf8.decode(r.$2)) as Map<String, dynamic>;
+    return [
+      for (final c in (page['changes'] as List).cast<Map<String, dynamic>>())
+        c['entity'] as String,
+    ];
+  }
+
+  test('an older device (no domain) gets only the syncs on here', () async {
+    await addChanges([
+      SyncEntity.playlists,
+      SyncEntity.animeShows,
+      SyncEntity.trustedDevices,
+    ]);
+    await pairClient();
+    await serveOnly({SyncDomain.music});
+    expect(await entitiesServed('after=0'),
+        [SyncEntity.playlists, SyncEntity.trustedDevices]);
+    expect((await get('/changes?after=0&domain=anime', who: clientCreds))!.$1,
+        409);
+
+    await serveOnly({SyncDomain.anime});
+    expect(await entitiesServed('after=0'),
+        [SyncEntity.animeShows, SyncEntity.trustedDevices]);
+
+    await serveOnly({SyncDomain.music, SyncDomain.anime});
+    expect(await entitiesServed('after=0'), hasLength(3));
+  });
+
+  test('a page of long rows stops early, under the client limit', () async {
+    final long = '{"n":"${'x' * 10000}"}';
+    await addChanges(List.filled(600, SyncEntity.playlists), payload: long);
+    await pairClient();
+    await server.start();
+    var after = 0;
+    final sizes = <int>[];
+    while (true) {
+      final r = (await get('/changes?after=$after', who: clientCreds))!;
+      expect(r.$1, 200);
+      expect(r.$2.length, lessThan(kMaxChangePageBytes));
+      final page = jsonDecode(utf8.decode(r.$2)) as Map<String, dynamic>;
+      sizes.add((page['changes'] as List).length);
+      after = page['nextAfter'] as int;
+      if (page['more'] == false) break;
+    }
+    expect(sizes.first, lessThan(kChangePageSize));
+    expect(sizes.fold<int>(0, (a, b) => a + b), 600);
+    expect(after, 600);
+  });
+
   group('refuses', () {
     setUp(() async {
       await pairClient();
@@ -249,6 +329,21 @@ void main() {
       }
       await repo.deleteTrack(trackId);
       expect((await get('/files/$_hash', who: clientCreds))!.$1, 404);
+    });
+
+    test('music files only while Music sync is on, episodes only while '
+        'Anime sync is on', () async {
+      final episode = File('${tmp.path}/ep.mkv');
+      await episode.writeAsBytes(_bytes);
+      await serveOnly({SyncDomain.anime}, episode: episode.path);
+      expect((await get('/files/$_hash', who: clientCreds))!.$1, 409);
+      final ep = (await get('/episodes/1/2', who: clientCreds))!;
+      expect(ep.$1, 200);
+      expect(ep.$2, _bytes);
+
+      await serveOnly({SyncDomain.music}, episode: episode.path);
+      expect((await get('/files/$_hash', who: clientCreds))!.$1, 200);
+      expect((await get('/episodes/1/2', who: clientCreds))!.$1, 409);
     });
 
     test('not to an unpaired device', () async {

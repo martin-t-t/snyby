@@ -132,6 +132,27 @@ void main() {
     expect(await b.repo.isRevoked('dev-c'), isTrue);
   });
 
+  test('trusting again comes after a revocation stamped by a clock '
+      'running ahead', () async {
+    // B's clock was 2 h ahead when it revoked dev-c; A's is right.
+    await a.trust('dev-c', fp: _fpC);
+    await b.pull(a);
+    b.now = 1000 + 2 * 3600 * 1000;
+    await b.repo.revokeDevice('dev-c');
+    b.now = 1000;
+    // A has not received anything from B since: only the revoked row.
+    final revoked = (await b.changes())
+        .where((r) => r.entity == SyncEntity.revokedDevices)
+        .toList();
+    await a.db.into(a.db.revokedDevices).insertOnConflictUpdate(
+        RevokedDevice.fromJson(revoked.single.payload));
+    expect(await a.repo.isRevoked('dev-c'), isTrue);
+    // Paired again in person on A: its new trusted row must win.
+    expect(await a.trust('dev-c', fp: _fpC), isTrue);
+    expect(await a.repo.isRevoked('dev-c'), isFalse);
+    expect(await a.repo.isTrusted('dev-c', _fpC), isTrue);
+  });
+
   test('a revoked device cannot trust itself back', () async {
     await a.trust('dev-c', fp: _fpC);
     await b.pull(a);

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -158,8 +159,17 @@ void main() {
   });
 
   test('confirmation code is the same on both sides', () {
-    expect(confirmationCode(credsA.fingerprint, credsB.fingerprint),
-        confirmationCode(credsB.fingerprint, credsA.fingerprint));
+    const t = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    expect(confirmationCode(credsA.fingerprint, credsB.fingerprint, t),
+        confirmationCode(credsB.fingerprint, credsA.fingerprint, t));
+  });
+
+  test('a claimed device id must be set and not our own', () {
+    expect(isValidPeerId('dev-b', ownId: 'dev-a'), isTrue);
+    expect(isValidPeerId('', ownId: 'dev-a'), isFalse);
+    expect(isValidPeerId('  ', ownId: 'dev-a'), isFalse);
+    expect(isValidPeerId('dev-a', ownId: 'dev-a'), isFalse);
+    expect(isValidPeerId('x' * 201, ownId: 'dev-a'), isFalse);
   });
 
   group('over the network', () {
@@ -183,11 +193,82 @@ void main() {
       await b.dispose();
     });
 
-    Future<PairedDevice> join(PairingPayload p) => joinPairing(p,
-        credentials: credsB,
-        deviceId: 'dev-b',
-        deviceName: 'iPhone',
-        mainPort: 5553);
+    Future<PairedDevice> join(PairingPayload p, {String id = 'dev-b'}) =>
+        joinPairing(p,
+            credentials: credsB,
+            deviceId: id,
+            deviceName: 'iPhone',
+            mainPort: 5553);
+
+    test('both sides show the same code, which depends on the token',
+        () async {
+      final payload = await host.open(advertisedHost: '127.0.0.1');
+      final gotA = await join(payload);
+      final gotB = (await host.result)!;
+      expect(gotA.token, payload.token);
+      expect(gotB.token, payload.token);
+      final onB = confirmationCode(
+          credsB.fingerprint, gotA.fingerprint, gotA.token);
+      final onA = confirmationCode(
+          credsA.fingerprint, gotB.fingerprint, gotB.token);
+      expect(onA, onB);
+      expect(confirmationCode(credsA.fingerprint, credsB.fingerprint, ''),
+          isNot(onA));
+    });
+
+    test("a joiner claiming the host's id or none is refused", () async {
+      for (final id in ['dev-a', '']) {
+        final payload = await host.open(advertisedHost: '127.0.0.1');
+        await expectLater(
+            join(payload, id: id), throwsA(isA<PairingException>()));
+        expect(await host.result, isNull, reason: id);
+      }
+    });
+
+    test("a host claiming the joiner's own id is refused", () async {
+      // A host that does not check, and answers with the joiner's id.
+      final fake = await HttpServer.bindSecure(
+          InternetAddress.loopbackIPv4, 0, credsA.securityContext());
+      addTearDown(() => fake.close(force: true));
+      fake.listen((req) async {
+        await req.drain<void>();
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({
+          'id': 'dev-b',
+          'name': 'Fake',
+          'cert': credsA.certPem,
+          'port': 4443,
+        }));
+        await req.response.close();
+      });
+      // A typed code carries no device id: only the reply names it.
+      final payload = PairingPayload(
+          deviceId: '',
+          fingerprint: credsA.fingerprint,
+          host: '127.0.0.1',
+          port: fake.port,
+          token: PairingToken().value);
+      await expectLater(join(payload), throwsA(isA<PairingException>()));
+    });
+
+    test('savePairing refuses our own id or an empty one', () async {
+      for (final id in ['dev-a', '']) {
+        await expectLater(
+            savePairing(
+                PairedDevice(
+                    deviceId: id,
+                    name: 'X',
+                    certPem: credsB.certPem,
+                    host: '127.0.0.1',
+                    port: 0),
+                peers: a.peers,
+                repo: a.repo,
+                server: a.server),
+            throwsA(isA<PairingException>()));
+      }
+      expect(await a.db.select(a.db.peers).get(), isEmpty);
+      expect(await a.db.select(a.db.trustedDevices).get(), isEmpty);
+    });
 
     test('both sides end up paired and trusting each other', () async {
       final payload = await host.open(advertisedHost: '127.0.0.1');

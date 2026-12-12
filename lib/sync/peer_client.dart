@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'change_codec.dart';
 import 'credentials.dart';
@@ -25,9 +26,10 @@ class DomainOffException extends PeerException {
   final SyncDomain domain;
 }
 
-/// Largest change page accepted from a peer (a full page of 500 rows is
-/// well under 1 MiB).
-const kMaxChangePageBytes = 32 * 1024 * 1024;
+/// Largest change page accepted from a peer. A full page of 500 rows is
+/// usually well under 1 MiB, and a server stops a page at about
+/// [kChangePageTargetBytes] of payload.
+const kMaxChangePageBytes = 8 * 1024 * 1024;
 
 /// Largest file accepted from a peer when its size is not known.
 const kMaxPeerFileBytes = 4 * 1024 * 1024 * 1024;
@@ -137,16 +139,15 @@ class PeerClient implements PeerLink {
       await res.listen(null).cancel();
       throw PeerException('GET /changes: page too large');
     }
-    final chunks = <List<int>>[];
-    var size = 0;
+    // Kept as the received chunks, joined once: no list of boxed ints.
+    final bytes = BytesBuilder(copy: false);
     await for (final chunk in res.timeout(idleTimeout)) {
-      size += chunk.length;
-      if (size > maxPageBytes) {
+      if (bytes.length + chunk.length > maxPageBytes) {
         throw PeerException('GET /changes: page too large');
       }
-      chunks.add(chunk);
+      bytes.add(chunk);
     }
-    final body = utf8.decode([for (final c in chunks) ...c]);
+    final body = utf8.decode(bytes.takeBytes());
     return ChangeCodec.decodePage(body,
         nowMillis: nowMillis ?? DateTime.now().millisecondsSinceEpoch);
   }

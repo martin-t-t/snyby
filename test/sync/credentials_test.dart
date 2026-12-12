@@ -133,10 +133,21 @@ void main() {
   });
 
   test('confirmation code is 6 digits and order-independent', () {
-    final c1 = confirmationCode(a.fingerprint, b.fingerprint);
+    const token = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    final c1 = confirmationCode(a.fingerprint, b.fingerprint, token);
     expect(c1, matches(RegExp(r'^\d{6}$')));
-    expect(confirmationCode(b.fingerprint, a.fingerprint), c1);
-    expect(confirmationCode(a.fingerprint, stranger.fingerprint), isNot(c1));
+    expect(confirmationCode(b.fingerprint, a.fingerprint, token), c1);
+    expect(confirmationCode(a.fingerprint, stranger.fingerprint, token),
+        isNot(c1));
+  });
+
+  test('confirmation code changes with each pairing (its token)', () {
+    // Not worked out ahead of time from the two certificates alone.
+    final codes = {
+      for (var i = 0; i < 20; i++)
+        confirmationCode(a.fingerprint, b.fingerprint, 'TOKEN$i'),
+    };
+    expect(codes.length, greaterThan(15));
   });
 
   test('the certificate names the device and lasts 20 years', () async {

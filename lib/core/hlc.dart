@@ -20,10 +20,19 @@ class Hlc implements Comparable<Hlc> {
 
   static const maxCounter = 99999;
 
+  static final _digits = RegExp(r'^[0-9]+$');
+
+  /// Parses the [toString] form. Both numbers must be plain digits (no
+  /// sign, no `0x`): merges compare HLCs as strings, so only the one
+  /// spelling of each value is accepted.
   static Hlc parse(String s) {
     final first = s.indexOf('-');
     final second = first < 0 ? -1 : s.indexOf('-', first + 1);
-    if (first != 13 || second != 19 || second == s.length - 1) {
+    if (first != 13 ||
+        second != 19 ||
+        second == s.length - 1 ||
+        !_digits.hasMatch(s.substring(0, first)) ||
+        !_digits.hasMatch(s.substring(first + 1, second))) {
       throw FormatException('bad HLC', s);
     }
     return Hlc(
@@ -31,6 +40,15 @@ class Hlc implements Comparable<Hlc> {
       int.parse(s.substring(first + 1, second)),
       s.substring(second + 1),
     );
+  }
+
+  /// [parse], or null when [s] is not an HLC.
+  static Hlc? tryParse(String s) {
+    try {
+      return parse(s);
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
