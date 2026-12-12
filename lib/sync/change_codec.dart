@@ -11,6 +11,11 @@ import '../library/content_store.dart';
 /// Rows per `GET /changes` page.
 const kChangePageSize = 500;
 
+/// A `GET /changes` page stops growing once its rows' payloads reach this
+/// many bytes (at least one row is always sent), so it stays well under
+/// the client's limit even with long anime descriptions.
+const kChangePageTargetBytes = 2 * 1024 * 1024;
+
 /// Incoming changes stamped further ahead than this are refused (spec §4.4,
 /// decision D2): a peer with a broken clock must not poison everyone's HLCs.
 const kMaxFutureMillis = 24 * 3600 * 1000;
@@ -173,6 +178,15 @@ abstract final class ChangeCodec {
         'more': more,
         'domain': ?domain,
       });
+
+  /// The HLCs inside [row]'s payload (the per-group stamps such as `hlc`,
+  /// `progressHlc` or `checkHlc`), in schema order; nulls left out.
+  static List<String> payloadHlcs(ChangeRow row) => [
+        for (final MapEntry(key: name, value: type)
+            in (_schemas[row.entity] ?? const <String, _T>{}).entries)
+          if (type.isHlc && row.payload[name] is String)
+            row.payload[name] as String,
+      ];
 
   /// Decodes and validates a page. Throws [FormatException] only when the
   /// envelope itself is unreadable.

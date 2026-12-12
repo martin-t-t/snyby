@@ -13,6 +13,24 @@ void main() {
     expect(() => Hlc.parse('garbage'), throwsFormatException);
   });
 
+  test('parse accepts only plain digits: one spelling per value', () {
+    // int.parse would read all of these, but merges compare HLC strings.
+    for (final s in [
+      '+000000001000-00000-dev',
+      '0x00000003e8-00000-dev',
+      '0000000001000-+0000-dev',
+      '0000000001000-0x001-dev',
+      '0000000001000- 0001-dev',
+      '-000000001000-00000-dev',
+      '00000000010e3-00000-dev',
+    ]) {
+      expect(() => Hlc.parse(s), throwsFormatException, reason: s);
+      expect(Hlc.tryParse(s), isNull, reason: s);
+    }
+    expect(Hlc.tryParse('0000000001000-00001-dev'),
+        const Hlc(1000, 1, 'dev'));
+  });
+
   test('counter never exceeds 99999: send() rolls into next millisecond', () {
     final clock = HlcClock('dev-a', nowMillis: () => 1000);
     clock.seed(const Hlc(1000, 99999, 'dev-a'));

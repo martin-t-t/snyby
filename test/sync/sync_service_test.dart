@@ -322,6 +322,35 @@ void main() {
         unorderedEquals(['trusted_devices', 'revoked_devices']));
   });
 
+  test("the server and pairing windows know this device's addresses "
+      '(same-/64 IPv6 rule)', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    await a.sync.start();
+    Set<String> names(List<InternetAddress> l) =>
+        {for (final x in l) x.address};
+    final expected = names(await SyncService.interfaceAddresses());
+    expect(names(a.sync.server.localAddresses), expected);
+    final host = a.sync.pairingHost();
+    expect(names(host.localAddresses()), expected);
+  });
+
+  test('both sides of a pairing show the same confirmation code', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    const token = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    PairedDevice seen(Device d) => PairedDevice(
+        deviceId: d.id,
+        name: d.id,
+        certPem: d.creds.certPem,
+        host: '',
+        port: 0,
+        token: token);
+    expect(a.sync.confirmationCodeWith(seen(b)),
+        b.sync.confirmationCodeWith(seen(a)));
+  });
+
   test('a pairing left unconfirmed waits on the Sync page', () async {
     final a = device('dev-a', credsA);
     final b = device('dev-b', credsB);

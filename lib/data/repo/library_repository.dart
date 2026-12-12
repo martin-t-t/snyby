@@ -1004,6 +1004,14 @@ class LibraryRepository {
         if (await _trusted(deviceId) != null && !await isRevoked(deviceId)) {
           return false;
         }
+        // The new trust must come after the revocation it lifts, even when
+        // that revocation was stamped by a device whose clock ran ahead:
+        // otherwise the revoked row keeps winning.
+        final revoked = await (db.select(db.revokedDevices)
+              ..where((r) => r.deviceId.equals(deviceId)))
+            .getSingleOrNull();
+        final revokedAt = revoked == null ? null : Hlc.tryParse(revoked.hlc);
+        if (revokedAt != null) clock.seed(revokedAt);
         final row = TrustedDevice(
             deviceId: deviceId,
             certFingerprint: certFingerprint,

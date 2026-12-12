@@ -262,6 +262,27 @@ void main() {
           RejectReason.badHlc);
     });
 
+    test('an HLC spelled with a sign or 0x, though int.parse reads it', () {
+      final h = row('playlists').hlc;
+      final id = h.substring(20);
+      for (final bad in [
+        '+${h.substring(1)}',
+        '0x${h.substring(2)}',
+        '${h.substring(0, 14)}+${h.substring(15)}',
+        '${h.substring(0, 14)}0x${h.substring(16)}',
+        '${h.substring(0, 13)}- 0001-$id',
+      ]) {
+        expect(reasonOf(decodeEdited(row('playlists'), (j) => j['hlc'] = bad)),
+            RejectReason.badHlc,
+            reason: bad);
+        expect(
+            reasonOf(decodeEdited(row('tracks'),
+                (j) => (j['payload'] as Map)['tagsHlc'] = bad)),
+            RejectReason.badHlc,
+            reason: bad);
+      }
+    });
+
     test('HLC more than 24 h ahead is refused as future', () {
       final ahead = Hlc(_now + kMaxFutureMillis + 1, 0, 'dev-a').toString();
       final edge = Hlc(_now + kMaxFutureMillis, 0, 'dev-a').toString();
@@ -274,6 +295,17 @@ void main() {
       expect(decodeEdited(row('playlists'), (j) => j['hlc'] = edge),
           isA<ChangeRow>());
     });
+  });
+
+  test('payloadHlcs lists the HLCs stored in the payload', () {
+    final t = row('tracks');
+    final hlcs = ChangeCodec.payloadHlcs(t);
+    expect(hlcs, contains(t.payload['hlc']));
+    expect(hlcs, contains(t.payload['tagsHlc']));
+    expect(hlcs.every((h) => Hlc.tryParse(h) != null), isTrue);
+    for (final r in rows) {
+      expect(ChangeCodec.payloadHlcs(r), isNotEmpty, reason: r.entity);
+    }
   });
 
   test('a bad row never fails the page', () {
