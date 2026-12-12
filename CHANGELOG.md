@@ -3,6 +3,15 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.2 — 12 December 2026
+- Security: a paired device can no longer read files on your PC or delete folders through the sync. Each device alone records its own episode files, only videos are ever sent or removed as episodes, and a download's name can't point outside its folder.
+- Security: a torrent naming a file outside its folder is refused on the iPhone, and a .torrent on a network share is not opened.
+- The sync's deletion guard also counts files replaced by another device: more than 50 deletions or replacements in a day pause the sync with that device until you review them (Sync › Review changes).
+- If your music folder's drive is not plugged in, SnyBy says so and lets you retry or choose another folder, instead of a blank window. If its database can't be opened, SnyBy offers to try again or start a new one, keeping the old file aside.
+- Moving the music folder can be interrupted and resumed without mixing up files.
+- On the iPhone, a double tap on an episode seeks 10 s without switching full screen. The Next episode button stays after the episodes folder moves.
+- Adding a download link twice by a double click adds it once. Errors when pairing or adding a link are shown.
+
 ## 0.8.1 — 11 December 2026
 - iPhone downloads no longer stay "waiting to start on this iPhone" or "starting" for ever, after moving one to the PC and back. A download that can't start now stops with a message saying why.
 - Pairing: if a device scanned this one's code but you left the pairing page before confirming, the Sync page shows "… wants to pair" with the code, to confirm there. Until then, the other device says this one doesn't know it yet, instead of "try again later".
