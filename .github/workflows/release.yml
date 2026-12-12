@@ -5,21 +5,36 @@ permissions: { contents: read }
 env:
   FLUTTER_VERSION: 3.50.2
 jobs:
-  windows:
-    runs-on: windows-latest
+  # Nothing ships unless the tagged commit passes analysis and tests, and the
+  # app's own version (lib/core/version.dart) is the tag: an app that thinks
+  # it is older would offer itself as an update every day.
+  test:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: The tag is the version in pubspec.yaml
-        shell: bash
+      - name: The tag is the version in pubspec.yaml and version.dart
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
-          if [ "${TAG#v}" != "$version" ]; then
-            echo "::error::Tag $TAG does not match pubspec.yaml version $version"
+          app=$(sed -nE "s/^const appVersion = '([^']+)';.*/\1/p" lib/core/version.dart)
+          if [ "${TAG#v}" != "$version" ] || [ "$version" != "$app" ]; then
+            echo "::error::Tag $TAG, pubspec.yaml $version and version.dart $app differ"
             exit 1
           fi
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter analyze
+      - run: flutter test
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with: { toolchain: stable }
       # flutter-action unpacks the SDK with unzip, which some Windows runner
@@ -29,7 +44,7 @@ jobs:
         run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter build windows --release
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SnyBy-windows.zip
@@ -44,12 +59,13 @@ jobs:
             SnyBy-windows.zip
             SnyBy-setup-*.exe
   ios:
+    needs: test
     runs-on: macos-15-intel # arm64 macOS queue kept timing out on this account
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter build ios --release --no-codesign
       - run: |
@@ -65,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { merge-multiple: true }
       # The SideStore source, attached to the release: SideStore reads it from
@@ -82,7 +98,7 @@ jobs:
           curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/apps.json" \
             -o previous.json || rm -f previous.json
           # The release text is the version's CHANGELOG.md section (fails without one).
-          flutter pub get > /dev/null
+          flutter pub get --enforce-lockfile > /dev/null
           dart tool/release/changelog_section.dart "$version" > notes.md
           dart tool/release/sidestore_source.dart \
             --version "$version" --build "${build:-0}" \
