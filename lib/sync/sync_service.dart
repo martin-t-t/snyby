@@ -32,6 +32,10 @@ final _log = Logger('sync');
 /// (Sync › Add device by IP) keeps working across restarts.
 const kSyncPort = 47321;
 
+/// Shortest time between two syncs a peer's nudges start (see
+/// [SyncService.nudgeGap]).
+const kNudgeGap = Duration(seconds: 2);
+
 /// [off]: this sync is turned off on this device (after 0.7.9).
 enum PeerState { idle, syncing, upToDate, offline, paused, error, off }
 
@@ -91,6 +95,7 @@ class SyncService {
     int serverPort = kSyncPort,
     this.periodic = const Duration(seconds: 60),
     this.debounce = const Duration(seconds: 2),
+    this.nudgeGap = kNudgeGap,
     int Function()? nowMillis,
   })  : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
         peers = PeerRepository(db, nowMillis: nowMillis),
@@ -120,7 +125,7 @@ class SyncService {
       resolvePath: resolvePath,
       address: serverAddress,
       preferredPort: serverPort,
-      onNudge: (id, domain) => unawaited(syncPeer(id, domain: domain)),
+      onNudge: _onNudge,
       resolveEpisode: _episodePath,
       serves: isEnabled,
     );
@@ -188,6 +193,11 @@ class SyncService {
   /// Delay between a local change and telling peers about it.
   final Duration debounce;
 
+  /// Shortest time between two syncs started by one peer's nudges: more
+  /// nudges in between are folded into one sync at the end of it, so a peer
+  /// can't make this device pull (and log) as fast as it can send.
+  final Duration nudgeGap;
+
   final int Function() _now;
   late final PeerLinkFactory _linkFactory;
   late final PeerIdentifier _identify;
@@ -203,6 +213,11 @@ class SyncService {
   final _subs = <StreamSubscription<Object?>>[];
   Timer? _periodicTimer;
   Timer? _debounceTimer;
+
+  /// Nudges, by peer and sync: when the last one started a sync, and the
+  /// sync waiting for [nudgeGap] to pass.
+  final _nudgedAt = <String, Stopwatch>{};
+  final _nudgeTimers = <String, Timer>{};
   final _lastAnnouncedSeq = {for (final d in SyncDomain.values) d: 0};
   bool _started = false;
   bool _foreground = true;
@@ -336,6 +351,10 @@ class SyncService {
     _started = false;
     _periodicTimer?.cancel();
     _debounceTimer?.cancel();
+    for (final t in _nudgeTimers.values) {
+      t.cancel();
+    }
+    _nudgeTimers.clear();
     for (final s in _subs) {
       await s.cancel();
     }
@@ -380,6 +399,27 @@ class SyncService {
     if (p == null) return;
     await peers.markSeen(s.deviceId, _hostPort(s.host, s.port));
     await syncPeer(s.deviceId);
+  }
+
+  /// A paired peer has new changes. At most one sync per [nudgeGap] per
+  /// peer and sync: a nudge sooner than that waits for the gap to pass, and
+  /// further ones meanwhile join it.
+  void _onNudge(String deviceId, SyncDomain? domain) {
+    final key = '$deviceId/${domain?.name ?? '*'}';
+    if (_nudgeTimers.containsKey(key)) return;
+    final last = _nudgedAt[key];
+    final wait = last == null ? Duration.zero : nudgeGap - last.elapsed;
+    void run() {
+      _nudgeTimers.remove(key);
+      _nudgedAt[key] = Stopwatch()..start();
+      unawaited(syncPeer(deviceId, domain: domain));
+    }
+
+    if (wait <= Duration.zero) {
+      run();
+    } else {
+      _nudgeTimers[key] = Timer(wait, run);
+    }
   }
 
   void _scheduleAnnounce() {

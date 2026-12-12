@@ -253,6 +253,34 @@ void main() {
     expect(b.fetches, lessThanOrEqualTo(2)); // one run plus one re-run
   });
 
+  test("a peer's nudges start at most one sync per gap", () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB);
+    await pair(a, b);
+    await a.sync.server.reloadTrust();
+    await b.sync.server.reloadTrust();
+    final fp = (await b.sync.peers.peer('dev-a'))!.certFingerprint;
+    final link = PeerClient(
+        credentials: credsB,
+        host: '127.0.0.1',
+        port: a.sync.server.port!,
+        peerFingerprint: fp);
+    addTearDown(link.close);
+    // B nudges A again as soon as each nudge is answered, which would make
+    // A pull (and log) once per nudge.
+    for (var i = 0; i < 8; i++) {
+      await link.nudge(domain: SyncDomain.music);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await a.sync.settled;
+    final first = a.fetches;
+    expect(first, inInclusiveRange(1, 3));
+    // The nudges held back still bring one sync once the gap has passed.
+    await Future<void>.delayed(kNudgeGap + const Duration(milliseconds: 500));
+    await a.sync.settled;
+    expect(a.fetches, inInclusiveRange(first + 1, first + 2));
+  });
+
   test('a bulk deletion pauses the device until approved', () async {
     final a = device('dev-a', credsA);
     final b = device('dev-b', credsB);

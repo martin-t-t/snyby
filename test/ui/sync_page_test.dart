@@ -281,7 +281,7 @@ void main() {
     await _tearDown(tester, s, sync);
   });
 
-  for (final (button, approve) in [('Delete', true), ('Keep them', false)]) {
+  for (final (button, approve) in [('Apply', true), ('Keep them', false)]) {
     testWidgets('bulk-delete prompt: $button', (tester) async {
       final (s, sync) = await _setUp(tester, (sync) async {
         await _addPeer(sync, 'dev-b', 'Laptop');
@@ -298,12 +298,12 @@ void main() {
               home: Scaffold(body: SyncPrompts(child: Text('Library'))))));
       await _settle(tester);
 
-      expect(find.text('Laptop deleted 73 items'), findsOneWidget);
+      expect(find.text('Laptop deleted or replaced 73 items'), findsOneWidget);
       await tester.tap(find.text(button));
       await _frames(tester);
       expect(sync.approved, approve ? ['dev-b'] : isEmpty);
       expect(sync.rejected, approve ? isEmpty : ['dev-b']);
-      expect(find.text('Laptop deleted 73 items'), findsNothing);
+      expect(find.text('Laptop deleted or replaced 73 items'), findsNothing);
 
       await _tearDown(tester, s, sync);
     });

@@ -11,7 +11,8 @@ import '../../sync/sync_service.dart';
 import 'sync_format.dart';
 
 /// Bulk-deletion prompt (spec §4.4): another device deleted many tracks or
-/// playlists, and sync with it is paused until the user decides.
+/// playlists, or replaced the files of many tracks, and sync with it is
+/// paused until the user decides.
 Future<void> reviewDeletions(
     BuildContext context, SyncService sync, Peer peer) async {
   final n = peer.pendingDeletes;
@@ -19,11 +20,12 @@ Future<void> reviewDeletions(
     context: context,
     barrierDismissible: false,
     builder: (c) => AlertDialog(
-      title: Text('${peer.name} deleted $n items'),
+      title: Text('${peer.name} deleted or replaced $n items'),
       content: Text(
-          '${peer.name} deleted $n tracks and playlists. Sync with it is '
-          'paused until you decide.\n\n'
-          'Delete them on this device too? If you keep them, sync with '
+          '${peer.name} deleted $n tracks and playlists, or replaced their '
+          'files with other ones. Sync with it is paused until you '
+          'decide.\n\n'
+          'Do the same on this device? If you keep yours, sync with '
           '${peer.name} stays paused.'),
       actions: [
         TextButton(
@@ -34,7 +36,7 @@ Future<void> reviewDeletions(
         FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Uv.error),
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Delete')),
+            child: const Text('Apply')),
       ],
     ),
   );

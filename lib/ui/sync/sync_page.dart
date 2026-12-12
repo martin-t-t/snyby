@@ -344,7 +344,7 @@ class _DeviceRow extends StatelessWidget {
               const PopupMenuItem(value: 'sync', child: Text('Sync now')),
             if (review)
               const PopupMenuItem(
-                  value: 'review', child: Text('Review deletions')),
+                  value: 'review', child: Text('Review changes')),
             const PopupMenuItem(value: 'unpair', child: Text('Unpair')),
           ],
         ),

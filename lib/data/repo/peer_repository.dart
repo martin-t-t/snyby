@@ -149,7 +149,10 @@ class PeerRepository {
 
   // --------------------------------------------------------------- sync log
 
-  /// Appends to the activity log and drops rows beyond [kSyncLogKeep].
+  /// Appends to the activity log and drops rows beyond [kSyncLogKeep],
+  /// except the guard's count ([SyncLogKind.deleted] rows younger than
+  /// [kBulkDeleteWindow]): a peer can make this device log (every pull it
+  /// asks for does), and must not flush its own deletions out that way.
   /// [domain]: the sync it is about (`music`, `anime`), null for both.
   Future<void> log(SyncLogKind kind, String summary,
           {String? peerId, int itemCount = 0, String? domain}) =>
@@ -163,11 +166,13 @@ class PeerRepository {
             domain: Value(domain)));
         await db.customStatement(
             'DELETE FROM sync_log WHERE id <= '
-            '(SELECT MAX(id) FROM sync_log) - ?',
-            [kSyncLogKeep]);
+            '(SELECT MAX(id) FROM sync_log) - ? '
+            "AND NOT (kind = 'deleted' AND at > ?)",
+            [kSyncLogKeep, _now() - kBulkDeleteWindow.inMilliseconds]);
       });
 
-  /// Tombstones from [peerId] counted by the guard since [sinceMillis].
+  /// Tombstones and file replacements from [peerId] counted by the guard
+  /// since [sinceMillis].
   Future<int> deletionsSince(String peerId, int sinceMillis) async {
     final r = await db.customSelect(
         'SELECT COALESCE(SUM(item_count), 0) AS n FROM sync_log '
