@@ -50,9 +50,13 @@ class FakeGitHub implements Fetcher {
   String? body;
   final requests = <Uri>[];
 
+  /// The size cap asked for each request (null: none).
+  final caps = <String, int?>{};
+
   @override
   Future<String> getText(Uri uri, {int? maxBytes}) async {
     requests.add(uri);
+    caps[uri.pathSegments.last] = maxBytes;
     if (offline) throw FetchException('network error');
     if (uri.path.endsWith('SHA256SUMS.txt')) return sums;
     return body ?? jsonEncode(latest);
@@ -62,6 +66,7 @@ class FakeGitHub implements Fetcher {
   Future<String> download(Uri uri, File into,
       {void Function(int received, int? total)? onProgress, int? maxBytes}) async {
     requests.add(uri);
+    caps[uri.pathSegments.last] = maxBytes;
     await into.writeAsBytes(_setupBytes);
     onProgress?.call(5, 5);
     return _setupSha;
@@ -251,6 +256,19 @@ void main() {
     expect(File(exe).readAsBytesSync(), _setupBytes);
     expect(args, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RESTART=1']);
     expect(quits, 1);
+  });
+
+  test('every download is capped: answer, sums and installer', () async {
+    final s = service();
+    final u = (await s.check())!;
+    await s.install(u);
+    expect(github.caps, {
+      'latest': UpdateService.maxApiBytes,
+      'SHA256SUMS.txt': UpdateService.maxSumsBytes,
+      'SnyBy-setup-0.5.1.exe': UpdateService.maxSetupBytes,
+    });
+    expect(UpdateService.maxSumsBytes, lessThanOrEqualTo(1024 * 1024));
+    expect(UpdateService.maxSetupBytes, lessThanOrEqualTo(300 * 1024 * 1024));
   });
 
   test('a wrong or missing checksum deletes the download and says so',

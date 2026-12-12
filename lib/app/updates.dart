@@ -132,6 +132,13 @@ class UpdateService {
   /// The update downloads in the temp folder ("snyby_update_…").
   static const tempPrefix = 'snyby_update_';
 
+  /// Size caps of what an update reads: GitHub's release answer, the
+  /// SHA-256 sums and the installer (about 30 MB today). A larger answer
+  /// fails rather than filling the memory or the disk.
+  static const maxApiBytes = 2 * 1024 * 1024;
+  static const maxSumsBytes = 1024 * 1024;
+  static const maxSetupBytes = 300 * 1024 * 1024;
+
   // The last answer from GitHub, or the last failure, within [minGap].
   DateTime? _lastManual;
   AvailableUpdate? _lastAnswer;
@@ -188,7 +195,7 @@ class UpdateService {
   Future<AvailableUpdate?> _ask() async {
     final String body;
     try {
-      body = await fetcher.getText(api);
+      body = await fetcher.getText(api, maxBytes: maxApiBytes);
     } on FetchException catch (e) {
       throw UpdateException('GitHub is not reachable (${e.message})');
     }
@@ -265,9 +272,10 @@ class UpdateService {
     }
     final setup = File(p.join(dir.path, u.setupName!));
     try {
-      final sums = await fetcher.getText(u.sumsUrl!);
+      final sums =
+          await fetcher.getText(u.sumsUrl!, maxBytes: maxSumsBytes);
       final hash = await fetcher.download(u.setupUrl!, setup,
-          onProgress: onProgress);
+          onProgress: onProgress, maxBytes: maxSetupBytes);
       final expected = expectedHash(sums, u.setupName!);
       if (expected == null) {
         throw const UpdateException(

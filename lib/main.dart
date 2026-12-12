@@ -205,7 +205,10 @@ Future<void> main() async {
     );
   }
   final aria2 = torrents?.daemon;
-  if (aria2 != null) tray?.beforeQuit.add(aria2.stop);
+  if (aria2 != null) {
+    tray?.beforeQuit.add(aria2.stop);
+    services.quitSteps.add(aria2.stop);
+  }
   // Anime release feeds (0.7.1): checked every 30 min on the PC.
   final feeds = Platform.isWindows
       ? (FeedService(

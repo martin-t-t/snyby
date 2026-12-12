@@ -60,6 +60,32 @@ void main() {
     expect((vs.first as Map)['date'], '2027-01-11');
   });
 
+  test('versions sorted by number: a hotfix of an older line comes after',
+      () {
+    // 0.9.0 is out; 0.8.2, a hotfix of the 0.8 line, is published after it
+    // (from a source whose versions came in any order).
+    final previous = jsonDecode(jsonEncode(buildSource(v('0.9.0'))))
+        as Map<String, dynamic>;
+    final app = (previous['apps'] as List).single as Map<String, dynamic>;
+    app['versions'] = [
+      v('0.7.0').toJson(),
+      ...(app['versions'] as List),
+      v('0.8.1').toJson(),
+      v('0.10.0-beta.1').toJson(),
+    ];
+    final s = buildSource(v('0.8.2'), previous: previous);
+    final vs = ((s['apps']! as List).single as Map)['versions'] as List;
+    expect(vs.map((x) => (x as Map)['version']),
+        ['0.10.0-beta.1', '0.9.0', '0.8.2', '0.8.1', '0.7.0']);
+  });
+
+  test('version order: numbers, not text; a release before its pre-release',
+      () {
+    final vs = ['0.9.0', '0.10.0', '1.0.0-rc.1', '1.0.0', 'odd', '0.9.10']
+      ..sort(compareVersionsNewestFirst);
+    expect(vs, ['1.0.0', '1.0.0-rc.1', '0.10.0', '0.9.10', '0.9.0', 'odd']);
+  });
+
   test('the command line writes apps.json', () async {
     final dir = await Directory.systemTemp.createTemp('src');
     addTearDown(() => dir.delete(recursive: true));

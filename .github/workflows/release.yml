@@ -107,9 +107,25 @@ jobs:
             --notes notes.md $( [ -f previous.json ] && echo --previous previous.json ) \
             --out apps.json
       - run: sha256sum SnyBy-windows.zip SnyBy-setup-*.exe SnyBy.ipa > SHA256SUMS.txt
+      # Only the highest version is "latest": a hotfix tagged on an older
+      # line (v0.8.2 after v0.9.0) must not become the release the app's
+      # update check and SideStore (releases/latest) offer.
+      - name: Is this the highest version?
+        id: latest
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          highest=$( { git ls-remote --tags --refs origin 'refs/tags/v*' \
+              | sed 's#.*refs/tags/##'; echo "$TAG"; } \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$highest" = "$TAG" ]; then latest=true; else latest=false; fi
+          echo "Highest version tag: $highest; $TAG latest: $latest"
+          echo "make_latest=$latest" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           body_path: notes.md
+          make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             SnyBy-windows.zip
             SnyBy-setup-*.exe

@@ -46,8 +46,34 @@ class SourceVersion {
       };
 }
 
-/// The whole source: [latest] first, then the earlier versions of
-/// [previous] (another version of the same number is replaced).
+/// Orders version numbers (`1.2.3`, maybe `-pre` / `+build`) newest
+/// first: by their numbers, a release before its pre-releases; what is not
+/// a version comes last.
+int compareVersionsNewestFirst(String a, String b) {
+  List<int>? parts(String v) {
+    final m = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)').firstMatch(v.trim());
+    if (m == null) return null;
+    return [for (var i = 1; i <= 3; i++) int.parse(m.group(i)!)];
+  }
+
+  final pa = parts(a), pb = parts(b);
+  if (pa == null || pb == null) {
+    if (pa != null) return -1;
+    if (pb != null) return 1;
+    return a.compareTo(b);
+  }
+  for (var i = 0; i < 3; i++) {
+    if (pa[i] != pb[i]) return pb[i].compareTo(pa[i]);
+  }
+  final preA = a.contains('-'), preB = b.contains('-');
+  if (preA != preB) return preA ? 1 : -1;
+  return b.compareTo(a);
+}
+
+/// The whole source: every version newest first (by version number, so
+/// a hotfix of an older line does not come before a newer release), the
+/// new [latest] with the earlier versions of [previous] (another version
+/// of the same number is replaced).
 Map<String, Object> buildSource(SourceVersion latest,
     {Map<String, dynamic>? previous}) {
   final earlier = <Map<String, dynamic>>[];
@@ -82,7 +108,9 @@ Map<String, Object> buildSource(SourceVersion latest,
         'tintColor': '#7C5CFF',
         'category': 'entertainment',
         'screenshots': <Object>[],
-        'versions': [latest.toJson(), ...earlier],
+        'versions': [latest.toJson(), ...earlier]..sort((a, b) =>
+            compareVersionsNewestFirst(
+                '${a['version']}', '${b['version']}')),
         'appPermissions': {
           'entitlements': <Object>[],
           'privacy': {
