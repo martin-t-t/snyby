@@ -72,6 +72,8 @@
 	<array>
 		<string>_snyby._tcp</string>
 	</array>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>SnyBy uses your Music library to avoid downloading songs you already have on this iPhone.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>SnyBy scans the pairing code shown on your other device.</string>
 	<key>UIBackgroundModes</key>

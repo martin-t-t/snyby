@@ -15,6 +15,7 @@ import '../providers.dart';
 import 'anime/anime_settings.dart';
 import 'anime/episodes_folder_card.dart';
 import 'downloads/download_settings.dart';
+import 'library/device_library_settings.dart';
 import 'library/file_names_settings.dart';
 import 'library/file_tag_settings.dart';
 import 'library/hd_cover_settings.dart';
@@ -73,6 +74,7 @@ class SettingsPage extends ConsumerWidget {
               size == null ? '…' : formatBytes(size.library),
               size: 14)),
       if (Platform.isWindows) HashNamedFilesRow(importer: s.importer),
+      if (s.deviceLibrary case final d?) DeviceLibrarySettings(library: d),
       if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
       if (ref.watch(hdCoversProvider) case final hd?)
         HdCoverSettings(service: hd),

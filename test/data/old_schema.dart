@@ -1,8 +1,16 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.8.4 (v10)
+/// layout: no iPhone Music library matches. Rows are kept.
+Future<void> downgradeToV10(AppDatabase db) async {
+  await db.customStatement('DROP TABLE device_library_matches');
+  await db.customStatement('PRAGMA user_version = 10');
+}
+
 /// Turns a database built with today's schema back into the 0.7.2 (v9)
 /// layout: one sync, its position in `peers`. Rows are kept.
 Future<void> downgradeToV9(AppDatabase db) async {
+  await downgradeToV10(db);
   await db.customStatement('DROP TABLE peer_domains');
   await db.customStatement('ALTER TABLE sync_log DROP COLUMN domain');
   await db.customStatement('PRAGMA user_version = 9');

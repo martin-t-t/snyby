@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../catalog/ytmusic.dart';
 import '../core/hlc.dart';
@@ -14,10 +15,13 @@ import '../data/repo/library_repository.dart';
 import '../download/downloads.dart';
 import '../download/fetcher.dart';
 import '../library/content_store.dart';
+import '../library/device_library.dart';
+import '../library/device_music_library.dart';
 import '../library/importer.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
 import '../player/crossfade.dart';
+import '../player/device_library_playback.dart';
 import '../player/equalizer.dart';
 import '../player/player_service.dart';
 import '../sync/credentials.dart';
@@ -46,6 +50,7 @@ class AppServices {
     this.eq,
     this.crossfade,
     this.updates,
+    this.deviceLibrary,
   });
 
   final PlatformPaths paths;
@@ -74,6 +79,10 @@ class AppServices {
 
   /// Update check and install (Windows, M4); null elsewhere and in tests.
   final UpdateService? updates;
+
+  /// Songs already in the iPhone's own Music library (iPhone only; null
+  /// elsewhere and in tests that don't need it).
+  final DeviceLibrary? deviceLibrary;
   final AppLog log;
   final TagReader tags;
 
@@ -132,11 +141,23 @@ class AppServices {
     final tags = MetadataTagReader();
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
+    // iPhone: songs the Music library has play from there, not downloaded.
+    final deviceLibrary = Platform.isIOS
+        ? DeviceLibrary(db: db, repo: repo, music: IosMusicLibrary())
+        : null;
+    final playback = deviceLibrary == null
+        ? null
+        : DeviceLibraryPlayback(
+            library: deviceLibrary,
+            cacheDir: p.join(
+                (await getApplicationCacheDirectory()).path, 'library-cache'));
     final player = PlayerService(
         repo: repo,
         engine: engine,
-        resolvePath: library.resolvePath,
-        resolvePaths: library.resolvePaths);
+        resolvePath: playback?.resolver(library.resolvePath) ??
+            library.resolvePath,
+        resolvePaths: playback?.batchResolver(library.resolvePaths) ??
+            library.resolvePaths);
     await crossfade?.load(repo);
     final eq = EqualizerService(repo, engine);
     await eq.load();
@@ -146,7 +167,9 @@ class AppServices {
       clock: clock,
       credentials: credentials,
       store: store,
+      // Files this device has itself only: never a Music library song.
       resolvePath: library.resolvePath,
+      deviceLibrary: deviceLibrary,
       deviceName: identity.deviceName,
       discovery: BonsoirPeerDiscovery(
           deviceId: identity.deviceId, deviceName: identity.deviceName),
@@ -195,6 +218,7 @@ class AppServices {
       eq: eq,
       crossfade: crossfade,
       updates: updates,
+      deviceLibrary: deviceLibrary,
     );
   }
 

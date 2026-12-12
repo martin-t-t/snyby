@@ -12,6 +12,7 @@ import 'package:snyby/data/repo/device_identity.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
 import 'package:snyby/library/content_store.dart';
+import 'package:snyby/library/device_library.dart';
 import 'package:snyby/library/importer.dart';
 import 'package:snyby/library/tag_reader.dart';
 import 'package:snyby/player/player_service.dart';
@@ -84,6 +85,7 @@ AppServices withSync(AppServices s, SyncService sync) => AppServices(
       credentials: s.credentials,
       sync: sync,
       downloads: s.downloads,
+      deviceLibrary: s.deviceLibrary,
     );
 
 /// [s] with [downloads] for search and downloads.
@@ -101,4 +103,24 @@ AppServices withDownloads(AppServices s, Downloads downloads) => AppServices(
       credentials: s.credentials,
       sync: s.sync,
       downloads: downloads,
+      deviceLibrary: s.deviceLibrary,
+    );
+
+/// [s] with [library] as the iPhone's Music library matches.
+AppServices withDeviceLibrary(AppServices s, DeviceLibrary library) =>
+    AppServices(
+      paths: s.paths,
+      db: s.db,
+      identity: s.identity,
+      repo: s.repo,
+      store: s.store,
+      importer: s.importer,
+      library: s.library,
+      player: s.player,
+      log: s.log,
+      tags: s.tags,
+      credentials: s.credentials,
+      sync: s.sync,
+      downloads: s.downloads,
+      deviceLibrary: library,
     );

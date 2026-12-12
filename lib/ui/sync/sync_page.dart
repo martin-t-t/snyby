@@ -12,6 +12,7 @@ import '../../sync/merger.dart';
 import '../../sync/pairing.dart';
 import '../../sync/sync_service.dart';
 import '../widgets/uv_widgets.dart';
+import 'device_library_card.dart';
 import 'sync_format.dart';
 import 'sync_prompts.dart';
 import '../ink/kit.dart';
@@ -151,6 +152,10 @@ class SyncPage extends ConsumerWidget {
     final clock = ref.watch(clockStateProvider).value;
     final progress = overallProgress(
         (ref.watch(peerStatusesProvider(domain)).value ?? const {}).values);
+    // iPhone: songs playing from its own Music library, not downloaded.
+    final fromMusicApp = domain == SyncDomain.music
+        ? ref.watch(deviceLibraryTracksProvider).value?.length ?? 0
+        : 0;
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
@@ -190,6 +195,10 @@ class SyncPage extends ConsumerWidget {
             const SectionTitle('Receiving music'),
             SyncProgress(done: progress.$1, total: progress.$2),
           ]),
+          const SizedBox(height: 16),
+        ],
+        if (fromMusicApp > 0) ...[
+          DeviceLibraryCard(count: fromMusicApp),
           const SizedBox(height: 16),
         ],
         if (pending != null) ...[

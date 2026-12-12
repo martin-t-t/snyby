@@ -293,6 +293,31 @@ class AnimeRequests extends Table with Synced {
   TextColumn get progressHlc => text().nullable()();
 }
 
+/// The iPhone's own Music library standing in for a track's file
+/// (songs synced from Finder or iTunes, DRM-free purchases). Local only:
+/// never in `changes`, never synced, never served to a peer; the track
+/// row, its plays and playlists stay the same on every device. One row per
+/// track: the song that plays it ([persistentId], the Music library's
+/// persistent id) while the track's file is still [contentHash], or, with
+/// [neverMatch], a track the user wants downloaded ("Download anyway").
+@DataClassName('DeviceLibraryMatch')
+class DeviceLibraryMatches extends Table {
+  TextColumn get trackId => text()();
+
+  /// The track's content when it was matched: a new file (a replacement)
+  /// drops the match, and the new file is downloaded.
+  TextColumn get contentHash => text()();
+
+  /// Null with [neverMatch].
+  TextColumn get persistentId => text().nullable()();
+  BoolColumn get neverMatch => boolean().withDefault(const Constant(false))();
+
+  /// Epoch ms.
+  IntColumn get matchedAt => integer()();
+  @override
+  Set<Column> get primaryKey => {trackId};
+}
+
 class DevicePrefs extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();

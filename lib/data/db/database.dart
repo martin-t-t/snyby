@@ -38,6 +38,7 @@ String _ifMissing(String sql) =>
   AnimeWatch,
   AnimeSources,
   AnimeRequests,
+  DeviceLibraryMatches,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -48,7 +49,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   /// Adds [column] to [table] unless it is there already (an upgrade that
   /// was cut short before the schema version was saved).
@@ -160,6 +161,10 @@ class AppDatabase extends _$AppDatabase {
                   '(device_id, domain, seq_from_them) '
                   "SELECT device_id, 'anime', last_synced_seq_from_them "
                   'FROM peers');
+            }
+            if (from < 11) {
+              // 0.8.5: songs of the iPhone's own Music library (local only).
+              await m.createTable(deviceLibraryMatches);
             }
           }),
         beforeOpen: (details) async {
