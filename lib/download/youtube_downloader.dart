@@ -65,7 +65,8 @@ class YoutubeDownloader {
 
   static const _progressTag = '[snyby]';
 
-  /// The exact argv for [videoId] (tested).
+  /// The exact argv for [videoId] (tested). One yt-dlp run per song: the
+  /// catalog search already gave the video id, so nothing is probed first.
   static List<String> arguments(
           String videoId, Directory jobDir, YtDlpTools t) =>
       [
@@ -77,8 +78,12 @@ class YoutubeDownloader {
         if (t.ffmpeg != null) ...['--ffmpeg-location', t.ffmpeg!],
         '-f', 'bestaudio',
         '-x',
+        // A short pause between yt-dlp's own requests to YouTube (page,
+        // player clients, JS player): a burst is what trips the bot check.
+        '--sleep-requests', '1',
+        // Tags only. No --embed-thumbnail: that is one more fetch, and the
+        // catalog tagger replaces the cover right after anyway.
         '--embed-metadata',
-        '--embed-thumbnail',
         '--progress-template',
         'download:$_progressTag %(progress.downloaded_bytes)s '
             '%(progress.total_bytes)s %(progress.total_bytes_estimate)s '
@@ -154,37 +159,97 @@ class YoutubeDownloader {
   }
 
   /// Turns yt-dlp's error output into a [DownloadException].
+  ///
+  /// Only the `ERROR:` lines count (the last one is the message). yt-dlp
+  /// prints `WARNING:` lines while it tries several YouTube clients, often
+  /// "Sign in to confirm you're not a bot" for one of them before another
+  /// works: such a warning says nothing about why the run failed, so it
+  /// must never pause the queue. Without any `ERROR:` line, the last line
+  /// that is not a warning is used.
   static DownloadException classify(String stderr) {
-    final lines = stderr
+    final all = stderr
         .split('\n')
         .map((l) => l.trim())
-        .where((l) => l.startsWith('ERROR:'))
+        .where((l) => l.isNotEmpty)
         .toList();
-    final msg = lines.isEmpty
-        ? (stderr.trim().isEmpty ? 'yt-dlp failed' : stderr.trim().split('\n').last)
-        : lines.last;
-    final l = stderr.toLowerCase();
-    final kind = switch (l) {
-      _ when l.contains('not a bot') ||
-              l.contains('sign in to confirm') ||
-              l.contains('http error 429') ||
-              l.contains('too many requests') =>
-        DownloadErrorKind.botCheck,
-      _ when l.contains('video unavailable') ||
-              l.contains('is not available') ||
-              l.contains('private video') ||
-              l.contains('has been removed') ||
-              l.contains('copyright') ||
-              l.contains('not made this video available') ||
-              l.contains('requested format is not available') =>
-        DownloadErrorKind.unavailable,
-      _ when l.contains('unable to download webpage') ||
-              l.contains('getaddrinfo') ||
-              l.contains('timed out') ||
-              l.contains('connection') =>
-        DownloadErrorKind.network,
-      _ => DownloadErrorKind.failed,
-    };
+    final errors = [
+      for (final l in all)
+        if (l.startsWith('ERROR:')) l,
+    ];
+    final others = [
+      for (final l in all)
+        if (!l.startsWith('WARNING:') && !l.startsWith('[')) l,
+    ];
+    final msg = errors.isNotEmpty
+        ? errors.last
+        : others.isNotEmpty
+            ? others.last
+            : 'yt-dlp failed';
+    var kind = kindOf(errors.isEmpty ? [msg] : errors);
+    // No audio format left because some clients were refused or their
+    // challenge failed: that may pass, so retry later instead of "Not
+    // found" (and it is no bot check of its own).
+    if (kind == DownloadErrorKind.unavailable &&
+        msg.toLowerCase().contains('requested format is not available')) {
+      final w = [
+        for (final l in all)
+          if (l.startsWith('WARNING:')) l.toLowerCase(),
+      ].join('\n');
+      if (w.contains('not a bot') ||
+          w.contains('po token') ||
+          w.contains('challenge')) {
+        kind = DownloadErrorKind.failed;
+      }
+    }
     return DownloadException(kind, msg);
+  }
+
+  /// The kind of failure the error lines [lines] describe.
+  static DownloadErrorKind kindOf(List<String> lines) {
+    // Curly apostrophes as straight ones ("you’re not a bot").
+    final l = lines.join('\n').toLowerCase().replaceAll('\u2019', "'");
+    bool any(List<String> words) => words.any(l.contains);
+    // "Sign in to confirm your age" is an age gate, not a bot check: no
+    // amount of waiting gets that song without an account.
+    if (any(const [
+      'confirm your age',
+      'age-restricted',
+      'inappropriate for some users',
+    ])) {
+      return DownloadErrorKind.unavailable;
+    }
+    if (any(const [
+      'not a bot',
+      'http error 429',
+      'too many requests',
+      'rate-limited',
+      'rate limited',
+      "content isn't available, try again later",
+    ])) {
+      return DownloadErrorKind.botCheck;
+    }
+    if (any(const [
+      'video unavailable',
+      'is not available',
+      'private video',
+      'has been removed',
+      'copyright',
+      'not made this video available',
+      'requested format is not available',
+      'members-only',
+      'join this channel',
+    ])) {
+      return DownloadErrorKind.unavailable;
+    }
+    if (any(const [
+      'unable to download webpage',
+      'getaddrinfo',
+      'timed out',
+      'connection',
+      'network is unreachable',
+    ])) {
+      return DownloadErrorKind.network;
+    }
+    return DownloadErrorKind.failed;
   }
 }

@@ -135,7 +135,9 @@ class Downloads {
     final youtube = YoutubeDownloader(
         runner,
         () async => YtDlpTools(
-              ytDlp: await tools.ensure(ToolId.ytDlp),
+              // At most daily: a current yt-dlp is what keeps YouTube
+              // from refusing it.
+              ytDlp: await tools.ensureFresh(ToolId.ytDlp),
               deno: await tools.ensure(ToolId.deno),
               ffmpeg: await tools.ensure(ToolId.ffmpeg),
             ));

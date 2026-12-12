@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/db/tables.dart';
 import '../../download/download_queue.dart';
+import '../../download/youtube_downloader.dart' show DownloadErrorKind;
 import '../../providers.dart';
 import '../search/search_widgets.dart';
 import '../sync/sync_format.dart' show formatBytes;
@@ -46,13 +47,22 @@ class DownloadsPage extends ConsumerWidget {
       }
     }
 
+    final until = state.pausedUntil;
+    final at = until == null
+        ? ''
+        : TimeOfDay.fromDateTime(until.toLocal()).format(context);
     final banner = state.needsUser
         ? 'YouTube keeps asking SnyBy to slow down. Resume when you want to '
             'try again.'
-        : state.pausedUntil != null
-            ? 'YouTube asked SnyBy to slow down. Downloads resume by '
-                'themselves at ${TimeOfDay.fromDateTime(state.pausedUntil!.toLocal()).format(context)}.'
-            : null;
+        : until == null
+            ? null
+            : state.pausedFor == DownloadErrorKind.network
+                ? 'Could not reach YouTube. Downloads resume by themselves '
+                    'at $at.'
+                : 'YouTube asked SnyBy to slow down. Downloads resume by '
+                    'themselves at $at.';
+    // yt-dlp's own words, so a real bot check can be told from the rest.
+    final reason = banner == null ? null : state.reason;
 
     return Scaffold(
       body: ListView(padding: pagePadding(context), children: [
@@ -86,6 +96,11 @@ class DownloadsPage extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(child: Text(banner, style: const TextStyle(fontSize: 13))),
             ]),
+            if (reason != null)
+              SelectableText(
+                  reason.length > 400 ? '${reason.substring(0, 400)}…' : reason,
+                  style: const TextStyle(
+                      fontFamily: 'monospace', fontSize: 12, color: Uv.muted)),
           ]),
         ],
         if (queue == null && waiting.isNotEmpty) ...[
