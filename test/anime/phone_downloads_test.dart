@@ -169,7 +169,7 @@ void main() {
                 ContentType('application', 'x-bittorrent');
             res.add(_torrent());
           case '/silent.mkv':
-            res.headers.contentLength = 100;
+            res.headers.contentLength = 20;
             res.add([1, 2, 3]);
             await res.flush();
             await Future<void>.delayed(const Duration(seconds: 3));
