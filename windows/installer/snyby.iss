@@ -65,6 +65,35 @@ Filename: "{app}\snyby.exe"; Flags: nowait; Check: ShouldRestart
 ; you chose) and %APPDATA% data are never touched.
 
 [Code]
+function OpenProcess(Access: Cardinal; Inherit: Integer; Pid: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+// An update from inside SnyBy passes /WAITPID=<its pid>: wait (30 s at most)
+// for that SnyBy to have quit, so that none of its files is still in use when
+// they are replaced. A silent setup that finds them in use gives up.
+function InitializeSetup: Boolean;
+var
+  Pid: Cardinal;
+  Process: THandle;
+begin
+  Pid := StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0);
+  if Pid <> 0 then
+  begin
+    Process := OpenProcess($00100000, 0, Pid);
+    if Process <> 0 then
+    begin
+      Log(Format('Waiting for SnyBy (pid %d) to quit.', [Pid]));
+      WaitForSingleObject(Process, 30000);
+      CloseHandle(Process);
+    end;
+  end;
+  Result := True;
+end;
+
 function ShouldRestart: Boolean;
 begin
   Result := ExpandConstant('{param:RESTART|0}') = '1';

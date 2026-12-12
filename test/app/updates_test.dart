@@ -254,7 +254,11 @@ void main() {
     final (exe, args) = launched.single;
     expect(exe, endsWith('SnyBy-setup-0.5.1.exe'));
     expect(File(exe).readAsBytesSync(), _setupBytes);
-    expect(args, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RESTART=1']);
+    expect(args.take(4),
+        ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RESTART=1']);
+    expect(args, contains('/WAITPID=$pid'));
+    expect(args.last, startsWith('/LOG='));
+    expect(args.last, endsWith('setup.log'));
     expect(quits, 1);
   });
 

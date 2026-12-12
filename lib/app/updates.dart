@@ -285,11 +285,16 @@ class UpdateService {
         throw const UpdateException(
             'The download does not match the release checksum.');
       }
-      await launch(setup.path, const [
+      // The setup waits for this SnyBy to have quit (/WAITPID) before it
+      // replaces files: SnyBy still closing held them, and a silent setup
+      // then gave up without a word. Its log stays next to the download.
+      await launch(setup.path, [
         '/SILENT',
         '/SUPPRESSMSGBOXES',
         '/NORESTART',
         '/RESTART=1',
+        '/WAITPID=$pid',
+        '/LOG=${p.join(dir.path, 'setup.log')}',
       ]);
     } on Object catch (e) {
       // Nothing is left behind, whatever went wrong.
