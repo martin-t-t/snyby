@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:b_encode_decode/b_encode_decode.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dtorrent_task_v2/dtorrent_task_v2.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -26,11 +27,38 @@ class PhoneTorrentEngine implements TorrentEngine {
     HttpClient Function()? http,
     this.linkStall = const Duration(seconds: 60),
     this.maxLinkBytes = defaultMaxLinkBytes,
-  }) : _http = http ?? HttpClient.new {
+    TorrentTask Function(TorrentModel model, String dir)? newTask,
+    Duration peerWait = const Duration(seconds: 60),
+    List<Uri>? publicTrackers,
+    DateTime Function()? now,
+  })  : _http = http ?? HttpClient.new,
+        _setup = _Setup(
+          newTask: newTask ?? TorrentTask.newTask,
+          peerWait: peerWait,
+          publicTrackers: publicTrackers ?? defaultPublicTrackers,
+          now: now ?? DateTime.now,
+        ) {
     MetadataDownloader.setCacheDirectory(metadataCache);
   }
 
   final HttpClient Function() _http;
+  final _Setup _setup;
+
+  /// Well-known open trackers, asked as well as the torrent's own: a
+  /// torrent whose trackers are dead or blocked still finds its swarm.
+  /// dtorrent's DHT finds no peer (0.5.4 drops every DHT answer), so
+  /// trackers are all there is; HTTP ones too, for networks that drop UDP.
+  static final defaultPublicTrackers = [
+    for (final u in const [
+      'udp://tracker.opentrackr.org:1337/announce',
+      'udp://open.stealth.si:80/announce',
+      'udp://tracker.torrent.eu.org:451/announce',
+      'udp://exodus.desync.com:6969/announce',
+      'http://tracker.opentrackr.org:1337/announce',
+      'http://nyaa.tracker.wf:7777/announce',
+    ])
+      Uri.parse(u),
+  ];
 
   /// How long a direct link may send nothing before it fails.
   final Duration linkStall;
@@ -67,7 +95,7 @@ class PhoneTorrentEngine implements TorrentEngine {
     final dir = _dir(options);
     await Directory(dir).create(recursive: true);
     if (link.startsWith('magnet:')) {
-      final job = _MagnetJob(link, dir);
+      final job = _MagnetJob(link, dir, _setup);
       final gid = _add(job);
       job.start();
       return gid;
@@ -75,7 +103,7 @@ class PhoneTorrentEngine implements TorrentEngine {
     final job = _LinkJob(link, dir, _http,
         stall: linkStall, maxBytes: maxLinkBytes, onTorrent: (bytes) {
       // A link to a .torrent: it becomes the torrent, waiting for its files.
-      return _TorrentJob(TorrentParser.parseBytes(bytes), dir);
+      return _TorrentJob(parseTorrent(bytes), dir, _setup);
     });
     final gid = _add(job);
     job.start();
@@ -87,7 +115,7 @@ class PhoneTorrentEngine implements TorrentEngine {
     final dir = _dir(options);
     await Directory(dir).create(recursive: true);
     return _add(
-        _TorrentJob(TorrentParser.parseBytes(Uint8List.fromList(torrent)), dir));
+        _TorrentJob(parseTorrent(Uint8List.fromList(torrent)), dir, _setup));
   }
 
   @override
@@ -148,6 +176,138 @@ class PhoneTorrentEngine implements TorrentEngine {
   }
 }
 
+/// What every torrent of one engine shares.
+class _Setup {
+  const _Setup({
+    required this.newTask,
+    required this.peerWait,
+    required this.publicTrackers,
+    required this.now,
+  });
+  final TorrentTask Function(TorrentModel model, String dir) newTask;
+  final Duration peerWait;
+  final List<Uri> publicTrackers;
+  final DateTime Function() now;
+}
+
+/// A `.torrent` read with its true info hash.
+///
+/// dtorrent_task_v2 0.5.4 hashes the wrong bytes: it looks for the end of
+/// the info dictionary by counting every `d` and `e` byte, so it stops at
+/// the `e` of "length" or "files" and hashes `d6:le` or `d5:file`. Every
+/// torrent then gets one of two made-up hashes that no tracker, DHT node
+/// or peer knows: 0 peers, forever.
+TorrentModel parseTorrent(Uint8List bytes) =>
+    withInfoHash(TorrentParser.parseBytes(bytes), infoDictOf(bytes));
+
+/// [model] with the hash of [info], its bencoded info dictionary.
+TorrentModel withInfoHash(TorrentModel model, Uint8List info) {
+  final v2 = model.version == TorrentVersion.v2 ||
+      model.version == TorrentVersion.hybrid;
+  final hash = v2 ? sha256.convert(info) : sha1.convert(info);
+  return TorrentModel(
+    name: model.name,
+    files: model.files,
+    infoHashBuffer: Uint8List.fromList(hash.bytes),
+    pieceLength: model.pieceLength,
+    pieces: model.pieces,
+    announces: model.announces,
+    nodes: model.nodes,
+    length: model.length,
+    version: model.version,
+    metaVersion: model.metaVersion,
+    fileTree: model.fileTree,
+    pieceLayers: model.pieceLayers,
+    rootHash: model.rootHash,
+    infoDictBytes: info,
+    rawData: model.rawData,
+  );
+}
+
+/// The bytes of the top-level `info` value of a bencoded torrent.
+Uint8List infoDictOf(Uint8List b) {
+  Never bad() => throw const FormatException('This .torrent file is damaged.');
+  int digits(int i, int stop) {
+    var n = 0, j = i;
+    for (; j < b.length && b[j] != stop; j++) {
+      final d = b[j] - 0x30;
+      if (d < 0 || d > 9) bad();
+      n = n * 10 + d;
+    }
+    if (j >= b.length || j == i) bad();
+    return n;
+  }
+
+  // The index just past the value starting at [i].
+  int skip(int i) {
+    if (i >= b.length) bad();
+    switch (b[i]) {
+      case 0x69: // i...e
+        final e = b.indexOf(0x65, i);
+        if (e < 0) bad();
+        return e + 1;
+      case 0x6c || 0x64: // l...e, d...e
+        var j = i + 1;
+        while (j < b.length && b[j] != 0x65) {
+          j = skip(j);
+        }
+        if (j >= b.length) bad();
+        return j + 1;
+      default: // <length>:<bytes>
+        final colon = b.indexOf(0x3a, i);
+        if (colon < 0) bad();
+        final end = colon + 1 + digits(i, 0x3a);
+        if (end > b.length) bad();
+        return end;
+    }
+  }
+
+  if (b.isEmpty || b[0] != 0x64) bad();
+  var i = 1;
+  while (i < b.length && b[i] != 0x65) {
+    final keyEnd = skip(i);
+    final colon = b.indexOf(0x3a, i);
+    final key = String.fromCharCodes(b, colon + 1, keyEnd);
+    final valueEnd = skip(keyEnd);
+    if (key == 'info') return Uint8List.sublistView(b, keyEnd, valueEnd);
+    i = valueEnd;
+  }
+  bad();
+}
+
+/// Shown on a download row when no peer answers on this iPhone.
+const noPeersNote =
+    'no peers found on this iPhone network yet — let your PC download it';
+
+/// The trackers to ask besides the torrent's own [announces] (which the
+/// engine asks by itself): the magnet's, then the public ones, each once.
+List<Uri> extraTrackers(
+    Iterable<Uri> announces, Iterable<Uri> magnet, Iterable<Uri> public) {
+  final seen = {for (final a in announces) '$a'};
+  return [
+    for (final t in [...magnet, ...public])
+      if (seen.add('$t')) t,
+  ];
+}
+
+/// The pieces no wanted file touches. dtorrent skips every piece of a
+/// skipped file, even one it shares with a wanted file: that file's first
+/// or last piece would never come, and it would stay just short of done.
+Set<int> piecesToSkip(TorrentModel model, bool Function(int file) wants) {
+  final pl = model.pieceLength;
+  final count = model.pieces?.length ?? 0;
+  final skip = <int>{}, keep = <int>{};
+  for (var i = 0; i < model.files.length; i++) {
+    final f = model.files[i];
+    if (f.length == 0 || pl <= 0) continue;
+    final into = wants(i) ? keep : skip;
+    for (var piece = f.offset ~/ pl; piece <= (f.end - 1) ~/ pl; piece++) {
+      if (piece < count) into.add(piece);
+    }
+  }
+  return skip.difference(keep);
+}
+
 sealed class _Job {
   /// What this job turned into, once known.
   _Job? get becomes => null;
@@ -157,13 +317,14 @@ sealed class _Job {
 
 /// A magnet, until its file list (metadata) arrives from peers.
 class _MagnetJob extends _Job {
-  _MagnetJob(this.link, this.dir);
+  _MagnetJob(this.link, this.dir, this.setup) : _since = setup.now();
   final String link;
   final String dir;
+  final _Setup setup;
   MetadataDownloader? _md;
   _TorrentJob? _became;
   String? _error;
-  final _since = DateTime.now();
+  final DateTime _since;
 
   /// How long peers have to send a magnet's file list.
   static const metadataTimeout = Duration(minutes: 4);
@@ -179,7 +340,10 @@ class _MagnetJob extends _Job {
     }
     final MetadataDownloader md;
     try {
-      md = MetadataDownloader.fromMagnet(link);
+      // The public trackers too: a magnet often names few, or none.
+      md = MetadataDownloader(magnet.infoHashString,
+          trackers: extraTrackers(
+              const [], magnet.trackers, setup.publicTrackers));
     } on Object catch (e) {
       _error = '$e';
       return;
@@ -188,10 +352,12 @@ class _MagnetJob extends _Job {
     md.createListener()
       ..on<MetaDataDownloadComplete>((e) {
         try {
-          final info = decode(Uint8List.fromList(e.data));
-          final model =
-              TorrentParser.parseFromMap(<String, dynamic>{'info': info});
-          _became = _TorrentJob(model, dir, trackers: magnet.trackers);
+          final bytes = Uint8List.fromList(e.data);
+          final info = decode(bytes);
+          final model = withInfoHash(
+              TorrentParser.parseFromMap(<String, dynamic>{'info': info}),
+              bytes);
+          _became = _TorrentJob(model, dir, setup, trackers: magnet.trackers);
         } on Object catch (err) {
           _error = 'The file list from peers could not be read: $err';
         }
@@ -205,20 +371,23 @@ class _MagnetJob extends _Job {
 
   @override
   Future<Aria2Status> status(String gid) async {
-    if (_error == null &&
-        _became == null &&
-        DateTime.now().difference(_since) > metadataTimeout) {
+    final waited = setup.now().difference(_since);
+    if (_error == null && _became == null && waited > metadataTimeout) {
       _error = 'No peer sent the file list of this magnet in '
           '${metadataTimeout.inMinutes} minutes. Try again later, or add '
           'its .torrent link instead.';
       final md = _md;
       if (md != null) unawaited(PhoneTorrentEngine._stopQuietly(this));
     }
+    final peers = _md?.activePeers.length ?? 0;
     return Aria2Status(
       gid: gid,
       status: _error != null ? 'error' : 'active',
       errorMessage: _error,
-      connections: _md?.activePeers.length ?? 0,
+      connections: peers,
+      note: _error == null && peers == 0 && waited >= setup.peerWait
+          ? noPeersNote
+          : null,
     );
   }
 
@@ -246,10 +415,17 @@ String? unsafeTorrentPath(String name, Iterable<String> paths) {
 /// A torrent whose files are known: paused until [begin], then
 /// downloading the [selected] files only.
 class _TorrentJob extends _Job {
-  _TorrentJob(this.model, this.dir, {this.trackers = const []});
+  _TorrentJob(this.model, this.dir, this.setup, {this.trackers = const []});
   final TorrentModel model;
   final String dir;
+  final _Setup setup;
+
+  /// The magnet's trackers, when it came from one.
   final List<Uri> trackers;
+
+  /// When the engine started, and whether a peer ever connected.
+  DateTime? _startedAt;
+  bool _hadPeer = false;
 
   /// 0-based; all files until chosen.
   Set<int>? selected;
@@ -288,14 +464,20 @@ class _TorrentJob extends _Job {
       return;
     }
     try {
-      final task = TorrentTask.newTask(model, dir);
+      final task = setup.newTask(model, dir);
       _task = task;
+      // Asks the torrent's own trackers.
       await task.start();
+      if (!identical(_task, task)) return; // stopped meanwhile
+      _startedAt = setup.now();
       task.setFilePriorities({
         for (var i = 0; i < model.files.length; i++)
           i: _wants(i) ? FilePriority.normal : FilePriority.skip
       });
-      for (final t in trackers) {
+      task.pieceManager?.pieceSelector
+          .setSkippedPieces(piecesToSkip(model, _wants));
+      for (final t
+          in extraTrackers(model.announces, trackers, setup.publicTrackers)) {
         try {
           task.startAnnounceUrl(t, model.infoHashBuffer);
         } on Object catch (e) {
@@ -305,6 +487,23 @@ class _TorrentJob extends _Job {
     } on Object catch (e) {
       _error = 'The download could not start: $e';
     }
+  }
+
+  /// Why nothing moves, when no peer answers after a while.
+  String? _note(TorrentTask? task) {
+    final since = _startedAt;
+    if (task == null || since == null || _done || _error != null) return null;
+    if (task.connectedPeersNumber > 0) {
+      _hadPeer = true;
+      return null;
+    }
+    if (setup.now().difference(since) < setup.peerWait) return null;
+    if (_hadPeer) return 'no peers right now — still looking';
+    final known = task.allPeersNumber;
+    return known == 0
+        ? noPeersNote
+        : '$known peers found but none answers on this iPhone network — '
+            'let your PC download it';
   }
 
   /// Bytes of file [i] whose pieces are complete.
@@ -383,6 +582,7 @@ class _TorrentJob extends _Job {
       numSeeders: task?.seederNumber ?? 0,
       files: files,
       name: model.name,
+      note: _note(task),
     );
   }
 

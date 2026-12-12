@@ -105,6 +105,7 @@ class Aria2Status {
     this.followedBy = const [],
     this.files = const [],
     this.name,
+    this.note,
   });
 
   final String gid;
@@ -125,6 +126,10 @@ class Aria2Status {
 
   /// The torrent's name, when it has one.
   final String? name;
+
+  /// Why an active download doesn't move, when the engine knows (the
+  /// iPhone's: no peer answers there).
+  final String? note;
 
   bool get complete => status == 'complete';
   bool get failed => status == 'error' || status == 'removed';

@@ -141,31 +141,37 @@ void main() {
     }
 
     final bytes = await _ubuntu();
-    final model = TorrentParser.parseBytes(bytes);
+    final pkg = TorrentParser.parseBytes(bytes);
+    final model = parseTorrent(bytes);
     print('torrent ${model.name}: ${model.files.length} file(s), '
         '${model.length} bytes, announces=${model.announces}, '
         'nodes=${model.nodes}');
+    print('HASH package=${pkg.infoHash} true=${model.infoHash}');
 
     final tmp = await Directory.systemTemp.createTemp('snyby_probe_');
     final t0 = DateTime.now();
 
     // A: bare task, the torrent's own trackers + the package's DHT.
-    final a = TorrentTask.newTask(
-        TorrentParser.parseBytes(bytes), p.join(tmp.path, 'a'));
+    final a = TorrentTask.newTask(pkg, p.join(tmp.path, 'a'));
     await Directory(p.join(tmp.path, 'a')).create();
-    final wa = _Watch('A bare', a, t0);
+    final wa = _Watch('A bare pkg-hash', a, t0);
+    for (final u in _udp) {
+      a.startAnnounceUrl(Uri.parse(u), pkg.infoHashBuffer);
+    }
     print('A start: ${await a.start()}');
     wa.hook();
 
     // C: bare + UDP/HTTP public trackers + DHT asked again every 10 s.
-    final c = TorrentTask.newTask(
-        TorrentParser.parseBytes(bytes), p.join(tmp.path, 'c'));
+    final c = TorrentTask.newTask(parseTorrent(bytes), p.join(tmp.path, 'c'));
     await Directory(p.join(tmp.path, 'c')).create();
-    final wc = _Watch('C trackers+dht', c, t0);
+    final wc = _Watch('C true-hash trackers+dht', c, t0);
     await c.start();
     wc.hook();
     for (final u in _udp) {
       c.startAnnounceUrl(Uri.parse(u), model.infoHashBuffer);
+    }
+    for (final u in PhoneTorrentEngine.defaultPublicTrackers) {
+      c.startAnnounceUrl(u, model.infoHashBuffer);
     }
     final again = Timer.periodic(
         const Duration(seconds: 10), (_) => c.requestPeersFromDHT());

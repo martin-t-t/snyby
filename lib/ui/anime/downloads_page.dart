@@ -157,7 +157,9 @@ class _RequestRow extends ConsumerWidget {
             '${(share * 100).floor()} % of ${formatBytes(r.sizeBytes ?? 0)}'
           else
             'starting',
-          if (l != null) ...[
+          if (l?.status.note case final note?)
+            note
+          else if (l != null) ...[
             '↓ ${speed(l.status.downloadSpeed)}',
             '↑ ${speed(l.status.uploadSpeed)}',
             '${l.status.connections} peers',
