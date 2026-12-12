@@ -262,6 +262,8 @@ void main() {
       (tester) async {
     await setUpServices(tester);
     Future<void> show(QueueState state) async {
+      // A fresh scope each time: overrides are read once per container.
+      await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(ProviderScope(overrides: [
         servicesProvider.overrideWithValue(s),
         queueStateProvider.overrideWith((ref) => Stream.value(state)),
