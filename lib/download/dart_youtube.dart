@@ -19,9 +19,19 @@ class AudioStream {
     required this.codec,
     required this.bitrate,
     this.size,
+    this.tag,
+    this.headers = const {},
   });
 
   final Uri url;
+
+  /// YouTube's format id (itag): the same tag in a fresh manifest is the
+  /// same bytes, so a download can go on from where it stopped.
+  final int? tag;
+
+  /// Headers the stream URL expects (the User-Agent of the client that
+  /// asked for it).
+  final Map<String, String> headers;
 
   /// "mp4" or "webm".
   final String container;
@@ -43,7 +53,10 @@ class AudioStream {
 /// Where the streams come from (YouTube's player API in the app, a fake in
 /// tests).
 abstract interface class AudioStreamSource {
-  Future<List<AudioStream>> audioStreams(String videoId);
+  /// The audio streams of [videoId]. [attempt] counts the times the stream
+  /// URLs were refused already: a later attempt asks the clients in another
+  /// order, so a fresh URL comes from somewhere else.
+  Future<List<AudioStream>> audioStreams(String videoId, {int attempt = 0});
 }
 
 /// The stream to download: AAC (the iPhone plays and tags it natively) at
@@ -62,8 +75,20 @@ AudioStream? pickAudioStream(List<AudioStream> streams, {bool preferAac = true})
 
 // ------------------------------------------------------- ranged download
 
+/// The stream URL answered 403 (or 410): expired, bound to another client
+/// or wanting a token. Not a bot check: the caller asks for a fresh URL.
+class StreamRefusedException implements Exception {
+  StreamRefusedException(this.statusCode);
+  final int statusCode;
+  @override
+  String toString() => 'StreamRefusedException($statusCode)';
+}
+
 /// Downloads in ranges of [chunk] bytes (YouTube throttles single long
-/// requests), resuming from what is already on disk.
+/// requests; 10 MB, as yt-dlp uses), resuming from what is already on disk.
+///
+/// 429 is YouTube asking to slow down ([DownloadErrorKind.botCheck]); 403
+/// and 410 mean this URL is refused ([StreamRefusedException]).
 class RangedDownloader {
   RangedDownloader(
       {HttpClient? client,
@@ -85,6 +110,7 @@ class RangedDownloader {
     Uri url,
     File into, {
     int? size,
+    Map<String, String> headers = const {},
     void Function(DownloadProgress progress)? onProgress,
     Future<void>? cancel,
   }) async {
@@ -106,12 +132,17 @@ class RangedDownloader {
             : (have + chunk - 1 < total ? have + chunk - 1 : total - 1);
         try {
           final req = await _client.getUrl(url).timeout(timeout);
+          headers.forEach(req.headers.set);
           req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-$end');
           final res = await req.close().timeout(timeout);
-          if (res.statusCode == 403 || res.statusCode == 429) {
+          if (res.statusCode == 429) {
             await res.drain<void>();
             throw DownloadException(DownloadErrorKind.botCheck,
-                'YouTube answered ${res.statusCode}');
+                'YouTube answered 429 (too many requests)');
+          }
+          if (res.statusCode == 403 || res.statusCode == 410) {
+            await res.drain<void>();
+            throw StreamRefusedException(res.statusCode);
           }
           if (res.statusCode == 416) {
             await res.drain<void>();
@@ -147,6 +178,8 @@ class RangedDownloader {
           failures = 0;
         } on DownloadException {
           rethrow;
+        } on StreamRefusedException {
+          rethrow;
         } on Object catch (e) {
           if (e is! IOException && e is! TimeoutException) rethrow;
           if (++failures > retries) {
@@ -178,11 +211,18 @@ class RangedDownloader {
 /// YouTube Music audio without yt-dlp (iPhone, M3b): the stream URL from
 /// YouTube's player API, then a ranged download. Tags come from the
 /// catalog after import ([LibrarySongImporter.catalogTags]).
+///
+/// When YouTube refuses the stream URL (403), a fresh one is asked for (up
+/// to [refreshes] times) and the download goes on from where it stopped
+/// when it is the same format; after that the song fails and is retried
+/// later. A refused URL is never taken for a bot check.
 class DartYoutubeDownloader implements SongDownloader {
-  DartYoutubeDownloader(this.source, this.http, {this.preferAac = true});
+  DartYoutubeDownloader(this.source, this.http,
+      {this.preferAac = true, this.refreshes = 2});
   final AudioStreamSource source;
   final RangedDownloader http;
   final bool preferAac;
+  final int refreshes;
 
   @override
   Future<File> fetch(
@@ -199,67 +239,214 @@ class DartYoutubeDownloader implements SongDownloader {
     if (!isVideoId(videoId)) {
       throw DownloadException(DownloadErrorKind.unavailable, 'bad video id');
     }
-    final stream = pickAudioStream(await source.audioStreams(videoId),
-        preferAac: preferAac);
-    if (stream == null) {
-      throw DownloadException(DownloadErrorKind.unavailable, 'no audio stream');
-    }
     await jobDir.create(recursive: true);
-    final file = File(p.join(jobDir.path, '$videoId.${stream.extension}'));
-    return http.download(stream.url, file,
-        size: stream.size, onProgress: onProgress, cancel: cancel);
+    AudioStream? previous;
+    File? previousFile;
+    for (var attempt = 0;; attempt++) {
+      final stream = pickAudioStream(
+          await source.audioStreams(videoId, attempt: attempt),
+          preferAac: preferAac);
+      if (stream == null) {
+        throw DownloadException(
+            DownloadErrorKind.unavailable, 'no audio stream');
+      }
+      final file = File(p.join(jobDir.path, '$videoId.${stream.extension}'));
+      // Another format than the refused one: its bytes do not follow on.
+      if (previousFile != null &&
+          previous != null &&
+          !_sameFormat(previous, stream) &&
+          await previousFile.exists()) {
+        await previousFile.delete();
+      }
+      try {
+        return await http.download(stream.url, file,
+            size: stream.size,
+            headers: stream.headers,
+            onProgress: onProgress,
+            cancel: cancel);
+      } on StreamRefusedException catch (e) {
+        if (attempt >= refreshes) {
+          throw DownloadException(DownloadErrorKind.failed,
+              'YouTube refused the audio stream (HTTP ${e.statusCode})');
+        }
+        _log.info('$videoId: stream refused (${e.statusCode}), '
+            'asking for a fresh one');
+        previous = stream;
+        previousFile = file;
+      }
+    }
   }
+
+  static bool _sameFormat(AudioStream a, AudioStream b) =>
+      a.tag != null &&
+      a.tag == b.tag &&
+      a.size == b.size &&
+      a.extension == b.extension;
 }
 
-/// [AudioStreamSource] through youtube_explode_dart, with the clients that
-/// return direct URLs.
+/// [AudioStreamSource] through youtube_explode_dart.
+///
+/// The clients are asked one at a time and the first with audio wins, so a
+/// song costs one player request (plus youtube_explode_dart's own check of
+/// the first URL), not one per client. No watch page is fetched: these
+/// clients give direct URLs.
+///
+/// Clients: as yt-dlp's (2026-12). `IOS_PRODUCER` gives AAC that downloads
+/// in full without a PO token, `VISIONOS` all formats. The `IOS`, `ANDROID`
+/// and `ANDROID_VR` clients now want a PO token for their stream URLs:
+/// YouTube serves the first megabyte, then answers 403.
 class ExplodeStreamSource implements AudioStreamSource {
-  ExplodeStreamSource([yt.YoutubeExplode? client])
-      : _yt = client ?? yt.YoutubeExplode();
+  ExplodeStreamSource(
+      [yt.YoutubeExplode? client, List<yt.YoutubeApiClient>? clients])
+      : _yt = client ?? yt.YoutubeExplode(),
+        clients = clients ?? defaultClients;
   final yt.YoutubeExplode _yt;
+  final List<yt.YoutubeApiClient> clients;
+
+  static const _player =
+      'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+
+  static const iosProducer = yt.YoutubeApiClient({
+    'context': {
+      'client': {
+        'clientName': 'IOS_PRODUCER',
+        'clientVersion': '0.147.945',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'userAgent': 'com.google.ios.youtubeproducer/0.147.945 '
+            '(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+        'hl': 'en',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+    },
+    'contentCheckOk': true,
+    'racyCheckOk': true,
+  }, _player);
+
+  static const visionOs = yt.YoutubeApiClient({
+    'context': {
+      'client': {
+        'clientName': 'VISIONOS',
+        'clientVersion': '1.02',
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
+        'userAgent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) '
+            'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 '
+            'Safari/605.1.15',
+        'osName': 'visionOS',
+        'osVersion': '26.5.23O471',
+        'hl': 'en',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+    },
+    'contentCheckOk': true,
+    'racyCheckOk': true,
+  }, _player);
+
+  static const defaultClients = [iosProducer, visionOs];
 
   void close() => _yt.close();
 
-  @override
-  Future<List<AudioStream>> audioStreams(String videoId) async {
-    try {
-      final manifest = await _yt.videos.streams.getManifest(videoId,
-          ytClients: [yt.YoutubeApiClient.ios, yt.YoutubeApiClient.androidVr]);
-      return [
-        for (final s in manifest.audioOnly)
-          if (s.container != yt.StreamContainer.m3u8)
-            AudioStream(
-              url: s.url,
-              container: s.container.name,
-              codec: s.audioCodec,
-              bitrate: s.bitrate.bitsPerSecond,
-              size: s.size.totalBytes,
-            ),
+  /// [clients] starting at [attempt] (a refused URL: another client first).
+  static List<T> rotate<T>(List<T> clients, int attempt) => [
+        for (var i = 0; i < clients.length; i++)
+          clients[(i + attempt) % clients.length],
       ];
-    } on Object catch (e) {
-      throw DownloadException(classifyExplodeError(e), '$e');
+
+  static String? _clientField(yt.YoutubeApiClient c, String name) {
+    final context = c.payload['context'];
+    final client =
+        context is Map<String, dynamic> ? context['client'] : null;
+    final value = client is Map<String, dynamic> ? client[name] : null;
+    return value is String ? value : null;
+  }
+
+  /// The User-Agent the client's stream URLs are fetched with.
+  static String? userAgentOf(yt.YoutubeApiClient c) =>
+      _clientField(c, 'userAgent');
+
+  @override
+  Future<List<AudioStream>> audioStreams(String videoId,
+      {int attempt = 0}) async {
+    final errors = <Object>[];
+    for (final c in rotate(clients, attempt)) {
+      try {
+        final manifest = await _yt.videos.streams
+            .getManifest(videoId, ytClients: [c], requireWatchPage: false);
+        final ua = userAgentOf(c);
+        final streams = [
+          for (final s in manifest.audioOnly)
+            if (s.container != yt.StreamContainer.m3u8)
+              AudioStream(
+                url: s.url,
+                container: s.container.name,
+                codec: s.audioCodec,
+                bitrate: s.bitrate.bitsPerSecond,
+                size: s.size.totalBytes,
+                tag: s.tag,
+                headers: {'User-Agent': ?ua},
+              ),
+        ];
+        if (streams.isNotEmpty) return streams;
+      } on Object catch (e) {
+        _log.info(
+            '$videoId: no streams from ${_clientField(c, 'clientName')}: $e');
+        errors.add(e);
+        // Rate-limited: asking the next client would only make it worse.
+        if (_isRateLimit(e)) break;
+      }
     }
+    if (errors.isEmpty) return const [];
+    throw DownloadException(combineErrorKinds(errors), '${errors.last}');
   }
 }
 
+bool _isRateLimit(Object e) =>
+    e is yt.RequestLimitExceededException ||
+    (e is DownloadException && e.kind == DownloadErrorKind.botCheck);
+
+/// What the clients' errors together mean: a rate limit anywhere is one;
+/// the same answer from every client is that answer; a network error may
+/// pass; anything else mixed is a failure (retried later).
+DownloadErrorKind combineErrorKinds(List<Object> errors) {
+  final kinds = errors.map(classifyExplodeError).toList();
+  if (errors.any(_isRateLimit)) return DownloadErrorKind.botCheck;
+  if (kinds.toSet().length == 1) return kinds.first;
+  if (kinds.contains(DownloadErrorKind.network)) return DownloadErrorKind.network;
+  return DownloadErrorKind.failed;
+}
+
 /// What a youtube_explode_dart error means for the queue.
+///
+/// A bot check only for a real rate limit (429,
+/// [yt.RequestLimitExceededException]) or YouTube's own "confirm you're not
+/// a bot". An age gate ("confirm your age") is unavailable: waiting does
+/// not help.
 DownloadErrorKind classifyExplodeError(Object e) {
   if (e is DownloadException) return e.kind;
   if (e is yt.RequestLimitExceededException) return DownloadErrorKind.botCheck;
+  if (e is IOException || e is TimeoutException) return DownloadErrorKind.network;
+  final text = '$e'.toLowerCase().replaceAll('\u2019', "'");
+  if (text.contains('confirm your age') ||
+      text.contains('age-restricted') ||
+      text.contains('age restricted') ||
+      text.contains('inappropriate for some users')) {
+    return DownloadErrorKind.unavailable;
+  }
+  if (text.contains('not a bot') ||
+      text.contains('http error 429') ||
+      text.contains('too many requests')) {
+    return DownloadErrorKind.botCheck;
+  }
   if (e is yt.TransientFailureException) return DownloadErrorKind.network;
   if (e is yt.VideoUnavailableException ||
       e is yt.VideoRequiresPurchaseException ||
       e is yt.VideoUnplayableException) {
-    final text = '$e'.toLowerCase();
-    if (text.contains('bot') || text.contains('sign in to confirm')) {
-      return DownloadErrorKind.botCheck;
-    }
     return DownloadErrorKind.unavailable;
-  }
-  if (e is IOException || e is TimeoutException) return DownloadErrorKind.network;
-  final text = '$e'.toLowerCase();
-  if (text.contains('confirm you') || text.contains('bot')) {
-    return DownloadErrorKind.botCheck;
   }
   return DownloadErrorKind.failed;
 }
