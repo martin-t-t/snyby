@@ -35,6 +35,8 @@ class DeviceSong extends SongFacts {
     super.durationMs,
   });
 
+  final String persistentId;
+
   /// A song as `snyby/media_library` `songs` gives it; null when it is not
   /// one (no id, no title).
   static DeviceSong? fromMap(Object? raw) {

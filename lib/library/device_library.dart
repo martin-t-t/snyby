@@ -194,8 +194,8 @@ class DeviceLibrary {
       .get();
 
   /// Matches in force (and [and]), with their track.
-  JoinedSelectStatement<$DeviceLibraryMatchesTable, DeviceLibraryMatch>
-      _liveQuery([Expression<bool>? and]) {
+  JoinedSelectStatement<HasResultSet, dynamic> _liveQuery(
+      [Expression<bool>? and]) {
     final t = db.tracks;
     final live = _m.neverMatch.equals(false) &
         _m.persistentId.isNotNull() &
