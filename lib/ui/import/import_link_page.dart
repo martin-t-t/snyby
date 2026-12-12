@@ -127,6 +127,11 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
       }
       final pl = await _imports.confirm(r, name: _name.text.trim());
       if (!mounted) return;
+      // The Import tab keeps this page: leave it ready for the next one.
+      setState(() {
+        _step = null;
+        _review = null;
+      });
       context.go('/library/playlist/${pl.id}');
     } on Object catch (e) {
       _fail('Import failed: $e');

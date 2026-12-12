@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../anime/anime_links.dart';
 import '../../anime/anime_providers.dart';
 import '../../anime/release_name.dart';
+import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
@@ -132,22 +133,40 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
     _read(path);
   }
 
+  /// True while [_add] runs: a double click adds one download, not two.
+  bool _adding = false;
+  String? _addError;
+
   Future<void> _add() async {
     final g = _guess;
     final eps = parseEpisodes(_episodes.text);
-    if (g == null || _show == null || eps == null) return;
+    if (_adding || g == null || _show == null || eps == null) return;
+    setState(() {
+      _adding = true;
+      _addError = null;
+    });
     final shows = ref.read(watchingProvider).value ?? const [];
     final show = shows.where((s) => s.mediaId == _show).firstOrNull;
-    await ref.read(episodeRepoProvider).addRequest(
-          kind: g.kind,
-          link: g.link,
-          title: g.name.isNotEmpty
-              ? g.name
-              : '${show?.title ?? 'Episode'} · ${_episodes.text.trim()}',
-          mediaId: _show,
-          episodes: eps,
-          runBy: await newRequestRunBy(ref),
-        );
+    try {
+      await ref.read(episodeRepoProvider).addRequest(
+            kind: g.kind,
+            link: g.link,
+            title: g.name.isNotEmpty
+                ? g.name
+                : '${show?.title ?? 'Episode'} · ${_episodes.text.trim()}',
+            mediaId: _show,
+            episodes: eps,
+            runBy: await newRequestRunBy(ref),
+          );
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() {
+          _adding = false;
+          _addError = 'Could not add it: $e';
+        });
+      }
+      return;
+    }
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -218,11 +237,13 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
         ),
       ),
       actions: [
+        if (_addError != null)
+          Text(_addError!, style: const TextStyle(color: Uv.error)),
         TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel')),
         FilledButton(
-            onPressed: ready ? () => unawaited(_add()) : null,
+            onPressed: ready && !_adding ? () => unawaited(_add()) : null,
             child: const Text('Download')),
       ],
     );
