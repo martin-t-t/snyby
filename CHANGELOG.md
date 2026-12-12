@@ -3,6 +3,15 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.3 — 12 December 2026
+- Security: a device unpaired and then trusted again elsewhere with a new key is not accepted with its old one: pair it again in person. A device pretending on the network to be one of yours no longer changes where SnyBy looks for it.
+- Release feeds and nyaa search keep only web and magnet links; a feed or search that is slow or too large stops after a minute instead of holding up the next checks.
+- iPhone downloads from a link stop with a message after a minute without data, and never grow past their announced size.
+- Episodes downloaded on the iPhone are still found after SnyBy is updated, instead of disappearing from the list. A second file with the same episode name is saved as "(2)" instead of replacing the first.
+- The player finds songs again after their file was renamed or moved (new tags, readable names), and skips one that is gone. With crossfade on, a song that won't open is skipped instead of leaving silence.
+- On the PC, the same folder spelled with other capitals no longer adds songs twice.
+- Import and the Anime folders show why they stopped when something goes wrong.
+
 ## 0.8.2 — 12 December 2026
 - Security: a paired device can no longer read files on your PC or delete folders through the sync. Each device alone records its own episode files, only videos are ever sent or removed as episodes, and a download's name can't point outside its folder.
 - Security: a torrent naming a file outside its folder is refused on the iPhone, and a .torrent on a network share is not opened.
