@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +8,7 @@ import 'package:dtorrent_task_v2/dtorrent_task_v2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:snyby/anime/phone_torrent_engine.dart';
+import 'package:snyby/anime/tracker_announce.dart';
 
 String _s(String v) => '${utf8.encode(v).length}:$v';
 
@@ -39,14 +41,28 @@ Uint8List _batch() => (BytesBuilder()
 class _FakeTask implements TorrentTask {
   bool started = false, stopped = false;
   final priorities = <Map<int, FilePriority>>[];
-  final announced = <Uri>[];
+  final peers = <String>[];
   int connected = 0, known = 0;
 
+  /// Holds start() back until the test completes [pending] (made in
+  /// start, so in the engine's zone, as the real engine's future is).
+  bool hold = false;
+  Completer<Map<dynamic, dynamic>>? pending;
+
   @override
-  Future<Map<dynamic, dynamic>> start() async {
+  Future<Map<dynamic, dynamic>> start() {
     started = true;
-    return {};
+    if (!hold) return Future.value({'tcp_socket': 50123});
+    return (pending = Completer()).future;
   }
+
+  @override
+  void addPeer(CompactAddress address, PeerSource source,
+          {PeerType? type, Socket? socket}) =>
+      peers.add('${address.address.address}:${address.port} ${source.name}');
+
+  @override
+  int? get downloaded => 0;
 
   @override
   Future<dynamic> stop() async => stopped = true;
@@ -54,9 +70,6 @@ class _FakeTask implements TorrentTask {
   @override
   void setFilePriorities(Map<int, FilePriority> priorities) =>
       this.priorities.add(priorities);
-
-  @override
-  void startAnnounceUrl(Uri url, Uint8List infoHash) => announced.add(url);
 
   @override
   int get connectedPeersNumber => connected;
@@ -136,16 +149,25 @@ void main() {
     late Directory tmp;
     late PhoneTorrentEngine engine;
     late List<_FakeTask> tasks;
+    late List<TorrentModel> models;
     late DateTime now;
+    late List<(Uri, AnnounceRequest)> asked;
+    late Map<String, Object> replies;
+    late _FakeTask Function() nextTask;
 
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('snyby_peers_');
       tasks = [];
+      models = [];
+      asked = [];
+      replies = {};
+      nextTask = _FakeTask.new;
       now = DateTime(2026, 12, 12, 10);
       engine = PhoneTorrentEngine(
         metadataCache: p.join(tmp.path, 'meta'),
         newTask: (model, dir) {
-          final t = _FakeTask();
+          models.add(model);
+          final t = nextTask();
           tasks.add(t);
           return t;
         },
@@ -155,12 +177,24 @@ void main() {
           Uri.parse('http://127.0.0.1:1/announce'),
         ],
         now: () => now,
+        announce: (t, r) async {
+          asked.add((t, r));
+          final reply = replies['$t'];
+          if (reply is AnnounceReply) return reply;
+          throw TrackerError('${reply ?? 'no answer'}');
+        },
       );
     });
     tearDown(() async {
       await engine.close();
       await tmp.delete(recursive: true);
     });
+
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
 
     Future<String> startEpisode2() async {
       final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
@@ -169,12 +203,18 @@ void main() {
       for (var i = 0; i < 50 && (tasks.isEmpty || !tasks.single.started); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
-      await Future<void>.delayed(Duration.zero);
+      await settle();
       return gid;
     }
 
-    test('asks the public trackers besides its own, and only the chosen '
-        'file', () async {
+    final peer = AnnounceReply(peers: [
+      (address: InternetAddress('10.0.0.7'), port: 51413),
+      (address: InternetAddress('10.0.0.8'), port: 6881),
+    ], seeders: 3, leechers: 1, interval: 1800);
+
+    test('asks every tracker itself, once each, under the true hash, and '
+        'hands the peers to the engine', () async {
+      replies['udp://tracker.example:1337/announce'] = peer;
       await startEpisode2();
       final t = tasks.single;
       expect(t.priorities.single, {
@@ -182,28 +222,54 @@ void main() {
         1: FilePriority.normal,
         2: FilePriority.skip,
       });
-      // Its own tracker is asked by the engine itself: not twice.
-      expect(t.announced, [Uri.parse('udp://tracker.example:1337/announce')]);
+      // The torrent's own tracker and the public ones, each once.
+      expect(asked.map((a) => '${a.$1}'), [
+        'http://127.0.0.1:1/announce',
+        'udp://tracker.example:1337/announce',
+      ]);
+      final r = asked.first.$2;
+      expect(r.infoHash, sha1.convert(_batchInfo()).bytes);
+      expect(r.port, 50123);
+      expect(r.left, 20); // the chosen file only
+      expect(r.peerId.length, 20);
+      expect(r.started, isTrue);
+      expect(t.peers, ['10.0.0.7:51413 tracker', '10.0.0.8:6881 tracker']);
+      expect(models.single.infoHashBuffer, sha1.convert(_batchInfo()).bytes);
     });
 
-    test('starts the torrent under its true info hash', () async {
-      final models = <TorrentModel>[];
-      final e2 = PhoneTorrentEngine(
-        metadataCache: p.join(tmp.path, 'meta2'),
-        newTask: (model, dir) {
-          models.add(model);
-          final t = _FakeTask();
-          tasks.add(t);
-          return t;
-        },
-      );
-      final gid = await e2.addTorrent(_batch(), {'dir': tmp.path});
-      await e2.unpause(gid);
-      for (var i = 0; i < 50 && models.isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
-      expect(models.single.infoHashBuffer, sha1.convert(_batchInfo()).bytes);
-      await e2.close();
+    test('peers found before the engine is up wait for it', () async {
+      replies['udp://tracker.example:1337/announce'] = peer;
+      final slow = _FakeTask()..hold = true;
+      nextTask = () => slow;
+      final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
+      await engine.unpause(gid);
+      // Trackers are asked after 5 s even though the engine isn't up.
+      await Future<void>.delayed(const Duration(milliseconds: 5100));
+      expect(asked, hasLength(2));
+      expect(asked.first.$2.port, 6881);
+      expect(slow.peers, isEmpty);
+      var st = await engine.tellStatus(gid);
+      expect(st.status, 'active');
+      expect(st.note, startsWith('starting · 1 of 2 trackers answered, '
+          '2 peers'));
+      slow.pending!.complete({'tcp_socket': 40000});
+      await settle();
+      expect(slow.peers, hasLength(2));
+      st = await engine.tellStatus(gid);
+      expect(st.note, 'looking for peers · 1 of 2 trackers answered, 2 peers');
+    });
+
+    test('an engine that fails to start says why', () async {
+      final bad = _FakeTask()..hold = true;
+      nextTask = () => bad;
+      final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
+      await engine.unpause(gid);
+      await settle();
+      bad.pending!.completeError(const SocketException('no route'));
+      await settle();
+      final st = await engine.tellStatus(gid);
+      expect(st.status, 'error');
+      expect(st.errorMessage, contains('no route'));
     });
 
     test('stops the torrent once removed', () async {
@@ -214,17 +280,20 @@ void main() {
       expect(t.stopped, isTrue);
     });
 
-    test('says so when no peer answers after a minute', () async {
+    test('says what the trackers answered while no peer answers', () async {
+      replies['http://127.0.0.1:1/announce'] = 'HTTP 503';
       final gid = await startEpisode2();
       final t = tasks.single;
       var st = await engine.tellStatus(gid);
       expect(st.status, 'active');
-      expect(st.note, isNull);
+      expect(st.note,
+          'looking for peers · 0 of 2 trackers answered, 0 peers');
 
       now = now.add(const Duration(seconds: 61));
       st = await engine.tellStatus(gid);
       expect(st.status, 'active');
-      expect(st.note, noPeersNote);
+      expect(st.note,
+          '$noPeersNote · 0 of 2 trackers answered, 0 peers');
 
       t.known = 4;
       st = await engine.tellStatus(gid);
@@ -237,7 +306,7 @@ void main() {
 
       t.connected = 0;
       st = await engine.tellStatus(gid);
-      expect(st.note, 'no peers right now — still looking');
+      expect(st.note, startsWith('no peers right now — still looking'));
     });
 
     test('a waiting torrent has no note', () async {

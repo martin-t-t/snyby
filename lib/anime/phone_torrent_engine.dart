@@ -9,6 +9,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import 'aria2.dart';
+import 'tracker_announce.dart';
 
 final _log = Logger('anime.phone');
 
@@ -31,12 +32,14 @@ class PhoneTorrentEngine implements TorrentEngine {
     Duration peerWait = const Duration(seconds: 60),
     List<Uri>? publicTrackers,
     DateTime Function()? now,
+    Announce? announce,
   })  : _http = http ?? HttpClient.new,
         _setup = _Setup(
           newTask: newTask ?? TorrentTask.newTask,
           peerWait: peerWait,
           publicTrackers: publicTrackers ?? defaultPublicTrackers,
           now: now ?? DateTime.now,
+          announce: announce ?? announceTo,
         ) {
     MetadataDownloader.setCacheDirectory(metadataCache);
   }
@@ -183,12 +186,28 @@ class _Setup {
     required this.peerWait,
     required this.publicTrackers,
     required this.now,
+    required this.announce,
   });
   final TorrentTask Function(TorrentModel model, String dir) newTask;
   final Duration peerWait;
   final List<Uri> publicTrackers;
   final DateTime Function() now;
+  final Announce announce;
 }
+
+/// How often a running torrent writes how it's doing to the log.
+const _diagEvery = Duration(seconds: 30);
+
+/// "2 of 7 trackers answered, 41 peers".
+String trackerSummary(TrackerAnnouncer? a) => a == null
+    ? 'no tracker asked yet'
+    : '${a.answered} of ${a.trackers.length} trackers answered, '
+        '${a.peers} peers';
+
+/// The first 20 bytes: what trackers know a torrent by (v2 hashes are
+/// truncated, as in BEP 52).
+Uint8List _trackerHash(Uint8List hash) =>
+    hash.length > 20 ? Uint8List.sublistView(hash, 0, 20) : hash;
 
 /// A `.torrent` read with its true info hash.
 ///
@@ -325,6 +344,7 @@ class _MagnetJob extends _Job {
   _TorrentJob? _became;
   String? _error;
   final DateTime _since;
+  TrackerAnnouncer? _announcer;
 
   /// How long peers have to send a magnet's file list.
   static const metadataTimeout = Duration(minutes: 4);
@@ -349,6 +369,29 @@ class _MagnetJob extends _Job {
       return;
     }
     _md = md;
+    final hash = _trackerHash(magnet.infoHash);
+    final label = 'magnet ${magnet.infoHashString.toLowerCase()}';
+    _log.info('$label: looking for its file list');
+    final peerId = newPeerId();
+    final announcer = _announcer = TrackerAnnouncer(
+      trackers: extraTrackers(const [], magnet.trackers, setup.publicTrackers),
+      label: label,
+      announce: setup.announce,
+      request: () => AnnounceRequest(
+          infoHash: hash, peerId: peerId, port: 6881, left: 1),
+      onPeers: (peers) {
+        if (_md == null || _became != null) return;
+        for (final p in peers) {
+          try {
+            md.addNewPeerAddress(
+                CompactAddress(p.address, p.port), PeerSource.tracker);
+          } on Object catch (e) {
+            _log.fine('$label: peer ${p.address.address}: $e');
+          }
+        }
+      },
+    );
+    announcer.start();
     md.createListener()
       ..on<MetaDataDownloadComplete>((e) {
         try {
@@ -358,9 +401,11 @@ class _MagnetJob extends _Job {
               TorrentParser.parseFromMap(<String, dynamic>{'info': info}),
               bytes);
           _became = _TorrentJob(model, dir, setup, trackers: magnet.trackers);
+          _log.info('$label: file list received');
         } on Object catch (err) {
           _error = 'The file list from peers could not be read: $err';
         }
+        announcer.stop();
         unawaited(md.stop());
       })
       ..on<MetaDataDownloadFailed>((e) => _error = e.error);
@@ -385,14 +430,19 @@ class _MagnetJob extends _Job {
       status: _error != null ? 'error' : 'active',
       errorMessage: _error,
       connections: peers,
-      note: _error == null && peers == 0 && waited >= setup.peerWait
-          ? noPeersNote
+      note: _error == null && peers == 0
+          ? waited >= setup.peerWait
+              ? '$noPeersNote · ${trackerSummary(_announcer)}'
+              : 'looking for peers · ${trackerSummary(_announcer)}'
           : null,
     );
   }
 
   @override
-  Future<void> stop() async => _md?.stop();
+  Future<void> stop() async {
+    _announcer?.stop();
+    await _md?.stop();
+  }
 }
 
 /// The first of a torrent's [name] and file [paths] that would reach
@@ -412,6 +462,12 @@ String? unsafeTorrentPath(String name, Iterable<String> paths) {
   return null;
 }
 
+/// The engine's start failed with [error].
+class _Failed {
+  const _Failed(this.error);
+  final Object error;
+}
+
 /// A torrent whose files are known: paused until [begin], then
 /// downloading the [selected] files only.
 class _TorrentJob extends _Job {
@@ -426,6 +482,21 @@ class _TorrentJob extends _Job {
   /// When the engine started, and whether a peer ever connected.
   DateTime? _startedAt;
   bool _hadPeer = false;
+
+  TrackerAnnouncer? _announcer;
+  final _peerId = newPeerId();
+
+  /// The engine's listening port, once it has started.
+  int _port = 0;
+
+  /// Peers named by trackers before the engine could take them.
+  final _pending = <PeerAddress>[];
+
+  /// The zone the engine runs in: its stray errors are logged there.
+  Zone? _zone;
+  bool _engineUp = false;
+  DateTime? _lastDiag;
+  int _strayErrors = 0;
 
   /// 0-based; all files until chosen.
   Set<int>? selected;
@@ -446,6 +517,9 @@ class _TorrentJob extends _Job {
     _starting = true;
     unawaited(begin()
         .timeout(startTimeout, onTimeout: () {
+          _announcer?.stop();
+          _log.info('${model.name}: the engine did not start in '
+              '${startTimeout.inSeconds} s');
           _error ??= 'The torrent did not start on this iPhone within '
               '${startTimeout.inSeconds} s. Try again, or let your PC '
               'download it.';
@@ -463,47 +537,158 @@ class _TorrentJob extends _Job {
           'it is not downloaded.';
       return;
     }
+    final TorrentTask task;
     try {
-      final task = setup.newTask(model, dir);
-      _task = task;
-      // Asks the torrent's own trackers.
-      await task.start();
-      if (!identical(_task, task)) return; // stopped meanwhile
-      _startedAt = setup.now();
+      task = setup.newTask(model, dir);
+    } on Object catch (e) {
+      _error = 'The download could not start: $e';
+      return;
+    }
+    _task = task;
+    final all =
+        extraTrackers(const [], [...model.announces, ...trackers],
+            setup.publicTrackers);
+    _log.info('${model.name}: starting, info hash ${model.infoHash}, '
+        '${all.length} trackers');
+    final announcer = _announcer = TrackerAnnouncer(
+      trackers: all,
+      label: model.name,
+      announce: setup.announce,
+      request: () => AnnounceRequest(
+        infoHash: _trackerHash(model.infoHashBuffer),
+        peerId: _peerId,
+        port: _port > 0 ? _port : 6881,
+        left: _left(),
+      ),
+      onPeers: (peers) {
+        _pending.addAll(peers);
+        _feed();
+      },
+    );
+    // The engine runs in its own zone: what it lets slip (iOS refuses
+    // multicast, so its UPnP and LSD sends fail) is logged, not "uncaught".
+    final started = Completer<Object?>();
+    final t0 = setup.now();
+    runZonedGuarded(() {
+      _zone = Zone.current;
+      task.start().then((m) {
+        if (!started.isCompleted) started.complete(m['tcp_socket']);
+      }, onError: (Object e) {
+        if (!started.isCompleted) started.complete(_Failed(e));
+      });
+    }, (e, st) {
+      final n = ++_strayErrors;
+      if (n <= 5) {
+        _log.info('${model.name}: engine error (ignored): $e');
+      } else {
+        _log.fine('${model.name}: engine error (ignored): $e');
+      }
+    });
+    // Trackers don't wait for the engine: if it's slow to start (port
+    // mapping, DHT routers), they're asked anyway after a few seconds.
+    final early = Timer(const Duration(seconds: 5), () {
+      if (identical(_task, task) && !_done) announcer.start();
+    });
+    final outcome = await started.future;
+    if (!identical(_task, task)) {
+      early.cancel();
+      announcer.stop();
+      return; // stopped meanwhile
+    }
+    final ms = setup.now().difference(t0).inMilliseconds;
+    if (outcome is _Failed) {
+      early.cancel();
+      announcer.stop();
+      _log.info('${model.name}: the engine did not start: ${outcome.error}');
+      _error = 'The download could not start: ${outcome.error}';
+      return;
+    }
+    _port = outcome is int ? outcome : 0;
+    _engineUp = true;
+    _startedAt = setup.now();
+    _log.info('${model.name}: engine started in $ms ms, port $_port');
+    if (early.isActive) {
+      early.cancel();
+      announcer.start();
+    }
+    try {
       task.setFilePriorities({
         for (var i = 0; i < model.files.length; i++)
           i: _wants(i) ? FilePriority.normal : FilePriority.skip
       });
       task.pieceManager?.pieceSelector
           .setSkippedPieces(piecesToSkip(model, _wants));
-      for (final t
-          in extraTrackers(model.announces, trackers, setup.publicTrackers)) {
-        try {
-          task.startAnnounceUrl(t, model.infoHashBuffer);
-        } on Object catch (e) {
-          _log.fine('tracker $t: $e');
-        }
-      }
     } on Object catch (e) {
-      _error = 'The download could not start: $e';
+      _log.info('${model.name}: choosing files: $e');
     }
+    _feed();
   }
 
-  /// Why nothing moves, when no peer answers after a while.
+  /// Bytes still wanted.
+  int _left() {
+    var n = 0;
+    for (var i = 0; i < model.files.length; i++) {
+      if (_wants(i)) n += model.files[i].length;
+    }
+    final got = _task?.downloaded ?? 0;
+    return n - got > 0 ? n - got : 0;
+  }
+
+  /// Hands the trackers' peers to the engine, once it can take them.
+  void _feed() {
+    final task = _task;
+    if (task == null || !_engineUp || _pending.isEmpty) return;
+    final peers = [..._pending];
+    _pending.clear();
+    void add() {
+      for (final p in peers) {
+        try {
+          task.addPeer(CompactAddress(p.address, p.port), PeerSource.tracker);
+        } on Object catch (e) {
+          _log.fine('${model.name}: peer ${p.address.address}: $e');
+        }
+      }
+    }
+
+    final zone = _zone;
+    zone == null ? add() : zone.run(add);
+  }
+
+  /// Every [_diagEvery], a line in the log on how it's doing.
+  void _diagnose(TorrentTask task, int done, int total) {
+    final now = setup.now();
+    final last = _lastDiag;
+    if (last != null && now.difference(last) < _diagEvery) return;
+    _lastDiag = now;
+    if (last == null) return; // the first one after 30 s
+    _log.info('${model.name}: peers known ${task.allPeersNumber}, '
+        'connected ${task.connectedPeersNumber}, '
+        'seeders ${task.seederNumber}, '
+        '${(done / 1048576).toStringAsFixed(1)} of '
+        '${(total / 1048576).toStringAsFixed(1)} MB, '
+        '↓ ${(task.currentDownloadSpeed * 1000 / 1024).round()} KB/s, '
+        '${trackerSummary(_announcer)}');
+  }
+
+  /// Why nothing moves, while no peer is connected.
   String? _note(TorrentTask? task) {
-    final since = _startedAt;
-    if (task == null || since == null || _done || _error != null) return null;
+    if (task == null || _done || _error != null) return null;
     if (task.connectedPeersNumber > 0) {
       _hadPeer = true;
       return null;
     }
-    if (setup.now().difference(since) < setup.peerWait) return null;
-    if (_hadPeer) return 'no peers right now — still looking';
+    final asked = trackerSummary(_announcer);
+    final since = _startedAt;
+    if (since == null) return 'starting · $asked';
+    if (_hadPeer) return 'no peers right now — still looking · $asked';
+    if (setup.now().difference(since) < setup.peerWait) {
+      return 'looking for peers · $asked';
+    }
     final known = task.allPeersNumber;
     return known == 0
-        ? noPeersNote
+        ? '$noPeersNote · $asked'
         : '$known peers found but none answers on this iPhone network — '
-            'let your PC download it';
+            'let your PC download it · $asked';
   }
 
   /// Bytes of file [i] whose pieces are complete.
@@ -552,11 +737,14 @@ class _TorrentJob extends _Job {
           completedLength: got,
           selected: want));
     }
+    if (task != null && _engineUp && !_done) _diagnose(task, done, total);
     if (task != null && !_done && total > 0 && done >= total) {
       // Whole: stop now (no seeding on the iPhone), so the files are
       // closed before they're moved.
       _done = true;
       _task = null;
+      _announcer?.stop();
+      _log.info('${model.name}: done');
       try {
         await task.stop().timeout(PhoneTorrentEngine.stopTimeout);
       } on Object catch (e) {
@@ -590,7 +778,11 @@ class _TorrentJob extends _Job {
   Future<void> stop() async {
     final task = _task;
     _task = null;
-    await task?.stop();
+    _announcer?.stop();
+    final zone = _zone;
+    if (task == null) return;
+    // In the engine's zone, so its stray errors while stopping stay quiet.
+    await (zone == null ? task.stop() : zone.run(task.stop));
   }
 }
 
