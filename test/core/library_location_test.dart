@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:snyby/core/hashing.dart';
 import 'package:snyby/core/library_location.dart';
 
 void main() {
@@ -114,5 +115,102 @@ void main() {
         renamed: again);
     expect(again, isEmpty);
     expect(File(p.join(to, 'Ado', 'Single (3).mp3')).existsSync(), isFalse);
+  });
+
+  group('a move cut short, then run again', () {
+    late String from;
+    late String to;
+    File one(String root, String rel, String content) =>
+        File(p.joinAll([root, ...rel.split('/')]))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+    String read(String root, String rel) =>
+        File(p.joinAll([root, ...rel.split('/')])).readAsStringSync();
+    const owned = ['Ado/Single.mp3', 'Ado/Usseewa.mp3'];
+
+    setUp(() {
+      from = p.join(tmp.path, 'from');
+      to = p.join(tmp.path, 'to');
+      one(from, 'Ado/Single.mp3', 'ours');
+      one(from, 'Ado/Usseewa.mp3', 'second');
+      // The user's own, different file, at the same place in the new folder.
+      one(to, 'Ado/Single.mp3', "the user's own");
+    });
+
+    // Moves until [stopAfter] readable files moved, then "crashes".
+    Future<void> interrupted({File? journal, int stopAfter = 1}) async {
+      await expectLater(
+          moveStore(from, to, owned: owned, journal: journal,
+              onProgress: (done, total) {
+            if (done == stopAfter) throw const FileSystemException('crash');
+          }),
+          throwsA(isA<FileSystemException>()));
+      // The clash was moved as "(2)"; the other file not yet.
+      expect(read(to, 'Ado/Single (2).mp3'), 'ours');
+      expect(File(p.join(from, 'Ado', 'Usseewa.mp3')).existsSync(), isTrue);
+    }
+
+    test('the journal keeps the "(2)" rename', () async {
+      final journal = File(p.join(tmp.path, 'support', 'move.journal'));
+      await interrupted(journal: journal);
+
+      final renamed = <String, String>{};
+      await moveStore(from, to,
+          owned: owned, journal: journal, renamed: renamed);
+      expect(renamed, {'Ado/Single.mp3': 'Ado/Single (2).mp3'});
+      expect(read(to, 'Ado/Single.mp3'), "the user's own");
+      expect(read(to, 'Ado/Usseewa.mp3'), 'second');
+    });
+
+    test('without a journal entry, the content hash finds the file',
+        () async {
+      await interrupted();
+      final hashes = {
+        'Ado/Single.mp3':
+            await sha256File(p.join(to, 'Ado', 'Single (2).mp3')),
+        'Ado/Usseewa.mp3':
+            await sha256File(p.join(from, 'Ado', 'Usseewa.mp3')),
+      };
+      final renamed = <String, String>{};
+      await moveStore(from, to,
+          owned: owned, hashes: hashes, renamed: renamed);
+      expect(renamed, {'Ado/Single.mp3': 'Ado/Single (2).mp3'});
+    });
+
+    test('a journal line cut by the crash is skipped', () async {
+      final journal = File(p.join(tmp.path, 'support', 'move.journal'));
+      await interrupted(journal: journal);
+      journal.writeAsStringSync('["Ado/Usse', mode: FileMode.append);
+
+      final renamed = <String, String>{};
+      await moveStore(from, to,
+          owned: owned, journal: journal, renamed: renamed);
+      expect(renamed, {'Ado/Single.mp3': 'Ado/Single (2).mp3'});
+      expect(read(to, 'Ado/Usseewa.mp3'), 'second');
+      // Still readable for a third run.
+      final again = <String, String>{};
+      await moveStore(from, to,
+          owned: owned, journal: journal, renamed: again);
+      expect(again, {'Ado/Single.mp3': 'Ado/Single (2).mp3'});
+    });
+
+    test("another move's journal is not used", () async {
+      final journal = File(p.join(tmp.path, 'support', 'move.journal'));
+      await interrupted(journal: journal);
+      final elsewhere = p.join(tmp.path, 'elsewhere');
+      one(from, 'Ado/Single.mp3', 'ours again');
+      final renamed = <String, String>{};
+      await moveStore(from, elsewhere,
+          owned: owned, journal: journal, renamed: renamed);
+      expect(renamed, isEmpty);
+      expect(read(elsewhere, 'Ado/Single.mp3'), 'ours again');
+    });
+  });
+
+  test('a chosen folder that is not there is not created', () async {
+    final gone = p.join(tmp.path, 'unplugged', 'Music');
+    expect(await libraryFolderUnavailable(gone), contains('not available'));
+    expect(Directory(gone).existsSync(), isFalse);
+    expect(await libraryFolderUnavailable(tmp.path), isNull);
   });
 }

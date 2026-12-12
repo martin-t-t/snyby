@@ -14,10 +14,17 @@ import '../widgets/uv_widgets.dart';
 /// Windows, before the library opens: asks where to keep the music the
 /// first time, and moves the files when the folder changed (Settings ›
 /// Library folder). Returns when the library can open.
+///
+/// A chosen folder that is not there (an unplugged drive) is not created
+/// again: the page says so, and offers to retry or to choose another one.
 Future<void> runLibrarySetupIfNeeded(String appSupport) async {
   final location = LibraryLocation(appSupport);
   final setting = await location.read();
-  if (setting.chosen && setting.moveFrom == null) return;
+  String? unavailable;
+  if (setting.chosen && setting.moveFrom == null) {
+    unavailable = await libraryFolderUnavailable(setting.root!);
+    if (unavailable == null) return;
+  }
   final done = Completer<void>();
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -27,7 +34,10 @@ Future<void> runLibrarySetupIfNeeded(String appSupport) async {
     home: LibrarySetupPage(
       location: location,
       initial: setting,
-      onDone: done.complete,
+      unavailable: unavailable,
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
     ),
   ));
   await done.future;
@@ -39,11 +49,16 @@ class LibrarySetupPage extends StatefulWidget {
     required this.location,
     required this.initial,
     required this.onDone,
+    this.unavailable,
     this.pickFolder,
   });
 
   final LibraryLocation location;
   final LibrarySetting initial;
+
+  /// Why the chosen folder ([initial]'s root) cannot be used now: it is not
+  /// there. Null when it can, or none was chosen yet.
+  final String? unavailable;
   final VoidCallback onDone;
 
   /// The folder picker (a fake in tests).
@@ -54,9 +69,15 @@ class LibrarySetupPage extends StatefulWidget {
 }
 
 class _LibrarySetupPageState extends State<LibrarySetupPage> {
-  late String _folder = LibraryLocation.defaultRoot();
-  String? _error;
+  late String _folder = widget.unavailable != null
+      ? widget.initial.root!
+      : LibraryLocation.defaultRoot();
+  late String? _error = widget.unavailable;
   bool _moving = false;
+
+  /// A button's work is under way: one at a time, and [_finish] only once.
+  bool _busy = false;
+  bool _finished = false;
   int _done = 0;
   int _total = 0;
 
@@ -68,6 +89,31 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
     final root = widget.initial.root;
     if (from != null && root != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _move(from, root));
+    }
+  }
+
+  void _finish() {
+    if (_finished) return;
+    _finished = true;
+    widget.onDone();
+  }
+
+  /// The chosen folder was not there: is it back?
+  bool get _retryOnly =>
+      widget.unavailable != null && p.equals(_folder, widget.initial.root!);
+
+  Future<void> _retry() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final error = await libraryFolderUnavailable(_folder);
+    if (!mounted) return;
+    if (error == null) {
+      _finish();
+    } else {
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
     }
   }
 
@@ -84,39 +130,72 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
   }
 
   Future<void> _confirm() async {
-    final error = await checkLibraryFolder(_folder);
-    if (!mounted) return;
-    if (error != null) {
-      setState(() => _error = error);
-      return;
-    }
-    // Music already in the old default folder (SnyBy before 0.4.1) moves.
-    final old = LibraryLocation.defaultRoot();
-    final hasOld = !p.equals(p.normalize(old), p.normalize(_folder)) &&
-        await Directory(p.join(old, 'objects')).exists();
-    await widget.location
-        .write(LibrarySetting(root: _folder, moveFrom: hasOld ? old : null));
-    if (hasOld) {
-      await _move(old, _folder);
-    } else {
-      widget.onDone();
+    // Set at once: a double click must not run this twice.
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final error = await checkLibraryFolder(_folder);
+      if (!mounted) return;
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
+      // Music already in the old default folder (SnyBy before 0.4.1) moves.
+      final old = LibraryLocation.defaultRoot();
+      final hasOld = !p.equals(p.normalize(old), p.normalize(_folder)) &&
+          await Directory(p.join(old, 'objects')).exists();
+      await widget.location.write(
+          LibrarySetting(root: _folder, moveFrom: hasOld ? old : null));
+      if (hasOld) {
+        await _move(old, _folder);
+      } else {
+        _finish();
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = 'SnyBy cannot use this folder: $e');
+    } finally {
+      if (mounted && !_finished) setState(() => _busy = false);
     }
   }
 
   Future<void> _move(String from, String to) async {
+    if (_moving) return;
     setState(() {
       _moving = true;
       _error = null;
     });
+    // An unplugged drive would look like a move done already (nothing to
+    // move), or get the music on whatever drive took its letter.
+    for (final dir in [from, to]) {
+      if (!await Directory(p.rootPrefix(p.absolute(dir))).exists()) {
+        if (mounted) {
+          setState(() {
+            _moving = false;
+            _error = 'The folder $dir is not available: plug the drive '
+                'back in and retry.';
+          });
+        }
+        return;
+      }
+    }
     // The library's own files: the database knows which files of the old
     // folder SnyBy saved (the user's own music there stays).
     final dbFile = File(p.join(widget.location.appSupport, 'snyby.db'));
-    var db = await dbFile.exists() ? AppDatabase.file(dbFile) : null;
+    AppDatabase? db;
     try {
+      db = await dbFile.exists() ? AppDatabase.file(dbFile) : null;
       final owned = db == null ? <String>[] : await storeFilePaths(db);
+      final hashes =
+          db == null ? <String, String>{} : await storeFileHashes(db);
       final renamed = <String, String>{};
-      await moveStore(from, to, owned: owned, renamed: renamed,
-          onProgress: (done, total) {
+      // Each file's new place is written down before it moves: a move
+      // that stops and starts again keeps its "(2)" renames.
+      final journal = widget.location.journal;
+      await moveStore(from, to,
+          owned: owned,
+          hashes: hashes,
+          renamed: renamed,
+          journal: journal, onProgress: (done, total) {
         if (mounted) {
           setState(() {
             _done = done;
@@ -131,7 +210,8 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
         db = null;
       }
       await widget.location.write(LibrarySetting(root: to));
-      widget.onDone();
+      if (await journal.exists()) await journal.delete();
+      _finish();
     } on Object catch (e) {
       // Nothing is lost: the move resumes at the next start or on retry.
       if (mounted) {
@@ -178,7 +258,7 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                       color: Uv.tint, borderRadius: BorderRadius.circular(10)),
-                  child: Text(widget.initial.root ?? _folder,
+                  child: Text(from != null ? widget.initial.root! : _folder,
                       style: const TextStyle(fontSize: 14, color: Uv.text)),
                 ),
                 if (_error != null)
@@ -191,13 +271,19 @@ class _LibrarySetupPageState extends State<LibrarySetupPage> {
                     children: [
                   if (from == null)
                     OutlinedButton(
-                        onPressed: _choose,
+                        onPressed: _busy ? null : _choose,
                         child: const Text('Choose another folder…')),
                   FilledButton(
-                    onPressed: from == null
-                        ? _confirm
-                        : () => _move(from, widget.initial.root!),
-                    child: Text(from == null ? 'Use this folder' : 'Try again'),
+                    onPressed: _busy
+                        ? null
+                        : from != null
+                            ? () => _move(from, widget.initial.root!)
+                            : _retryOnly
+                                ? _retry
+                                : _confirm,
+                    child: Text(from == null && !_retryOnly
+                        ? 'Use this folder'
+                        : 'Try again'),
                   ),
                 ]),
               ],

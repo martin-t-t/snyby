@@ -68,4 +68,79 @@ void main() {
     expect(saved!.moveFrom, isNull);
     expect(saved.root, to);
   });
+
+  testWidgets('a double click on "Use this folder" finishes once',
+      (tester) async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    var done = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: LibrarySetupPage(
+        location: loc,
+        initial: const LibrarySetting(),
+        onDone: () => done++,
+        pickFolder: () async => p.join(tmp.path, 'Music'),
+      ),
+    ));
+    await tester.tap(find.text('Choose another folder…'));
+    await settle(tester);
+    await tester.tap(find.text('Use this folder'));
+    await tester.tap(find.text('Use this folder'));
+    await settle(tester, until: () => done > 0);
+    await settle(tester);
+    expect(done, 1);
+  });
+
+  testWidgets('a chosen folder on an unplugged drive: retry, not created',
+      (tester) async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    final root = p.join(tmp.path, 'usb', 'Music');
+    final message = await tester.runAsync(() => libraryFolderUnavailable(root));
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: LibrarySetupPage(
+        location: loc,
+        initial: LibrarySetting(root: root),
+        unavailable: message,
+        onDone: () => done = true,
+      ),
+    ));
+    expect(find.textContaining('is not available: plug the drive back in'),
+        findsOneWidget);
+    expect(find.text('Use this folder'), findsNothing);
+
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(done, isFalse);
+    expect(Directory(root).existsSync(), isFalse);
+
+    // The drive is back.
+    Directory(root).createSync(recursive: true);
+    await tester.tap(find.text('Try again'));
+    await settle(tester, until: () => done);
+    expect(done, isTrue);
+  });
+
+  testWidgets('a chosen folder that is gone: another one can be chosen',
+      (tester) async {
+    final loc = LibraryLocation(p.join(tmp.path, 'support'));
+    final root = p.join(tmp.path, 'usb', 'Music');
+    final other = p.join(tmp.path, 'Other');
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: LibrarySetupPage(
+        location: loc,
+        initial: LibrarySetting(root: root),
+        unavailable: 'The music folder $root is not available',
+        onDone: () => done = true,
+        pickFolder: () async => other,
+      ),
+    ));
+    await tester.tap(find.text('Choose another folder…'));
+    await settle(tester);
+    await tester.tap(find.text('Use this folder'));
+    await settle(tester, until: () => done);
+    expect(done, isTrue);
+    expect((await tester.runAsync(loc.read))!.root, other);
+    expect(Directory(root).existsSync(), isFalse);
+  });
 }

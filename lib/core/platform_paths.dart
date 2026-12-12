@@ -30,14 +30,18 @@ class PlatformPaths {
   static Future<PlatformPaths> resolve() async {
     final support = (await getApplicationSupportDirectory()).path;
     final String root;
+    String? chosen;
     if (Platform.isWindows) {
       // Chosen on first start (LibrarySetup), else the old default.
-      root = (await LibraryLocation(support).read()).root ??
-          LibraryLocation.defaultRoot();
+      chosen = (await LibraryLocation(support).read()).root;
+      root = chosen ?? LibraryLocation.defaultRoot();
     } else {
       root = p.join((await getApplicationDocumentsDirectory()).path, 'SnyBy');
     }
-    await Directory(root).create(recursive: true);
+    // A folder the user chose is never created here: the setup checked it
+    // is there (an unplugged drive must not get an empty library on
+    // whatever drive takes its letter).
+    if (chosen == null) await Directory(root).create(recursive: true);
     if (Platform.isIOS) {
       await Directory(p.join(root, 'Inbox')).create(recursive: true);
     }
