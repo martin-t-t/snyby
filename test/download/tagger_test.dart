@@ -191,6 +191,51 @@ void main() {
           containsAllInOrder(['-i', p.join(job.path, 'cover.jpg')]));
     });
 
+    test('no catalog cover, or none fetched: the fallback one, squared',
+        () async {
+      for (final catalog in [null, 'https://lh3.googleusercontent.com/c']) {
+        final redirect = _RedirectFetcher(fetcher, server.port,
+            missing: {
+              '/c',
+              '/c=w1200-h1200-l90-rj',
+              '/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+            });
+        final audio = File(p.join(job.path, 'abc.m4a'))
+          ..writeAsStringSync('a');
+        final r = FakeRunner([ffmpegOk(), ffmpegOk()]);
+        await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect)
+            .tag(
+                audio,
+                SongTags(
+                    title: 'X',
+                    coverUrl: catalog,
+                    fallbackCoverUrl:
+                        'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'),
+                job);
+        expect(redirect.asked.map((u) => u.path).last,
+            '/vi/dQw4w9WgXcQ/hqdefault.jpg');
+        expect(r.calls.first.arguments, contains(startsWith('crop=')));
+        expect(r.calls.last.arguments,
+            containsAllInOrder(['-i', p.join(job.path, 'cover-square.jpg')]));
+      }
+    });
+
+    test('a catalog cover fetched: the fallback is not asked', () async {
+      final redirect = _RedirectFetcher(fetcher, server.port);
+      final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
+      final r = FakeRunner([ffmpegOk()]);
+      await CatalogTagger(r, () async => '/tools/ffmpeg.exe', redirect).tag(
+          audio,
+          const SongTags(
+              title: 'X',
+              coverUrl: 'https://lh3.googleusercontent.com/c',
+              fallbackCoverUrl:
+                  'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'),
+          job);
+      expect(redirect.asked.map((u) => u.host), ['lh3.googleusercontent.com']);
+      expect(r.calls.single.arguments, contains('attached_pic'));
+    });
+
     test('a cover from another host is never fetched', () async {
       final redirect = _RedirectFetcher(fetcher, server.port);
       final audio = File(p.join(job.path, 'abc.m4a'))..writeAsStringSync('a');
