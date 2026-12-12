@@ -314,7 +314,8 @@ void main() {
     expect(quits, 0);
   });
 
-  test('the downloads of earlier updates are deleted after a day', () async {
+  test('the downloads of earlier updates are deleted after a few minutes',
+      () async {
     final old = Directory('${tmp.path}${Platform.pathSeparator}snyby_update_1')
       ..createSync();
     final other = Directory('${tmp.path}${Platform.pathSeparator}other_1')
@@ -327,6 +328,19 @@ void main() {
     await service().checkIfDue();
     expect(old.existsSync(), isFalse);
     expect(other.existsSync(), isTrue);
+  });
+
+  test('one update at a time: a second install waits for the first',
+      () async {
+    final s = service();
+    final u = (await s.check())!;
+    final first = s.install(u);
+    final second = s.install(u);
+    expect(s.installing, isTrue);
+    await Future.wait([first, second]);
+    expect(launched, hasLength(1));
+    expect(quits, 1);
+    expect(s.installing, isFalse);
   });
 
   test('the portable zip does not install: it downloads', () async {

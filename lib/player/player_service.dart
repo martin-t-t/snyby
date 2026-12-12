@@ -683,7 +683,14 @@ class PlayerService {
     await stats.onCompleted();
   }
 
-  Future<void> dispose() async {
+  Future<void>? _disposing;
+
+  /// Saves the queue and frees the player. Safe to call more than once
+  /// (the tray's quit and the update's quit both do): later calls wait for
+  /// the first.
+  Future<void> dispose() => _disposing ??= _dispose();
+
+  Future<void> _dispose() async {
     await stats.stop();
     await _persist();
     for (final s in _subs) {

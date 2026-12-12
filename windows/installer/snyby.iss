@@ -12,6 +12,8 @@
 [Setup]
 ; Never change: Windows knows the installed app by this id.
 AppId={{6F2B8E1C-3D4A-4C5B-9E7F-5A1D2C3B4E60}
+; One setup at a time, in any session: a second one stops at once.
+SetupMutex=SnyBySetup-6F2B8E1C,Global\SnyBySetup-6F2B8E1C
 AppName=SnyBy
 AppVersion={#AppVersion}
 AppVerName=SnyBy {#AppVersion}
