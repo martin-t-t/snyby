@@ -3,6 +3,12 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.8 — 12 December 2026
+- iPhone: anime torrents download again. They stayed at 0 % with no peers because the torrent was announced under a wrong ID; SnyBy now works out the right one and also asks a few public trackers. A batch torrent no longer stops just short of the chosen episode. After a minute with no peer, the download says so ("let your PC download it") instead of showing 0 B/s.
+- Windows updates install again: the setup waits for SnyBy to have quit before replacing its files, only one setup runs at a time, a second click waits for the first, and earlier update downloads are cleaned up. The setup writes a log next to its download.
+- iPhone: Library › Tracks has a Sort button (date added, title, artist, album, duration, each way), and the order you choose is kept on each device.
+- Song info always shows the song's cover. "Find another cover" offers covers from the iPhone's Music library, YouTube Music and MusicBrainz; the one you pick is used for the whole album on this device, and "Use the file's cover" puts the original back. No file is changed.
+
 ## 0.8.7 — 12 December 2026
 - A downloaded song gets its cover by itself, on the PC and the iPhone: the catalog cover, else one from the same album, YouTube Music or MusicBrainz. On the PC, a song with no catalog cover gets its video's picture, cropped square.
 - Song info has a "Find cover" button when a song has no cover.
