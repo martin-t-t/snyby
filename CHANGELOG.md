@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.9 — 12 December 2026
+- iPhone torrents: SnyBy asks the trackers itself (UDP and HTTP, IPv4 first, with timeouts and retries) instead of relying on the torrent engine's own, which could fail without a word. The download row shows how many trackers answered and how many peers they gave, and Settings › Logs has one line per tracker and a status line every 30 s, to see where a download is stuck. The iPhone's refusal of local-network discovery is no longer logged as a serious error.
+
 ## 0.8.8 — 12 December 2026
 - iPhone: anime torrents download again. They stayed at 0 % with no peers because the torrent was announced under a wrong ID; SnyBy now works out the right one and also asks a few public trackers. A batch torrent no longer stops just short of the chosen episode. After a minute with no peer, the download says so ("let your PC download it") instead of showing 0 B/s.
 - Windows updates install again: the setup waits for SnyBy to have quit before replacing its files, only one setup runs at a time, a second click waits for the first, and earlier update downloads are cleaned up. The setup writes a log next to its download.
