@@ -24,6 +24,33 @@ jobs:
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter analyze
       - run: flutter test
+  # TEMPORARY: regenerate pubspec.lock with the release's Flutter (removed before merge).
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '3.50.2', channel: stable, cache: false }
+      - run: flutter pub get
+      - run: git diff --stat pubspec.lock
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: pubspec-lock, path: pubspec.lock }
+  # TEMPORARY: live torrent probe (removed before merge).
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '3.50.2', channel: stable, cache: false }
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter analyze
+      - run: flutter test test/anime/dtorrent_patches_test.dart test/anime/phone_torrent_peers_test.dart test/anime/tracker_announce_test.dart
+      - run: flutter test test/anime/live_torrent_probe_test.dart --reporter expanded
+        timeout-minutes: 7
+        env: { SNYBY_LIVE_TORRENT: '1' }
   windows:
     needs: test
     runs-on: windows-latest

@@ -462,68 +462,47 @@ class TorrentParser {
 
   /// Extract info dictionary bytes from bencoded torrent data
   /// This is needed for calculating info hash
-  static Uint8List? _extractInfoDictBytes(Uint8List torrentBytes) {
+  // SnyBy patch: the original searched the raw bytes for "info" and then
+  // counted every 'd' and 'e' byte to find the end of the dictionary, so it
+  // stopped inside "length" or "files" and every torrent got a wrong info
+  // hash. This walks the bencode instead.
+  static Uint8List? _extractInfoDictBytes(Uint8List b) {
+    int skip(int i) {
+      if (i >= b.length) throw const FormatException('truncated');
+      final c = b[i];
+      if (c == 0x69) {
+        final e = b.indexOf(0x65, i);
+        if (e < 0) throw const FormatException('truncated');
+        return e + 1;
+      }
+      if (c == 0x6c || c == 0x64) {
+        var j = i + 1;
+        while (j < b.length && b[j] != 0x65) {
+          j = skip(j);
+        }
+        if (j >= b.length) throw const FormatException('truncated');
+        return j + 1;
+      }
+      final colon = b.indexOf(0x3a, i);
+      if (colon < 0) throw const FormatException('bad string');
+      final n = int.parse(String.fromCharCodes(b, i, colon));
+      final end = colon + 1 + n;
+      if (n < 0 || end > b.length) throw const FormatException('truncated');
+      return end;
+    }
+
     try {
-      // Find the start of "info" key
-      final infoKeyBytes = Uint8List.fromList('info'.codeUnits);
-      var infoStart = -1;
-
-      for (var i = 0; i < torrentBytes.length - infoKeyBytes.length; i++) {
-        var match = true;
-        for (var j = 0; j < infoKeyBytes.length; j++) {
-          if (torrentBytes[i + j] != infoKeyBytes[j]) {
-            match = false;
-            break;
-          }
-        }
-        if (match) {
-          infoStart = i + infoKeyBytes.length;
-          break;
-        }
+      if (b.isEmpty || b[0] != 0x64) return null;
+      var i = 1;
+      while (i < b.length && b[i] != 0x65) {
+        final keyEnd = skip(i);
+        final colon = b.indexOf(0x3a, i);
+        final key = String.fromCharCodes(b, colon + 1, keyEnd);
+        final valueEnd = skip(keyEnd);
+        if (key == 'info') return b.sublist(keyEnd, valueEnd);
+        i = valueEnd;
       }
-
-      if (infoStart == -1) {
-        return null;
-      }
-
-      // Skip the key length and key itself, find the start of the value
-      // In bencode, dictionary entries are: d<key><value>e
-      // We need to find where the value starts after "info"
-      // The value is a dictionary, so it starts with 'd'
-
-      // Find the 'd' that starts the info dict
-      var dictStart = infoStart;
-      while (
-          dictStart < torrentBytes.length && torrentBytes[dictStart] != 0x64) {
-        dictStart++;
-      }
-
-      if (dictStart >= torrentBytes.length) {
-        return null;
-      }
-
-      // Find the matching 'e' that closes the info dict
-      var depth = 0;
-      var dictEnd = dictStart;
-      for (var i = dictStart; i < torrentBytes.length; i++) {
-        if (torrentBytes[i] == 0x64) {
-          // 'd' - start of dict
-          depth++;
-        } else if (torrentBytes[i] == 0x65) {
-          // 'e' - end of dict
-          depth--;
-          if (depth == 0) {
-            dictEnd = i + 1;
-            break;
-          }
-        }
-      }
-
-      if (dictEnd <= dictStart) {
-        return null;
-      }
-
-      return torrentBytes.sublist(dictStart, dictEnd);
+      return null;
     } catch (e) {
       _log.warning('Failed to extract info dict bytes', e);
       return null;

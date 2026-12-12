@@ -517,6 +517,12 @@ class _TorrentJob extends _Job {
     _starting = true;
     unawaited(begin()
         .timeout(startTimeout, onTimeout: () {
+          if (_engineUp) {
+            // It takes peers already: let it run.
+            _log.info('${model.name}: start() still pending after '
+                '${startTimeout.inSeconds} s; running anyway');
+            return;
+          }
           _announcer?.stop();
           _log.info('${model.name}: the engine did not start in '
               '${startTimeout.inSeconds} s');
@@ -589,7 +595,24 @@ class _TorrentJob extends _Job {
     final early = Timer(const Duration(seconds: 5), () {
       if (identical(_task, task) && !_done) announcer.start();
     });
+    // Peers can go in as soon as the engine has its peer manager, even if
+    // start() is still busy with something else (0.8.9 on iOS: LSD).
+    final watch = Timer.periodic(const Duration(milliseconds: 250), (w) {
+      if (!identical(_task, task) || _engineUp) {
+        w.cancel();
+      } else if (task.peersManager != null) {
+        // (dtorrent makes it last in its _init, after the files.)
+        w.cancel();
+        // One more turn: start() sets its listeners up right after.
+        Timer.run(() {
+          if (!identical(_task, task) || _engineUp) return;
+          _log.info('${model.name}: engine ready (start still pending)');
+          _ready(task, announcer, early);
+        });
+      }
+    });
     final outcome = await started.future;
+    watch.cancel();
     if (!identical(_task, task)) {
       early.cancel();
       announcer.stop();
@@ -604,9 +627,16 @@ class _TorrentJob extends _Job {
       return;
     }
     _port = outcome is int ? outcome : 0;
+    _log.info('${model.name}: engine started in $ms ms, port $_port');
+    _ready(task, announcer, early);
+  }
+
+  /// Once the engine can take peers: files chosen, trackers asked, the
+  /// peers found so far handed over. Runs once.
+  void _ready(TorrentTask task, TrackerAnnouncer announcer, Timer early) {
+    if (_engineUp) return;
     _engineUp = true;
     _startedAt = setup.now();
-    _log.info('${model.name}: engine started in $ms ms, port $_port');
     if (early.isActive) {
       early.cancel();
       announcer.start();

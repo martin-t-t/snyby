@@ -263,7 +263,10 @@ class InRepoStandaloneDHTDriver implements StandaloneDHTDriver {
     }
 
     if (message is! Map) return;
-    if (message['y'] != 'r') return;
+    // SnyBy patch: bencoded strings decode to bytes, so the original
+    // `message['y'] != 'r'` dropped every answer.
+    final y = _asBytes(message['y']);
+    if (y == null || y.length != 1 || y[0] != 0x72) return;
 
     final tidBytes = _asBytes(message['t']);
     if (tidBytes == null || tidBytes.isEmpty) return;

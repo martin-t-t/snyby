@@ -36,6 +36,13 @@ class LSD with EventsEmittable<LSDEvent> {
 
   LSD(this._infoHashHex, this._peerId);
 
+  /// SnyBy patch: replaces the socket's send, for tests (e.g. a network
+  /// that refuses multicast and returns 0 forever).
+  static int Function(List<int> data)? debugSend;
+
+  /// SnyBy patch: how many times a send that returned 0 is tried again.
+  static const maxSendRetries = 5;
+
   Timer? _timer;
 
   Future<void> start() async {
@@ -54,6 +61,8 @@ class LSD with EventsEmittable<LSDEvent> {
       }
     }, onDone: () {
       _log.info('lsd done');
+      // SnyBy patch: a closed socket can't send: stop trying.
+      _socket = null;
     }, onError: (e) {
       _log.warning('lsd error', e);
     });
@@ -97,14 +106,34 @@ class LSD with EventsEmittable<LSDEvent> {
     _timer = Timer(Duration(seconds: 5 * 60), () => _announce());
   }
 
-  Future<void> _sendMessage(String message, [Completer<void>? completer]) {
-    if (_socket == null) return Future<void>.value();
+  // SnyBy patch: the original retried a send that returned 0 with
+  // Timer.run forever. On iOS (no multicast entitlement) every send fails,
+  // so it spun and `TorrentTask.start()`, which awaits it, never returned.
+  // Now it tries a few times, then gives up.
+  Future<void> _sendMessage(String message, [Completer<void>? completer,
+      int attempt = 0]) {
     completer ??= Completer<void>();
-    var success = _socket?.send(message.codeUnits, lsdHost, lsdPort);
-    if (success != null && !(success > 0)) {
-      Timer.run(() => _sendMessage(message, completer));
+    final socket = _socket;
+    if (socket == null || _closed) {
+      if (!completer.isCompleted) completer.complete();
+      return completer.future;
+    }
+    int sent;
+    try {
+      final send = debugSend;
+      sent = send != null
+          ? send(message.codeUnits)
+          : socket.send(message.codeUnits, lsdHost, lsdPort);
+    } catch (e) {
+      _log.warning('lsd send failed', e);
+      sent = -1;
+    }
+    if (sent == 0 && attempt < maxSendRetries) {
+      Timer(const Duration(milliseconds: 200),
+          () => _sendMessage(message, completer, attempt + 1));
     } else {
-      completer.complete();
+      if (sent <= 0) _log.warning('lsd announce not sent, giving up');
+      if (!completer.isCompleted) completer.complete();
     }
     return completer.future;
   }

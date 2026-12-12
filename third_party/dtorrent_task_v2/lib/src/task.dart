@@ -81,6 +81,15 @@ class PartialSeedStatus {
 var _log = Logger('TorrentTask');
 
 abstract class TorrentTask with EventsEmittable<TaskEvent> {
+  /// SnyBy patch: Local Service Discovery and UPnP/NAT-PMP port mapping
+  /// (both multicast). Off on iOS, which refuses multicast without a
+  /// special entitlement.
+  static bool localNetworkDiscovery = !Platform.isIOS;
+
+  /// SnyBy patch: how long start() waits for LSD and for the DHT
+  /// bootstrap before going on without them.
+  static Duration startStepTimeout = const Duration(seconds: 10);
+
   factory TorrentTask.newTask(
     TorrentModel metaInfo,
     String savePath, [
@@ -646,7 +655,9 @@ class _TorrentTask
   int _dhtErrorEvents = 0;
 
   Future<PeersManager> _init(TorrentModel model, String savePath) async {
-    _lsd ??= LSD(model.infoHash, _peerId);
+    if (TorrentTask.localNetworkDiscovery) {
+      _lsd ??= LSD(model.infoHash, _peerId);
+    }
     _infoHashString ??= String.fromCharCodes(model.infoHashBuffer);
     _tracker ??= tracker.TorrentAnnounceTracker(this);
     _stateFile ??= await StateFileV2.getStateFile(savePath, model);
@@ -1289,7 +1300,7 @@ class _TorrentTask
     _serverSocketListener = _serverSocket?.listen(_hookInPeer);
 
     // Try to forward port automatically (non-blocking)
-    _forwardPortIfAvailable();
+    if (TorrentTask.localNetworkDiscovery) _forwardPortIfAvailable();
     // _utpServer ??= await ServerUTPSocket.bind(
     //     InternetAddress.anyIPv4, _serverSocket?.port ?? 0);
     // _utpServer?.listen(_hookUTP);
@@ -1346,17 +1357,11 @@ class _TorrentTask
       ..on<PieceRejected>((event) => null);
     lsdListener?.on<LSDNewPeer>(_processLSDPeerEvent);
     _lsd?.port = _serverSocket?.port;
+    // SnyBy patch: LSD is never worth failing or blocking start() for.
     try {
-      await _lsd?.start();
+      await _lsd?.start().timeout(TorrentTask.startStepTimeout);
     } catch (e) {
-      // Ignore port conflicts for LSD (port 6771) - it's not critical for functionality
-      if (e is SocketException &&
-          (e.message.contains('Address already in use') ||
-              e.osError?.errorCode == 48)) {
-        _log.warning('LSD port 6771 is already in use, continuing without LSD');
-      } else {
-        rethrow;
-      }
+      _log.warning('LSD unavailable, continuing without it', e);
     }
     _dhtListener = _dht?.createListener();
     _dhtListener
@@ -1364,7 +1369,9 @@ class _TorrentTask
       ..on<StandaloneDHTRetryEvent>(_processDHTRetry)
       ..on<StandaloneDHTErrorEvent>(_processDHTError);
     try {
-      final dhtPort = await _dht?.bootstrap();
+      // SnyBy patch: bounded, so a slow DHT can't hold start() back.
+      final dhtPort =
+          await _dht?.bootstrap().timeout(TorrentTask.startStepTimeout);
       if (dhtPort != null) {
         _dht?.announce(
           String.fromCharCodes(_metaInfo.infoHashBuffer),
