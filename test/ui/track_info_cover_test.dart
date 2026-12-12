@@ -41,11 +41,13 @@ void main() {
   late CoverCache cache;
   late _Web web;
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
+  /// Lets real file and database work go on until [done] (or a while).
+  Future<void> settle(WidgetTester tester, [Finder? done]) async {
+    for (var i = 0; i < 100; i++) {
       await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 40)));
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
+      if (i >= 8 && (done == null || done.evaluate().isNotEmpty)) return;
     }
   }
 
@@ -108,6 +110,8 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Find cover'));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await settle(tester, find.byType(SnackBar));
+    expect(find.text('No cover found'), findsNothing);
     await settle(tester);
 
     expect(find.text('Cover found'), findsOneWidget);
@@ -124,7 +128,7 @@ void main() {
     await open(tester, t);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Find cover'));
-    await settle(tester);
+    await settle(tester, find.byType(SnackBar));
 
     expect(find.text('No cover found'), findsOneWidget);
     expect(find.text('Find cover'), findsOneWidget);
