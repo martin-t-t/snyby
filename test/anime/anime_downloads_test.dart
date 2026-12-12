@@ -52,6 +52,18 @@ class FakeAria2 implements Aria2Rpc {
           };
         }
         return gid;
+      case 'aria2.addTorrent':
+        final dir = (params[2]! as Map<String, String>)['dir']!;
+        final gid = _gid();
+        downloads[gid] = {
+          'status': 'paused',
+          'dir': dir,
+          'files': [
+            for (final (i, e) in magnetFiles.entries.indexed)
+              {'index': '${i + 1}', 'path': p.join(dir, e.key), 'length': '${e.value}', 'selected': 'true'}
+          ],
+        };
+        return gid;
       case 'aria2.tellStatus':
         final d = downloads[params[0]! as String];
         if (d == null || d['status'] == 'removed') {
@@ -393,6 +405,107 @@ void main() {
         state: RequestState.failed, error: 'no peers');
     await eps.retryRequest(r.id);
     expect((await only()).runBy, 'pc');
+  });
+
+  test('a .torrent file opens only on the device that added it', () async {
+    final t = File(p.join(tmp.path, 'x.torrent'))..writeAsBytesSync([1]);
+    final mine = await eps.addRequest(
+        kind: RequestKind.torrent, link: t.path, title: 't', mediaId: 7);
+    await q.tick();
+    expect((await eps.request(mine.id))!.requestState,
+        RequestState.downloading);
+    expect(fake.calls, contains('aria2.addTorrent'));
+    await q.remove(mine.id);
+
+    // The same path, but a request no device claimed (as one from a feed
+    // or another device would be): refused, never opened.
+    final other = await eps.addRequest(
+        kind: RequestKind.torrent, link: t.path, title: 't', mediaId: 7);
+    await eps.updateRequest(other.id, clearRunBy: true);
+    fake.calls.clear();
+    await q.tick();
+    final r = (await eps.request(other.id))!;
+    expect(r.requestState, RequestState.failed);
+    expect(r.error, contains('device it was added on'));
+    expect(fake.calls, isNot(contains('aria2.addTorrent')));
+  });
+
+  test('a network share, or a file that is not a .torrent, is refused',
+      () async {
+    for (final link in [
+      r'\\server\share\x.torrent',
+      '//server/share/x.torrent',
+      p.join(tmp.path, 'notes.txt'),
+    ]) {
+      final r = await eps.addRequest(
+          kind: RequestKind.torrent, link: link, title: 't', mediaId: 7);
+      await q.tick();
+      expect((await eps.request(r.id))!.requestState, RequestState.failed,
+          reason: link);
+      await q.remove(r.id);
+    }
+    expect(fake.calls, isNot(contains('aria2.addTorrent')));
+  });
+
+  test('a magnet or direct request with another kind of link is refused',
+      () async {
+    final m = await eps.addRequest(
+        kind: RequestKind.magnet, link: 'file:///etc/passwd', title: 'm');
+    final d = await eps.addRequest(
+        kind: RequestKind.direct, link: r'C:\x.mkv', title: 'd');
+    await q.tick();
+    expect((await eps.request(m.id))!.requestState, RequestState.failed);
+    expect((await eps.request(d.id))!.requestState, RequestState.failed);
+    expect(fake.calls, isNot(contains('aria2.addUri')));
+  });
+
+  test('an episode never replaces another file of the same name', () async {
+    final to = p.join(tmp.path, 'Anime', 'Tidewater Signal Act',
+        'Tidewater Signal Act - 03.mp4');
+    File(to)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('mine');
+    await eps.addRequest(
+        kind: RequestKind.direct,
+        link: 'https://example.org/video.mp4',
+        title: 'ep 3',
+        mediaId: 7,
+        episodes: [3]);
+    await q.tick();
+    fake.finish(fake.activeGid());
+    await q.tick();
+    final f = (await eps.fileHere(7, 3))!;
+    expect(f.path, p.join(p.dirname(to), 'Tidewater Signal Act - 03 (2).mp4'));
+    expect(File(to).readAsStringSync(), 'mine');
+    expect(File(f.path).lengthSync(), 10);
+  });
+
+  test('freeEpisodePath', () async {
+    final a = p.join(tmp.path, 'S - 01.mkv');
+    expect(await freeEpisodePath(a, 3), a);
+    File(a).writeAsBytesSync([1, 2, 3]);
+    // The same size: the same episode filed again.
+    expect(await freeEpisodePath(a, 3), a);
+    expect(await freeEpisodePath(a, 4), p.join(tmp.path, 'S - 01 (2).mkv'));
+    File(p.join(tmp.path, 'S - 01 (2).mkv')).writeAsBytesSync([1]);
+    expect(await freeEpisodePath(a, 4), p.join(tmp.path, 'S - 01 (3).mkv'));
+  });
+
+  test('an episode whose folder moved (iPhone update) is not forgotten',
+      () async {
+    final f = File(p.join(tmp.path, 'Anime', 'S', 'S - 01.mkv'))
+      ..createSync(recursive: true);
+    await eps.addEpisodeFile(
+        mediaId: 7,
+        episode: 1,
+        path: '/old/container/Documents/Anime/S/S - 01.mkv',
+        size: 0,
+        source: EpisodeSource.link,
+        releaseName: 'S - 01.mkv');
+    expect(await q.forgetMissing(), 0);
+    expect(await eps.fileHere(7, 1), isNotNull);
+    f.deleteSync();
+    expect(await q.forgetMissing(), 1);
   });
 
   test('episode files deleted by hand are forgotten', () async {

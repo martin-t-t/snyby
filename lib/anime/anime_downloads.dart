@@ -8,6 +8,7 @@ import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/repo/episode_repository.dart';
 import 'aria2.dart';
+import 'episode_copy.dart';
 import 'release_name.dart';
 
 final _log = Logger('anime.downloads');
@@ -107,11 +108,13 @@ class AnimeDownloads {
   }
 
   /// Forgets the episodes on this PC whose file was deleted or moved away,
-  /// so they stop showing as ready and feeds offer them again.
+  /// so they stop showing as ready and feeds offer them again. A file
+  /// found again in [animeRoot] is kept: on the iPhone the app's folder
+  /// (and so every recorded path) changes with each update.
   Future<int> forgetMissing() async {
     var n = 0;
     for (final f in await episodes.filesHere()) {
-      if (await File(f.path).exists()) continue;
+      if (episodeFileHere(animeRoot, f) != null) continue;
       await episodes.removeEpisodeFile(f.mediaId, f.episode);
       n++;
     }
@@ -270,18 +273,15 @@ class AnimeDownloads {
     final String gid;
     switch (r.requestKind) {
       case RequestKind.magnet:
+        if (!r.link.toLowerCase().startsWith('magnet:')) {
+          throw Aria2Exception('This is not a magnet link.');
+        }
         gid = await _eng(c.addUri([r.link], {'dir': dir}));
       case RequestKind.torrent:
-        if (r.link.startsWith(RegExp('https?://'))) {
+        if (_web.hasMatch(r.link)) {
           gid = await _eng(c.addUri([r.link], {'dir': dir}));
         } else {
-          // A network path would make Windows send the user's login to
-          // whoever runs it: only a file on this PC.
-          if (r.link.startsWith(r'\\') || r.link.startsWith('//')) {
-            throw Aria2Exception('A .torrent on a network share is not '
-                'opened. Download it to this PC first.');
-          }
-          final file = File(r.link);
+          final file = File(_localTorrent(r));
           if (!await file.exists()) {
             throw Aria2Exception('The .torrent file is not on this PC '
                 'any more: ${p.basename(r.link)}');
@@ -290,12 +290,39 @@ class AnimeDownloads {
           gid = await _eng(c.addTorrent(bytes, {'dir': dir, 'pause': 'true'}));
         }
       case RequestKind.direct:
+        if (!_web.hasMatch(r.link)) {
+          throw Aria2Exception('Only http and https links download.');
+        }
         gid = await _eng(c.addUri([r.link], {'dir': dir}));
     }
     _gids[r.id] = gid;
     _claimedAt.remove(r.id);
     await episodes.updateRequest(r.id,
         state: RequestState.downloading, runBy: _me, clearError: true);
+  }
+
+  static final _web = RegExp('^https?://', caseSensitive: false);
+
+  /// [r]'s `.torrent` file, when it may be opened: one chosen by hand on
+  /// this device (it then runs here from the start, see
+  /// [EpisodeRepository.addRequest]), never a request another device or a
+  /// feed made, nor a file on a network share.
+  String _localTorrent(AnimeRequest r) {
+    final path = r.link;
+    // A network path would make Windows send the user's login to whoever
+    // runs it: only a file on this device.
+    if (path.startsWith(r'\\') || path.startsWith('//')) {
+      throw Aria2Exception('A .torrent on a network share is not '
+          'opened. Download it to this PC first.');
+    }
+    if (r.runBy != _me) {
+      throw Aria2Exception('A .torrent file is opened only on the device '
+          'it was added on.');
+    }
+    if (!path.toLowerCase().endsWith('.torrent') || !p.isAbsolute(path)) {
+      throw Aria2Exception('This is not a .torrent file.');
+    }
+    return path;
   }
 
   Future<void> _follow(AnimeRequest r) async {
@@ -417,10 +444,11 @@ class AnimeDownloads {
         continue;
       }
       final title = safeName(await showTitle(mediaId) ?? r.title);
-      final to = p.join(animeRoot, title,
+      final want = p.join(animeRoot, title,
           '$title - ${ep.toString().padLeft(2, '0')}${p.extension(f.path)}');
-      await Directory(p.dirname(to)).create(recursive: true);
+      await Directory(p.dirname(want)).create(recursive: true);
       final src = File(f.path);
+      final to = await freeEpisodePath(want, f.length);
       if (move) {
         await _moveFile(src, to);
       } else {
@@ -439,6 +467,8 @@ class AnimeDownloads {
     return (count: count, kept: kept);
   }
 
+  /// [to] is never an existing file here (see [freeEpisodePath]): a
+  /// rename onto one would replace it.
   static Future<void> _moveFile(File src, String to) async {
     try {
       await src.rename(to);
@@ -486,6 +516,28 @@ class AnimeDownloads {
 }
 
 typedef _Filed = ({int count, int kept});
+
+/// Where an episode of [size] bytes may be filed as [path]: [path] when
+/// it is free or holds a file of that very size (the same episode filed
+/// again, as after a restart while seeding), else the first free
+/// "Name (2).mkv", "Name (3).mkv"… so another file is never replaced.
+Future<String> freeEpisodePath(String path, int size) async {
+  Future<bool> taken(String to) async {
+    final type = await FileSystemEntity.type(to);
+    if (type == FileSystemEntityType.notFound) return false;
+    if (type != FileSystemEntityType.file) return true;
+    return await File(to).length() != size;
+  }
+
+  if (!await taken(path)) return path;
+  final ext = p.extension(path);
+  final stem = path.substring(0, path.length - ext.length);
+  for (var i = 2; i < 1000; i++) {
+    final to = '$stem ($i)$ext';
+    if (!await taken(to)) return to;
+  }
+  throw Aria2Exception('No free name for ${p.basename(path)}.');
+}
 
 /// A show title as a folder and file name on Windows.
 String safeName(String s) {

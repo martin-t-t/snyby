@@ -119,4 +119,34 @@ void main() {
     expect(episodeFileHere(root.path, row.copyWith(path: '/x/none.mkv')),
         isNull);
   });
+
+  test('a download filed by show name is found after an iOS update', () async {
+    // Filed as <root>/<Show>/<Show> - 06.mkv, in a container that moved.
+    final dir = Directory(p.join(root.path, 'Tidewater Signal'))..createSync();
+    final file = File(p.join(dir.path, 'Tidewater Signal - 06.mkv'))
+      ..writeAsStringSync('x');
+    final row = _onPc(6).copyWith(
+        path: '/var/mobile/Containers/Data/Application/OLD-UUID/Documents/'
+            'Anime/Tidewater Signal/Tidewater Signal - 06.mkv');
+    expect(episodeFileHere(root.path, row), file.path);
+  });
+
+  test('as a last resort, any folder right inside the root', () async {
+    final dir = Directory(p.join(root.path, 'Renamed Show'))..createSync();
+    final file = File(p.join(dir.path, 'Show - 02.mkv'))
+      ..writeAsStringSync('x');
+    final row = _onPc(2).copyWith(path: '/old/Anime/Old Name/Show - 02.mkv');
+    expect(episodeFileHere(root.path, row), file.path);
+    // Never outside the root, whatever the path says.
+    expect(
+        episodeFileHere(root.path, row.copyWith(path: '/old/Anime/../..')),
+        isNull);
+  });
+
+  test('a path that still exists is kept as it is', () async {
+    final file = File(p.join(root.path, 'elsewhere.mkv'))
+      ..writeAsStringSync('x');
+    expect(episodeFileHere(root.path, _onPc(3).copyWith(path: file.path)),
+        file.path);
+  });
 }
