@@ -73,10 +73,8 @@ class StatsRecorder {
       final gen = _gen;
       final playedAt = _startedAt!;
       final listened = _listened.inMilliseconds;
-      await repo.incrementPlayCount(id);
-      await repo.markPlayed(id, _now());
-      final play =
-          await repo.recordPlay(id, playedAt: playedAt, listenedMs: listened);
+      final play = await repo.countPlay(id,
+          atMillis: _now(), playedAt: playedAt, listenedMs: listened);
       if (gen != _gen) return; // another track started meanwhile
       _playId = play.id;
       _sinceSave = Duration.zero;

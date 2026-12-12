@@ -237,6 +237,24 @@ class LibraryRepository {
   Future<Track?> trackById(String id) =>
       (db.select(db.tracks)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// The tracks of [ids] (deleted ones included) by id, in a few queries
+  /// however many there are. Unknown ids are left out.
+  Future<Map<String, Track>> tracksByIds(Iterable<String> ids) async {
+    final all = ids.toSet().toList();
+    final out = <String, Track>{};
+    // SQLite allows a limited number of variables per statement.
+    const chunk = 500;
+    for (var i = 0; i < all.length; i += chunk) {
+      final part =
+          all.sublist(i, i + chunk > all.length ? all.length : i + chunk);
+      for (final t
+          in await (db.select(db.tracks)..where((t) => t.id.isIn(part))).get()) {
+        out[t.id] = t;
+      }
+    }
+    return out;
+  }
+
   Future<Track?> findLiveTrackByHash(String hash) => (db.select(db.tracks)
         ..where((t) => t.contentHash.equals(hash) & t.deleted.equals(false))
         ..limit(1))
@@ -936,6 +954,20 @@ class LibraryRepository {
             .getSingle();
         await _recordChange(
             'track_play_counts', '$trackId|$deviceId', h, row.toJson());
+      });
+
+  /// A counted play, in one transaction: the play count goes up, the track
+  /// is marked played at [atMillis] (saved position back to 0) and the play
+  /// joins the history. All three or none (a crash in between left a count
+  /// with no history row, or the reverse).
+  Future<Play> countPlay(String trackId,
+          {required int atMillis,
+          required int playedAt,
+          int listenedMs = 0}) =>
+      db.transaction(() async {
+        await incrementPlayCount(trackId);
+        await markPlayed(trackId, atMillis);
+        return recordPlay(trackId, playedAt: playedAt, listenedMs: listenedMs);
       });
 
   /// Records a counted play in the play history (M4). Synced.

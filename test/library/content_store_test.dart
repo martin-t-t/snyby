@@ -3,9 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:path/path.dart' as p;
+import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/library_names.dart';
+import 'package:snyby/sync/file_sync.dart';
 
 void main() {
   late Directory dir;
@@ -193,5 +196,106 @@ void main() {
         name: const LibraryName(
             title: 'Yokoku', artist: 'Ado', album: 'Kyougen', trackNo: 1));
     expect(rel, 'Ado/Kyougen/01 Yokoku (2).mp3');
+  });
+
+  group('a place is never taken from another app', () {
+    late ContentStore lib;
+    const name = LibraryName(
+        title: 'Yokoku', artist: 'Ado', album: 'Kyougen', trackNo: 1);
+
+    setUp(() => lib = ContentStore(dir.path, readableNames: true));
+
+    test('moveIfFree leaves a file that is there alone', () async {
+      final mine = File(p.join(dir.path, 'Ado', 'mine.mp3'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('mine');
+      final theirs = File(p.join(dir.path, 'Ado', 'theirs.mp3'))
+        ..writeAsStringSync('theirs');
+      await expectLater(lib.moveIfFree('Ado/mine.mp3', 'Ado/theirs.mp3'),
+          throwsA(isA<FileSystemException>()));
+      expect(mine.readAsStringSync(), 'mine');
+      expect(theirs.readAsStringSync(), 'theirs');
+
+      await lib.moveIfFree('Ado/mine.mp3', 'Ado/free.mp3');
+      expect(mine.existsSync(), isFalse);
+      expect(File(p.join(dir.path, 'Ado', 'free.mp3')).readAsStringSync(),
+          'mine');
+    });
+
+    test('a place that failed is given back (no empty file left)', () async {
+      await expectLater(
+          lib.place(p.join(dir.path, 'gone.mp3'),
+              hash: hash, ext: 'mp3', name: name),
+          throwsA(isA<FileSystemException>()));
+      expect(File(p.join(dir.path, 'Ado', 'Kyougen', '01 Yokoku.mp3'))
+          .existsSync(), isFalse);
+    });
+
+    test('a rename never replaces a file another app put there', () async {
+      final src = File(p.join(dir.path, 'in.mp3'))..writeAsStringSync('song');
+      final rel = await lib.place(src.path, hash: hash, ext: 'mp3', name: name);
+      const other = LibraryName(title: 'Other', artist: 'Ado');
+      final theirs = File(p.join(dir.path, 'Ado', 'Other.mp3'))
+        ..writeAsStringSync('theirs');
+      final to = await lib.rename(rel, other);
+      expect(to, 'Ado/Other (2).mp3');
+      expect(theirs.readAsStringSync(), 'theirs');
+      expect(File(lib.resolveRelative(to)).readAsStringSync(), 'song');
+    });
+  });
+
+  test('unnumbered strips the " (n)" a taken place gave', () {
+    expect(unnumbered('A/B/01 T (2).mp3'), 'A/B/01 T.mp3');
+    expect(unnumbered('A/B/01 T (12).flac'), 'A/B/01 T.flac');
+    expect(unnumbered('A/B/01 T.mp3'), isNull);
+    expect(unnumbered('A (2)/B.mp3'), isNull);
+  });
+
+  test('a song rewritten while its old file was open takes its name back '
+      'once the old file goes', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repo = LibraryRepository(db, HlcClock('d'), deviceId: 'd');
+    final lib = ContentStore(dir.path, readableNames: true, db: db);
+    const name = LibraryName(
+        title: 'Yokoku', artist: 'Ado', album: 'Kyougen', trackNo: 1);
+    final oldHash = 'a' * 64;
+    final newHash = 'b' * 64;
+    Future<String> placed(String content, String h) async {
+      final src = File(p.join(dir.path, 'in-$content.mp3'))
+        ..writeAsStringSync(content);
+      final rel = await lib.place(src.path, hash: h, ext: 'mp3', name: name);
+      await db.into(db.localFiles).insert(LocalFilesCompanion.insert(
+          path: rel,
+          contentHash: h,
+          source: 'store',
+          size: content.length,
+          mtime: 0,
+          missing: const Value(false)));
+      return rel;
+    }
+
+    final t = await repo.createTrack(NewTrack(
+        contentHash: oldHash,
+        title: 'Yokoku',
+        artist: 'Ado',
+        album: 'Kyougen',
+        trackNo: 1,
+        fileExt: 'mp3',
+        fileSize: 3));
+    final first = await placed('old', oldHash);
+    // Tags written while it played: the new file could not take the
+    // name, and the old one could not be deleted.
+    final second = await placed('new', newHash);
+    expect(second, 'Ado/Kyougen/01 Yokoku (2).mp3');
+    await repo.replaceTrackFile(t.id,
+        contentHash: newHash, fileExt: 'mp3', fileSize: 3);
+
+    expect(await FileSync(db: db, store: lib).removeDeleted(), 1);
+    final row = (await db.select(db.localFiles).get()).single;
+    expect(row.contentHash, newHash);
+    expect(row.path, first);
+    expect(File(lib.resolveRelative(first)).readAsStringSync(), 'new');
+    expect(File(lib.resolveRelative(second)).existsSync(), isFalse);
   });
 }

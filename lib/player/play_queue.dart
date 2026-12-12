@@ -7,10 +7,17 @@ enum RepeatMode { off, all, one }
 class PlayQueue {
   const PlayQueue._(this.order, this.index, this.repeat, this.original);
 
+  /// [original]: the unshuffled order of a queue that was shuffled (a
+  /// queue restored as it was saved); null for a queue in order.
   factory PlayQueue.from(List<String> ids,
-          {int startIndex = 0, RepeatMode repeat = RepeatMode.off}) =>
-      PlayQueue._(List.unmodifiable(ids),
-          ids.isEmpty ? -1 : startIndex.clamp(0, ids.length - 1), repeat, null);
+          {int startIndex = 0,
+          RepeatMode repeat = RepeatMode.off,
+          List<String>? original}) =>
+      PlayQueue._(
+          List.unmodifiable(ids),
+          ids.isEmpty ? -1 : startIndex.clamp(0, ids.length - 1),
+          repeat,
+          ids.isEmpty || original == null ? null : List.unmodifiable(original));
 
   static const empty = PlayQueue._([], -1, RepeatMode.off, null);
 

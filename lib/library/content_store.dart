@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/hashing.dart';
@@ -35,6 +36,84 @@ Future<void> renameStoreFiles(
           .write(LocalFilesCompanion(path: Value(to)));
     }
   });
+}
+
+final _log = Logger('content_store');
+
+/// Renames the store file at [relative] to the readable place for [name]
+/// and moves its `local_files` row along. Returns its path now. A file
+/// that cannot be renamed (open in another app) keeps its name.
+Future<String> renameStoreFile(
+    AppDatabase db, ContentStore store, String relative, LibraryName name) async {
+  if (!store.readableNames) return relative;
+  final row = await (db.select(db.localFiles)
+        ..where((f) => f.path.equals(relative) & f.source.equals('store')))
+      .getSingleOrNull();
+  if (row == null) return relative;
+  final String to;
+  try {
+    to = await store.rename(relative, name);
+  } on FileSystemException catch (e) {
+    _log.info('could not rename $relative: $e');
+    return relative;
+  }
+  if (to == relative) return relative;
+  try {
+    await db.transaction(() async {
+      await (db.delete(db.localFiles)..where((f) => f.path.equals(relative)))
+          .go();
+      await db
+          .into(db.localFiles)
+          .insertOnConflictUpdate(row.copyWith(path: to).toCompanion(false));
+    });
+  } on Object {
+    // The row still names the old place: the file goes back there, unless
+    // another app put a file there meanwhile (never replaced).
+    try {
+      await store.moveIfFree(to, relative);
+    } on FileSystemException catch (e) {
+      _log.warning('$relative could not take back its place: $e');
+    }
+    rethrow;
+  }
+  return to;
+}
+
+/// [relative] without the ` (n)` a song gets when its place was taken
+/// (`A/B/01 T (2).mp3` → `A/B/01 T.mp3`); null when it has none.
+String? unnumbered(String relative) {
+  final m = _numbered.firstMatch(relative);
+  return m == null ? null : '${m[1]}${m[2]}';
+}
+
+final _numbered = RegExp(r'^(.*) \(\d+\)(\.[^./]+)$');
+
+/// After the store files at [freed] went away: a live song whose file got
+/// a numbered name (` (2)`) because one of those places was taken (its old
+/// file was open while it was replaced) takes its name back.
+Future<void> reclaimFreedPlaces(
+    AppDatabase db, ContentStore store, Iterable<String> freed) async {
+  if (!store.readableNames) return;
+  final places = {for (final f in freed) f.toLowerCase()};
+  if (places.isEmpty) return;
+  final rows = await (db.select(db.localFiles)
+        ..where((f) => f.source.equals('store') & f.path.like('% (%)%')))
+      .get();
+  for (final r in rows) {
+    final base = unnumbered(r.path);
+    if (base == null || !places.contains(base.toLowerCase())) continue;
+    final track = await (db.select(db.tracks)
+          ..where((t) =>
+              t.contentHash.equals(r.contentHash) & t.deleted.equals(false))
+          ..limit(1))
+        .getSingleOrNull();
+    if (track == null) continue;
+    try {
+      await renameStoreFile(db, store, r.path, LibraryName.fromTrack(track));
+    } on Object catch (e) {
+      _log.warning('could not rename ${r.path} back: $e');
+    }
+  }
 }
 
 /// The files SnyBy owns in the library folder.
@@ -130,22 +209,27 @@ class ContentStore {
       move ? await addMove(src, hash, e) : await addCopy(src, hash, e);
       return relativeObjectPath(hash, e);
     }
+    // The place is reserved on disk (an empty file of its own): a file
+    // another app writes there meanwhile is never replaced.
     final (rel, key) = await _claimFree(readableRelativePath(name, e));
+    final dest = resolveRelative(rel);
+    var placed = false;
     try {
-      final dest = resolveRelative(rel);
-      await Directory(p.dirname(dest)).create(recursive: true);
       if (move) {
         try {
           await File(src).rename(dest);
+          placed = true;
           return rel;
         } on FileSystemException {
           // Another drive: copy below, then delete the source.
         }
       }
       await _copyAtomic(src, dest);
+      placed = true;
       if (move) await File(src).delete();
       return rel;
     } finally {
+      if (!placed) await _release(dest);
       _claimed.remove(key);
     }
   }
@@ -167,13 +251,64 @@ class ContentStore {
       _claimed.add(key);
       try {
         final dest = resolveRelative(rel);
-        await Directory(p.dirname(dest)).create(recursive: true);
-        await File(resolveRelative(relative)).rename(dest);
+        // Taken between the check and now (another app): the next name.
+        if (!await _reserve(dest)) continue;
+        try {
+          await File(resolveRelative(relative)).rename(dest);
+        } catch (_) {
+          await _release(dest);
+          rethrow;
+        }
         await _pruneEmptyDirs(p.dirname(resolveRelative(relative)));
         return rel;
       } finally {
         _claimed.remove(key);
       }
+    }
+  }
+
+  /// Moves the store file at [from] to [to] (both relative), only if [to]
+  /// is free: a file there is never replaced (a
+  /// [FileSystemException] then, and [from] stays).
+  Future<void> moveIfFree(String from, String to) async {
+    final dest = resolveRelative(to);
+    if (!await _reserve(dest)) {
+      throw FileSystemException('place taken', dest);
+    }
+    try {
+      await File(resolveRelative(from)).rename(dest);
+    } catch (_) {
+      await _release(dest);
+      rethrow;
+    }
+  }
+
+  /// Takes the place [abs] with an empty file of its own, created only if
+  /// nothing is there (an exclusive create: no race with another app).
+  /// False when something is there. A rename onto it then replaces only
+  /// that placeholder.
+  Future<bool> _reserve(String abs) async {
+    await Directory(p.dirname(abs)).create(recursive: true);
+    try {
+      await File(abs).create(exclusive: true);
+      return true;
+    } on FileSystemException {
+      if (await FileSystemEntity.type(abs, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  /// Gives back a place [_reserve] took, if it is still the empty
+  /// placeholder.
+  Future<void> _release(String abs) async {
+    try {
+      final f = File(abs);
+      if (await f.exists() && await f.length() == 0) await f.delete();
+    } on FileSystemException {
+      // Left for the user: an empty file harms nothing.
     }
   }
 
@@ -186,17 +321,23 @@ class ContentStore {
     await _pruneEmptyDirs(p.dirname(abs));
   }
 
+  /// The first free readable place from [base] on, claimed and reserved
+  /// on disk ([_reserve]).
   Future<(String, String)> _claimFree(String base) async {
     for (var n = 1;; n++) {
       final rel = n == 1 ? base : numberedVariant(base, n);
       final key = rel.toLowerCase();
       if (_claimed.contains(key)) continue;
       _claimed.add(key);
-      if (await _taken(rel)) {
+      try {
+        if (!await _taken(rel) && await _reserve(resolveRelative(rel))) {
+          return (rel, key);
+        }
+      } catch (_) {
         _claimed.remove(key);
-        continue;
+        rethrow;
       }
-      return (rel, key);
+      _claimed.remove(key);
     }
   }
 

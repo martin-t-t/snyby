@@ -131,4 +131,38 @@ void main() {
     await rec.stop();
     expect(await db.select(db.plays).get(), hasLength(1));
   });
+
+  test('a counted play is one transaction: count, last played, history',
+      () async {
+    rec.startTrack(id, const Duration(seconds: 60));
+    await rec.onPlaying(true);
+    await playSeconds(0, 30);
+    expect(await repo.playCount(id), 1);
+    final stats = (await repo.statsFor(id))!;
+    expect(stats.lastPlayedAt, 777);
+    expect(stats.positionMs, 0);
+    expect(await db.select(db.plays).get(), hasLength(1));
+  });
+
+  test('a counted play that fails half way leaves nothing behind', () async {
+    final failing = _FailingHistoryRepo(db);
+    await expectLater(
+        failing.countPlay(id, atMillis: 5, playedAt: 1, listenedMs: 2),
+        throwsStateError);
+    // Neither the count nor the last played date: all or nothing.
+    expect(await failing.playCount(id), 0);
+    expect((await failing.statsFor(id))?.lastPlayedAt, isNull);
+    expect(await db.select(db.plays).get(), isEmpty);
+    expect(await db.select(db.trackPlayCounts).get(), isEmpty);
+  });
+}
+
+/// The play history write fails (a full disk, a locked database).
+class _FailingHistoryRepo extends LibraryRepository {
+  _FailingHistoryRepo(AppDatabase db) : super(db, HlcClock('d'), deviceId: 'd');
+
+  @override
+  Future<Play> recordPlay(String trackId,
+          {required int playedAt, int listenedMs = 0}) =>
+      throw StateError('history write failed');
 }
