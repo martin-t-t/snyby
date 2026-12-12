@@ -82,8 +82,12 @@ class AppServices {
     required AudioEngine engine,
     required AppLog log,
     CrossfadeSettings? crossfade,
+    AppDatabase? database,
   }) async {
-    final db = AppDatabase.file(File(p.join(paths.appSupport, 'snyby.db')));
+    // Opened (and checked) by the caller at start: see
+    // openDatabaseOrRecover.
+    final db = database ??
+        AppDatabase.file(File(p.join(paths.appSupport, 'snyby.db')));
     final identity = await DeviceIdentity.loadOrCreate(db);
     final credentials = await loadOrCreateCredentials(
       keys: const SecureKeyStore(),

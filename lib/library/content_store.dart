@@ -16,6 +16,14 @@ Future<List<String>> storeFilePaths(AppDatabase db) async => [
         f.path,
     ];
 
+/// Every store file's content hash, by `local_files` path.
+Future<Map<String, String>> storeFileHashes(AppDatabase db) async => {
+      for (final f in await (db.select(db.localFiles)
+            ..where((f) => f.source.equals('store')))
+          .get())
+        f.path: f.contentHash,
+    };
+
 /// Points the store rows of [renamed] (old → new path) at their new path.
 Future<void> renameStoreFiles(
     AppDatabase db, Map<String, String> renamed) async {

@@ -26,6 +26,7 @@ import 'core/platform_paths.dart';
 import 'data/repo/anime_repository.dart';
 import 'data/repo/episode_repository.dart';
 import 'download/tool_manager.dart';
+import 'ui/setup/database_recovery.dart';
 import 'ui/setup/library_setup.dart';
 import 'ui/window_frame.dart';
 import 'player/crossfade.dart';
@@ -58,10 +59,14 @@ Future<void> main() async {
     return true;
   };
 
+  // A database that cannot open shows a way out instead of a blank window.
+  final db = await openDatabaseOrRecover(paths.appSupport);
+
   // Gapless when crossfade is off, two voices when on (M4).
   final crossfade = CrossfadeSettings();
   final services = await AppServices.create(
       paths: paths,
+      database: db,
       engine: SwitchingEngine(
           gapless: MediaKitEngine(),
           crossfade: CrossfadeEngine(MediaKitVoice(), MediaKitVoice(),

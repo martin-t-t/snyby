@@ -29,6 +29,10 @@ class LibraryLocation {
 
   File get _file => File(p.join(appSupport, 'library_location.json'));
 
+  /// The moves of a folder change, written before each file moves (see
+  /// [moveStore]); removed once the move is done.
+  File get journal => File(p.join(appSupport, 'library_move.journal'));
+
   /// `%USERPROFILE%\Music\SnyBy`: the folder used before the choice existed.
   static String defaultRoot() =>
       p.join(Platform.environment['USERPROFILE'] ?? '', 'Music', 'SnyBy');
@@ -60,6 +64,20 @@ class LibraryLocation {
 /// (0.7.8). Music already in it joins the library; downloads and imports
 /// are saved in it as `Artist\Album\01 Title.ext`.
 String libraryFolderIn(String picked) => p.normalize(picked);
+
+/// Why the chosen library folder [root] cannot be used at start (null: it
+/// can). It must exist: SnyBy never creates it again at start, so a drive
+/// that is unplugged (USB, NAS, SD card), or another drive that took its
+/// letter, does not get an empty library.
+Future<String?> libraryFolderUnavailable(String root) async {
+  try {
+    if (await Directory(root).exists()) return null;
+  } on FileSystemException {
+    // Unreachable: same as missing.
+  }
+  return 'The music folder $root is not available: plug the drive back in '
+      'and retry, or choose another folder.';
+}
 
 /// Why [to] cannot hold the library (null: it can). [from] is the current
 /// folder.
@@ -98,9 +116,18 @@ Future<String?> checkLibraryFolder(String to, {String? from}) async {
 /// the readable ones (`Artist/Album/01 Title.ext`). One whose place is taken
 /// in [to] by another file goes to `… (2).ext`, and [renamed] gets
 /// old → new path. The user's own files in [from] stay where they are.
+///
+/// With a [journal], each readable file's destination is written there
+/// before it moves, so a move interrupted then run again still knows where
+/// every file went (its `(2)` included). A file missing from [from] with no
+/// journal entry is checked against its content hash ([hashes], path →
+/// SHA-256) before it is taken as moved: the file at its old name in [to]
+/// may be one of the user's own.
 Future<int> moveStore(String from, String to,
     {Iterable<String> owned = const [],
+    Map<String, String> hashes = const {},
     Map<String, String>? renamed,
+    File? journal,
     void Function(int done, int total)? onProgress}) async {
   final src = Directory(p.join(from, 'objects'));
   final files = await src.exists()
@@ -146,35 +173,125 @@ Future<int> moveStore(String from, String to,
     onProgress?.call(done, total);
   }
   await _removeEmptyDirs(src);
-  for (final rel in readable) {
-    final f = File(p.joinAll([from, ...p.posix.split(rel)]));
-    if (!p.isWithin(from, f.path)) continue;
-    // Moved already (an interrupted move), or gone.
-    if (!await f.exists()) {
+  final moves =
+      journal == null ? null : await _MoveJournal.open(journal, from, to);
+  try {
+    for (final rel in readable) {
+      final f = File(p.joinAll([from, ...p.posix.split(rel)]));
+      if (!p.isWithin(from, f.path)) continue;
+      // Moved already (an interrupted move), or gone.
+      if (!await f.exists()) {
+        final dest =
+            moves?.moved[rel] ?? await _findMoved(to, rel, hashes[rel]);
+        if (dest != null && dest != rel) renamed?[rel] = dest;
+        done++;
+        onProgress?.call(done, total);
+        continue;
+      }
+      final size = await f.length();
+      var destRel = rel;
+      for (var n = 2;; n++) {
+        final dest = File(p.joinAll([to, ...p.posix.split(destRel)]));
+        if (!await dest.exists()) break;
+        // This very file, copied before an interruption.
+        if (await dest.length() == size &&
+            await sha256File(dest.path) == await sha256File(f.path)) {
+          break;
+        }
+        destRel = _numbered(rel, n);
+      }
+      await moves?.record(rel, destRel);
+      await _moveFile(
+          f, File(p.joinAll([to, ...p.posix.split(destRel)])), size);
+      if (destRel != rel) renamed?[rel] = destRel;
+      await _removeEmptyParents(f.parent, from);
       done++;
       onProgress?.call(done, total);
-      continue;
     }
-    final size = await f.length();
-    var destRel = rel;
-    for (var n = 2;; n++) {
-      final dest = File(p.joinAll([to, ...p.posix.split(destRel)]));
-      if (!await dest.exists()) break;
-      // This very file, copied before an interruption.
-      if (await dest.length() == size &&
-          await sha256File(dest.path) == await sha256File(f.path)) {
-        break;
-      }
-      final ext = p.posix.extension(rel);
-      destRel = '${rel.substring(0, rel.length - ext.length)} ($n)$ext';
-    }
-    await _moveFile(f, File(p.joinAll([to, ...p.posix.split(destRel)])), size);
-    if (destRel != rel) renamed?[rel] = destRel;
-    await _removeEmptyParents(f.parent, from);
-    done++;
-    onProgress?.call(done, total);
+  } finally {
+    await moves?.close();
   }
   return done;
+}
+
+/// `Artist/Single.mp3` → `Artist/Single (n).mp3`.
+String _numbered(String rel, int n) {
+  final ext = p.posix.extension(rel);
+  return '${rel.substring(0, rel.length - ext.length)} ($n)$ext';
+}
+
+/// Where [rel], gone from the old folder with no journal entry, is in [to]:
+/// the file at its name, or at `… (n)`, whose content is [hash]. Without a
+/// hash, the file at its name is trusted (as before the journal); with one
+/// and no match, null (logged).
+Future<String?> _findMoved(String to, String rel, String? hash) async {
+  if (hash == null) return rel;
+  for (var n = 1;; n++) {
+    final candidate = n == 1 ? rel : _numbered(rel, n);
+    final f = File(p.joinAll([to, ...p.posix.split(candidate)]));
+    if (!await f.exists()) {
+      if (n == 1) continue;
+      break;
+    }
+    if (await sha256File(f.path) == hash) return candidate;
+  }
+  _log.warning('$rel: not found in the new folder');
+  return null;
+}
+
+/// The journal of a move: a first line with both folders, then one line per
+/// file, `[old, new]`, written (and flushed) before the file moves.
+class _MoveJournal {
+  _MoveJournal(this._out, this.moved);
+
+  final RandomAccessFile _out;
+
+  /// Old → new path of the files whose move began earlier.
+  final Map<String, String> moved;
+
+  static Future<_MoveJournal> open(File file, String from, String to) async {
+    final header = jsonEncode({'from': from, 'to': to});
+    final moved = <String, String>{};
+    var keep = false;
+    var endsWithNewline = true;
+    if (await file.exists()) {
+      try {
+        final text = await file.readAsString();
+        final lines = const LineSplitter().convert(text);
+        if (lines.isNotEmpty && lines.first == header) {
+          keep = true;
+          endsWithNewline = text.endsWith('\n');
+          for (final line in lines.skip(1)) {
+            try {
+              final e = (jsonDecode(line) as List<dynamic>).cast<String>();
+              moved[e[0]] = e[1];
+            } on Object {
+              // A line cut by the interruption: its file had not moved.
+            }
+          }
+        }
+      } on Object catch (e) {
+        _log.warning('unreadable move journal, starting it again: $e');
+      }
+    }
+    await file.parent.create(recursive: true);
+    final out = await file.open(mode: keep ? FileMode.append : FileMode.write);
+    if (!keep) {
+      await out.writeString('$header\n');
+    } else if (!endsWithNewline) {
+      await out.writeString('\n');
+    }
+    await out.flush();
+    return _MoveJournal(out, moved);
+  }
+
+  Future<void> record(String rel, String dest) async {
+    moved[rel] = dest;
+    await _out.writeString('${jsonEncode([rel, dest])}\n');
+    await _out.flush();
+  }
+
+  Future<void> close() => _out.close();
 }
 
 /// Moves [f] to [dest]; a [dest] that exists is [f]'s own copy.
