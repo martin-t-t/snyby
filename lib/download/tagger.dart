@@ -22,6 +22,7 @@ class SongTags {
     this.trackNo,
     this.year,
     this.coverUrl,
+    this.fallbackCoverUrl,
   });
 
   final String title;
@@ -31,6 +32,10 @@ class SongTags {
   final int? trackNo;
   final int? year;
   final String? coverUrl;
+
+  /// Tried when [coverUrl] is missing or could not be fetched (the
+  /// video's own thumbnail).
+  final String? fallbackCoverUrl;
 }
 
 class TagException implements Exception {
@@ -61,7 +66,7 @@ class CatalogTagger {
   /// Returns the tagged file (in [jobDir], same extension as [audio]).
   Future<File> tag(File audio, SongTags tags, Directory jobDir) async {
     final ext = p.extension(audio.path).replaceFirst('.', '').toLowerCase();
-    final cover = await _cover(tags.coverUrl, jobDir);
+    final cover = await _cover(tags, jobDir);
     final meta = File(p.join(jobDir.path, 'tags.ffmeta'));
     // Ogg/Opus/FLAC: FFmpeg writes Vorbis comment names as given, and some
     // readers only know the usual upper-case ones (TITLE, not title).
@@ -112,14 +117,18 @@ class CatalogTagger {
     ];
   }
 
-  Future<File?> _cover(String? url, Directory jobDir) async {
-    if (url == null) return null;
-    final f = await fetchHdCover(fetcher, url, jobDir);
-    if (f == null || videoThumbnailId(f.url) == null) return f?.file;
-    // A video frame (16:9): its centred square, as album covers are.
-    return await cropToSquare(runner, await ffmpeg(), f.file, jobDir,
-            timeout: timeout) ??
-        f.file;
+  /// The catalog cover, else the fallback one, in [jobDir], or null.
+  Future<File?> _cover(SongTags tags, Directory jobDir) async {
+    for (final url in {tags.coverUrl, tags.fallbackCoverUrl}.nonNulls) {
+      final f = await fetchHdCover(fetcher, url, jobDir);
+      if (f == null) continue;
+      if (videoThumbnailId(f.url) == null) return f.file;
+      // A video frame (16:9): its centred square, as album covers are.
+      return await cropToSquare(runner, await ffmpeg(), f.file, jobDir,
+              timeout: timeout) ??
+          f.file;
+    }
+    return null;
   }
 }
 

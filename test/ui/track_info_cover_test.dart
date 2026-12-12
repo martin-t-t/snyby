@@ -1,0 +1,148 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:snyby/app/services.dart';
+import 'package:snyby/data/db/database.dart';
+import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/fetcher.dart';
+import 'package:snyby/library/cover_cache.dart';
+import 'package:snyby/library/missing_covers.dart';
+import 'package:snyby/providers.dart';
+import 'package:snyby/ui/downloads/track_info_page.dart';
+import 'package:snyby/ui/library/missing_cover_settings.dart';
+import 'package:snyby/ui/widgets/cover_art.dart';
+
+import 'test_services.dart';
+
+/// YouTube Music's image server.
+class _Web implements Fetcher {
+  final downloads = <String>[];
+
+  @override
+  Future<String> getText(Uri uri, {int? maxBytes}) =>
+      throw FetchException('offline');
+
+  @override
+  Future<String> download(Uri uri, File into,
+      {void Function(int received, int? total)? onProgress,
+      int? maxBytes}) async {
+    downloads.add('$uri');
+    await into.writeAsBytes([3, 3]);
+    return 'hash';
+  }
+}
+
+void main() {
+  late AppServices s;
+  late CoverCache cache;
+  late _Web web;
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump();
+    }
+  }
+
+  Future<Track> song(WidgetTester tester, String title,
+          {String? coverUrl}) async =>
+      (await tester.runAsync(() async {
+        final t = await s.repo.createTrack(NewTrack(
+            contentHash: title.padLeft(64, '0'),
+            title: title,
+            artist: 'Artist',
+            album: 'Album $title',
+            fileExt: 'mp3',
+            fileSize: 1));
+        if (coverUrl != null) {
+          final w = await s.repo.addWanted(NewWanted(
+              sourceKey: 'ytm:$title', title: title, coverUrl: coverUrl));
+          await s.repo.resolveWanted(w.id, t.id);
+        }
+        return t;
+      }))!;
+
+  Future<void> open(WidgetTester tester, Track t) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        servicesProvider.overrideWithValue(s),
+        coverCacheProvider.overrideWithValue(cache),
+        missingCoversProvider.overrideWithValue(MissingCoverService(
+          db: s.db,
+          cache: cache,
+          fetcher: web,
+          jobsRoot: Directory(p.join(s.paths.appSupport, 'cover_jobs')),
+        )),
+      ],
+      child: MaterialApp(home: TrackInfoPage(track: t)),
+    ));
+    await settle(tester);
+  }
+
+  Future<void> setUpServices(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    s = (await tester.runAsync(buildTestServices))!.$1;
+    web = _Web();
+    cache = CoverCache(
+      dir: Directory(p.join(s.paths.appSupport, 'covers')),
+      locate: (_) async => null,
+      resize: (bytes, _) async => bytes,
+    );
+  }
+
+  testWidgets('a song without a cover: Find cover looks one up',
+      (tester) async {
+    await setUpServices(tester);
+    final t = await song(tester, 'bare',
+        coverUrl: 'https://lh3.googleusercontent.com/c=w544');
+    await open(tester, t);
+
+    expect(find.text('No cover'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find cover'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await settle(tester);
+
+    expect(find.text('Cover found'), findsOneWidget);
+    expect(find.text('Find cover'), findsNothing);
+    expect(web.downloads, hasLength(1));
+    expect(await tester.runAsync(() => cache.hasCover(t.contentHash)), isTrue);
+
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('nothing found: said so, still offered', (tester) async {
+    await setUpServices(tester);
+    final t = await song(tester, 'lonely');
+    await open(tester, t);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find cover'));
+    await settle(tester);
+
+    expect(find.text('No cover found'), findsOneWidget);
+    expect(find.text('Find cover'), findsOneWidget);
+    expect(web.downloads, isEmpty);
+
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a song with a cover: not offered', (tester) async {
+    await setUpServices(tester);
+    final t = await song(tester, 'covered');
+    await tester.runAsync(
+        () => cache.put(t.contentHash, Uint8List.fromList([1, 2])));
+    await open(tester, t);
+
+    expect(find.text('Source'), findsOneWidget);
+    expect(find.text('Find cover'), findsNothing);
+
+    await disposeTestServices(tester, s);
+  });
+}

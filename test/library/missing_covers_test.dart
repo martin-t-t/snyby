@@ -172,6 +172,93 @@ void main() {
     expect(_Offline.asked, MissingCoverService.maxFailures);
   });
 
+  group('one song', () {
+    Future<WantedSong> downloaded(Track t, {String? coverUrl}) async {
+      final w = await repo.addWanted(NewWanted(
+          sourceKey: 'ytm:${t.title}', title: t.title, coverUrl: coverUrl));
+      await repo.resolveWanted(w.id, t.id);
+      return (await repo.wantedById(w.id))!;
+    }
+
+    DownloadCovers covers() => DownloadCovers(repo: repo, covers: service());
+
+    test('a download without a cover gets the catalog one', () async {
+      final t = await track('new', album: 'Album');
+      final w = await downloaded(t,
+          coverUrl: 'https://lh3.googleusercontent.com/c=w544');
+      expect(await covers().add(w, t.id), isTrue);
+      expect(await thumbOf('new'), [3, 3]);
+      expect(await cache.full(hash('new')), [3, 3]);
+      // Fetched once, the HD version first; nothing else asked.
+      expect(web.downloads, [
+        'https://lh3.googleusercontent.com/c=w1200-h1200-l90-rj',
+      ]);
+      expect(web.searches, isEmpty);
+      expect(Directory(p.join(tmp.path, 'jobs')).listSync(), isEmpty);
+    });
+
+    test('no catalog cover: the album, else MusicBrainz', () async {
+      await track('a', album: 'Discovery');
+      files[hash('a')] = Uint8List.fromList([1]);
+      final b = await track('b', album: 'discovery ');
+      expect(await covers().add(await downloaded(b), b.id), isTrue);
+      expect(await thumbOf('b'), [1]);
+      expect(web.downloads, isEmpty);
+
+      final m =
+          await track('Midnight City', artist: 'M83', durationMs: 244000);
+      expect(await covers().add(await downloaded(m), m.id), isTrue);
+      expect(await thumbOf('Midnight City'), [4]);
+      expect(web.searches, hasLength(1));
+    });
+
+    test('a file with a cover: nothing is fetched', () async {
+      final t = await track('own', album: 'Album');
+      files[hash('own')] = Uint8List.fromList([1]);
+      final w = await downloaded(t,
+          coverUrl: 'https://lh3.googleusercontent.com/c=w544');
+      expect(await covers().add(w, t.id), isFalse);
+      expect(web.downloads, isEmpty);
+      expect(web.searches, isEmpty);
+      expect(await thumbOf('own'), [1]);
+    });
+
+    test('a cover already kept is never replaced', () async {
+      final t = await track('kept', album: 'Album');
+      await cache.put(hash('kept'), Uint8List.fromList([9]));
+      final w = await downloaded(t,
+          coverUrl: 'https://lh3.googleusercontent.com/c=w544');
+      expect(await covers().add(w, t.id), isFalse);
+      expect(await service().findFor(t,
+          coverUrl: 'https://lh3.googleusercontent.com/c=w544'), isTrue);
+      expect(web.downloads, isEmpty);
+      expect(await thumbOf('kept'), [9]);
+    });
+
+    test('findFor fills the songs of the album without a cover', () async {
+      await track('a', album: 'Homework', artist: 'Daft Punk');
+      final b = await track('b', album: 'HOMEWORK', artist: 'daft punk');
+      files[hash('a')] = Uint8List.fromList([1]);
+      // Another artist's album of the same name.
+      await track('c', album: 'Homework', artist: 'Someone');
+      expect((await service().groupOf(b)).map((t) => t.title),
+          unorderedEquals(['a', 'b']));
+      expect(await service().findFor(b), isTrue);
+      expect(await thumbOf('b'), [1]);
+      expect(await thumbOf('a'), [1]);
+      expect(await thumbOf('c'), isNull);
+    });
+
+    test('nothing found: false, failures only logged', () async {
+      final t = await track('Elsewhere', album: 'Nope');
+      final w = await downloaded(t);
+      expect(await covers().add(w, t.id), isFalse);
+      // A track gone since.
+      expect(await covers().add(w, 'gone'), isFalse);
+      expect(await thumbOf('Elsewhere'), isNull);
+    });
+  });
+
   test('sameAlbum', () {
     expect(MissingCoverService.sameAlbum('', 'Anything'), isTrue);
     expect(MissingCoverService.sameAlbum('Discovery', 'discovery'), isTrue);

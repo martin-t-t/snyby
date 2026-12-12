@@ -23,6 +23,31 @@ final missingCoversProvider = Provider<MissingCoverService>((ref) {
   );
 });
 
+/// Covers for the songs this device downloads ([DownloadCovers]), listening
+/// to the download queue as long as the shell shows.
+final downloadCoversProvider = Provider<DownloadCovers?>((ref) {
+  final queue = ref.watch(downloadsProvider)?.queue;
+  if (queue == null) return null;
+  final covers = DownloadCovers(
+      repo: ref.watch(repoProvider), covers: ref.watch(missingCoversProvider));
+  queue.onDownloaded = (song, trackId) =>
+      unawaited(covers.add(song, trackId).then((found) {
+        if (found && ref.mounted) {
+          ref.read(coverEpochProvider.notifier).bump();
+        }
+      }));
+  ref.onDispose(() => queue.onDownloaded = null);
+  return covers;
+});
+
+/// Whether the song of [contentHash] has no cover on this device: "Find
+/// cover" is offered then.
+final coverMissingProvider =
+    FutureProvider.autoDispose.family<bool, String>((ref, contentHash) async {
+  ref.watch(coverEpochProvider);
+  return !await ref.watch(coverCacheProvider).hasCover(contentHash);
+});
+
 /// Settings › Library row for [MissingCoverService].
 class MissingCoverSettings extends ConsumerStatefulWidget {
   const MissingCoverSettings(

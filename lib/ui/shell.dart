@@ -11,6 +11,7 @@ import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
 import '../sync/sync_service.dart';
+import 'library/missing_cover_settings.dart' show downloadCoversProvider;
 import 'parts/part_picker.dart';
 import 'sync/sync_format.dart';
 import 'sync/sync_page.dart' show syncPathOf;
@@ -92,6 +93,8 @@ class Shell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final part = ref.watch(partProvider);
+    // Songs downloaded without a cover get one.
+    ref.watch(downloadCoversProvider);
     // First start: choose a part before anything else.
     if (part == null) return const PartPickerPage();
     final wide = MediaQuery.sizeOf(context).width >= 720;

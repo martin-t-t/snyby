@@ -1,11 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/ytmusic.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+import '../library/missing_cover_settings.dart'
+    show coverMissingProvider, missingCoversProvider;
 import '../search/search_widgets.dart';
 import '../widgets/uv_widgets.dart';
+
+final _log = Logger('track_info');
 
 /// Where [t]'s file came from: "YouTube Music · Opus", "Soulseek · FLAC",
 /// or a file the user imported (D7).
@@ -32,7 +39,8 @@ final _infoProvider = FutureProvider.autoDispose
   );
 });
 
-/// Song info and "Wrong version? Pick another" (mockup UV-D-TrackInfo).
+/// Song info, "Find cover" for a song without one, and "Wrong version?
+/// Pick another" (mockup UV-D-TrackInfo).
 class TrackInfoPage extends ConsumerStatefulWidget {
   const TrackInfoPage({super.key, required this.track});
   final Track track;
@@ -44,8 +52,26 @@ class TrackInfoPage extends ConsumerStatefulWidget {
 class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
   bool _picking = false;
   String? _busy; // videoId being fetched
+  bool _findingCover = false;
 
   Track get t => widget.track;
+
+  /// "Find cover": the lookup of "Find missing covers", for this song's
+  /// album only.
+  Future<void> _findCover() async {
+    setState(() => _findingCover = true);
+    var found = false;
+    try {
+      found = await ref.read(missingCoversProvider).findFor(t);
+    } on Object catch (e, st) {
+      _log.warning('cover lookup for ${t.id} failed', e, st);
+    }
+    if (!mounted) return;
+    if (found) refreshCovers(ref);
+    setState(() => _findingCover = false);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(found ? 'Cover found' : 'No cover found')));
+  }
 
   Future<void> _use(CatalogSong song) async {
     setState(() => _busy = song.videoId);
@@ -68,6 +94,8 @@ class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
   Widget build(BuildContext context) {
     final info = ref.watch(_infoProvider(t.id)).value;
     final d = ref.watch(downloadsProvider);
+    final noCover =
+        ref.watch(coverMissingProvider(t.contentHash)).value ?? false;
     final query = '${t.artist} ${t.title}'.trim();
     return Scaffold(
       appBar: AppBar(title: const Text('Song info')),
@@ -82,6 +110,18 @@ class _TrackInfoPageState extends ConsumerState<TrackInfoPage> {
         const SizedBox(height: 18),
         UvCard(gap: 4, children: [
           CardRow(label: 'Source', sub: sourceText(t, info?.$1)),
+          if (noCover || _findingCover)
+            CardRow(
+              label: 'Cover',
+              sub: _findingCover ? 'Looking for a cover…' : 'No cover',
+              trailing: _findingCover
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : OutlinedButton(
+                      onPressed: () => unawaited(_findCover()),
+                      child: const Text('Find cover')),
+            ),
           if (info != null && info.$2.isNotEmpty)
             CardRow(label: 'In playlists', sub: info.$2.join(', ')),
           if (info != null)

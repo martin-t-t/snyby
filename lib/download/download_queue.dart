@@ -104,7 +104,8 @@ class YoutubeSongDownloader implements SongDownloader {
       throw DownloadException(
           DownloadErrorKind.unavailable, 'unknown source ${song.sourceKey}');
     }
-    final file = await youtube.download(song.sourceKey.substring(4), jobDir,
+    final videoId = song.sourceKey.substring(4);
+    final file = await youtube.download(videoId, jobDir,
         onProgress: onProgress, cancel: cancel);
     try {
       return await tagger.tag(
@@ -114,6 +115,9 @@ class YoutubeSongDownloader implements SongDownloader {
             artist: song.artist,
             album: song.album,
             coverUrl: song.coverUrl,
+            // No catalog cover, or it could not be fetched: the video's
+            // thumbnail, cropped square.
+            fallbackCoverUrl: 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
           ),
           jobDir);
     } on TagException catch (e) {
@@ -229,6 +233,10 @@ class DownloadQueue {
   /// The iPhone: a song it cannot get is left to the PC ("Waiting for a
   /// device") instead of turning "Not found".
   final bool handOffFailures;
+
+  /// Told of each song downloaded and imported (its track id), without
+  /// waiting: the song's cover is looked for when its file has none.
+  void Function(WantedSong song, String trackId)? onDownloaded;
 
   String get deviceId => repo.deviceId;
   AppDatabase get _db => repo.db;
@@ -481,6 +489,7 @@ class DownloadQueue {
       _retryAfter.remove(song.id);
       _botStrikes = 0;
       _log.info('${song.id}: downloaded');
+      _downloaded(song, trackId);
     } on DownloadException catch (e) {
       await _failed(job, e);
     } on Object catch (e, st) {
@@ -488,6 +497,15 @@ class DownloadQueue {
       await _failed(job, DownloadException(DownloadErrorKind.failed, '$e'));
     } finally {
       await _deleteJobDir(song.id);
+    }
+  }
+
+  /// [onDownloaded], which must never fail the download.
+  void _downloaded(WantedSong song, String trackId) {
+    try {
+      onDownloaded?.call(song, trackId);
+    } on Object catch (e, st) {
+      _log.warning('${song.id}: after download', e, st);
     }
   }
 

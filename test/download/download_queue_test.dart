@@ -84,6 +84,27 @@ void main() {
     expect(Directory(p.join(tmp.path, 'jobs', w.id)).existsSync(), isFalse);
   });
 
+  test('each song downloaded is told, with its track (its cover)', () async {
+    final told = <(String, String)>[];
+    q.onDownloaded = (song, trackId) => told.add((song.id, trackId));
+    final w = await want('One');
+    await q.start();
+    await until(() async => await stateOf(w) == WantedState.resolved);
+    await until(() => told.isNotEmpty);
+    expect(told.single, (w.id, (await repo.wantedById(w.id))!.resolvedTrackId));
+  });
+
+  test('a failing listener never fails the download', () async {
+    q.onDownloaded = (_, _) => throw StateError('boom');
+    final w = await want('One');
+    await q.start();
+    await until(() async => await stateOf(w) == WantedState.resolved);
+    await until(() => q.state.active.isEmpty);
+    expect(dl.started, ['One']);
+    // Not counted as a failure.
+    expect(await repo.pref('download_failures'), isNull);
+  });
+
   test('two at a time, oldest first', () async {
     dl.autoOpen = false;
     final a = await want('A');
