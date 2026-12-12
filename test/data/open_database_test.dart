@@ -28,9 +28,10 @@ void main() {
   test('a damaged file does not open; put aside, a new one does', () async {
     final file = File(p.join(tmp.path, 'snyby.db'))
       ..writeAsStringSync('this is not a database' * 100);
-    File('${file.path}-wal').writeAsStringSync('wal');
 
     await expectLater(openAppDatabase(file), throwsA(anything));
+    // Its WAL goes with it (SQLite may have dropped one it could not use).
+    File('${file.path}-wal').writeAsStringSync('wal');
 
     final aside =
         await setAsideDatabase(file, now: DateTime(2026, 12, 12, 10, 30));
