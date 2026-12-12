@@ -45,9 +45,13 @@ Future<void> renameStoreFiles(
 /// are found through their `local_files` row (`source = 'store'`, the path
 /// relative to [root]), so old hash-named files keep working.
 class ContentStore {
-  ContentStore(this.root, {this.readableNames = false});
+  ContentStore(this.root, {this.readableNames = false, this.db});
 
   final String root;
+
+  /// The index: a place a store row names is taken even while its file is
+  /// not there (case aside, as on Windows), so two songs never share one.
+  final AppDatabase? db;
 
   /// New files get readable names instead of their hash.
   final bool readableNames;
@@ -198,8 +202,23 @@ class ContentStore {
 
   Future<bool> _taken(String rel) async {
     final abs = resolveRelative(rel);
-    return await FileSystemEntity.type(abs, followLinks: false) !=
-        FileSystemEntityType.notFound;
+    if (await FileSystemEntity.type(abs, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      return true;
+    }
+    return _recorded(rel);
+  }
+
+  /// A store row names [rel], in any case.
+  Future<bool> _recorded(String rel) async {
+    final d = db;
+    if (d == null) return false;
+    final key = rel.toLowerCase();
+    final rows = await (d.select(d.localFiles)
+          ..where((f) =>
+              f.source.equals('store') & f.path.length.equals(rel.length)))
+        .get();
+    return rows.any((r) => r.path.toLowerCase() == key);
   }
 
   Future<void> _copyAtomic(String src, String dest) async {

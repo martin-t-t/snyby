@@ -101,7 +101,7 @@ class AppServices {
     // Windows: songs are saved in the user's music folder under readable
     // names (Artist/Album/01 Title.ext); the iPhone keeps the hash store.
     final store =
-        ContentStore(paths.libraryRoot, readableNames: Platform.isWindows);
+        ContentStore(paths.libraryRoot, readableNames: Platform.isWindows, db: db);
     final tags = MetadataTagReader();
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);

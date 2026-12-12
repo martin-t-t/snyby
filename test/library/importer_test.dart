@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:snyby/core/hashing.dart';
@@ -68,6 +69,30 @@ void main() {
     expect(lf.source, 'external');
     expect(lf.path, src);
     expect(Directory(store.root).existsSync(), isFalse);
+  });
+
+  test('case-insensitive paths (Windows): one row per file, its spelling kept',
+      () async {
+    final ci = Importer(
+        db: db,
+        repo: repo,
+        store: store,
+        tags: MetadataTagReader(),
+        caseInsensitivePaths: true);
+    final src = p.join(music, 'a.mp3');
+    await ci.importFile(src, mode: ImportMode.reference);
+    // Indexed once as `MUSIC/A.MP3` (the same file on Windows).
+    final stored = p.join(tmp.path, 'MUSIC', 'A.MP3');
+    await (db.update(db.localFiles)..where((f) => f.path.equals(src)))
+        .write(LocalFilesCompanion(path: Value(stored)));
+    final r = await ci.importFile(src, mode: ImportMode.reference);
+    expect(r.status, ImportStatus.duplicate);
+    final rows = await localFiles();
+    expect(rows.map((f) => f.path), [stored]);
+
+    // Case-sensitive (iPhone, Linux): two files, two rows.
+    await importer.importFile(src, mode: ImportMode.reference);
+    expect(await localFiles(), hasLength(2));
   });
 
   test('same content at two paths: one track, two index rows', () async {

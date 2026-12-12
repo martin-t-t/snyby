@@ -31,12 +31,16 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   final _counts = <ImportStatus, int>{};
   final _failed = <ImportResult>[];
 
+  /// Why the last import stopped, when it did not finish.
+  String? _error;
+
   Future<void> _run(Stream<ImportProgress> s) async {
     setState(() {
       _busy = true;
       _counts.clear();
       _failed.clear();
       _progress = null;
+      _error = null;
     });
     try {
       await for (final p in s) {
@@ -48,29 +52,51 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         }
         if (mounted) setState(() => _progress = p);
       }
+    } on Object catch (e) {
+      _failedWith(e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  void _failedWith(Object e) {
+    final message = e is FileSystemException
+        ? [e.message, if (e.path != null) e.path].join(': ')
+        : '$e';
+    if (mounted) setState(() => _error = message);
+  }
+
   Future<void> _addFolder(ImportMode mode) async {
-    final dir = (await FilePicker.pickDirectory(dialogTitle: 'Choose a music folder'))
-        ?.toFilePath();
-    if (dir == null) return;
-    final s = ref.read(servicesProvider);
-    if (mode == ImportMode.reference) {
-      await s.addImportRoot(dir);
-      ref.invalidate(_rootsProvider);
+    try {
+      final dir = (await FilePicker.pickDirectory(
+              dialogTitle: 'Choose a music folder'))
+          ?.toFilePath();
+      if (dir == null) return;
+      final s = ref.read(servicesProvider);
+      if (mode == ImportMode.reference) {
+        await s.addImportRoot(dir);
+        ref.invalidate(_rootsProvider);
+      }
+      await _run(s.importer
+          .importFolder(dir, mode: mode, origin: ImportOrigin.userImport));
+    } on Object catch (e) {
+      _failedWith(e);
     }
-    await _run(s.importer.importFolder(dir, mode: mode, origin: ImportOrigin.userImport));
   }
 
   Future<void> _rescan(String root) =>
       _run(ref.read(servicesProvider).importer.importFolder(root));
 
   Future<void> _pickFiles() async {
-    final files = await FilePicker.pickFiles(dialogTitle: 'Choose audio files', type: FileType.audio);
-    final paths = [for (final f in files) if (f.path != null) f.path!];
+    final paths = <String>[];
+    try {
+      final files = await FilePicker.pickFiles(
+          dialogTitle: 'Choose audio files', type: FileType.audio);
+      paths.addAll([for (final f in files) if (f.path != null) f.path!]);
+    } on Object catch (e) {
+      _failedWith(e);
+      return;
+    }
     if (paths.isEmpty) return;
     final importer = ref.read(servicesProvider).importer;
     await _run(() async* {
@@ -198,6 +224,15 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           const SizedBox(height: 16),
         ],
         sources,
+        if (_error case final error?) ...[
+          const SizedBox(height: 16),
+          UvCard(gap: 6, children: [
+            const SectionTitle('The import stopped'),
+            Text(error,
+                key: const ValueKey('import-error'),
+                style: const TextStyle(fontSize: 13, color: Uv.error)),
+          ]),
+        ],
         if (p != null) ...[
           const SizedBox(height: 16),
           UvCard(gap: 10, children: [
@@ -207,7 +242,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                 const SizedBox(width: 14),
               ],
               Expanded(
-                  child: SectionTitle(_busy ? 'Importing…' : 'Import finished')),
+                  child: SectionTitle(_busy
+                      ? 'Importing…'
+                      : _error != null
+                          ? 'Import stopped'
+                          : 'Import finished')),
               MutedText(p.total == 0 ? '' : '${p.processed} / ${p.total}'),
             ]),
             LinearProgressIndicator(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:media_kit/media_kit.dart' as mk;
 
@@ -176,6 +177,11 @@ class MediaKitVoice implements Voice {
   @override
   Future<void> open(String path,
       {Duration start = Duration.zero, bool play = false}) async {
+    // mpv opens a missing file without a word and stays silent: the
+    // crossfade engine must know, to skip it as the gapless one does.
+    if (!path.contains('://') && !await File(path).exists()) {
+      throw FileSystemException('file not found', path);
+    }
     await _player.open(mk.Media(path), play: false);
     if (start > Duration.zero) {
       await _player.stream.duration.firstWhere((d) => d > Duration.zero)

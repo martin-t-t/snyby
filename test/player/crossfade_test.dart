@@ -28,6 +28,9 @@ class FakeVoice implements Voice {
   Completer<void>? gate;
   void Function(String path)? onOpen;
 
+  /// Files that will not open (gone, unreadable).
+  final missing = <String>{};
+
   @override
   Stream<Duration> get position => pos.stream;
   @override
@@ -44,6 +47,7 @@ class FakeVoice implements Voice {
     playing = false;
     final g = gate;
     if (g != null) await g.future;
+    if (missing.contains(p)) throw StateError('cannot open $p');
     playing = play;
   }
 
@@ -491,6 +495,126 @@ void main() {
     expect(engine.fading, isFalse);
     expect(a.stopped, isTrue);
     expect(b.volume, 1);
+  });
+
+  group('a file that will not open', () {
+    late List<void> done;
+    late List<bool> playing;
+    setUp(() {
+      done = [];
+      playing = [];
+      engine.completed.listen(done.add);
+      engine.playing.listen(playing.add);
+      a.missing.add('2.mp3');
+      b.missing.add('2.mp3');
+    });
+
+    test('the fade skips it to the next song', () async {
+      await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+      a.at(197);
+      await advance(50);
+      expect(indexes, [0, 1, 2]);
+      expect(engine.index, 2);
+      expect(engine.current, same(b));
+      expect(b.path, '3.mp3');
+      expect(b.playing, isTrue);
+      await advance(2000);
+      expect(b.volume, closeTo(math.sin(math.pi / 4), 1e-9));
+      await advance(2000);
+      expect(engine.fading, isFalse);
+      expect(a.stopped, isTrue);
+      expect(b.volume, 1);
+      expect(done, isEmpty);
+    });
+
+    test('the last one: the music stops, not "playing" in silence',
+        () async {
+      await engine.setPlaylist(['1.mp3', '2.mp3']);
+      a.at(197);
+      await advance(50);
+      expect(engine.fading, isFalse);
+      expect(done, hasLength(1));
+      expect(playing.last, isFalse);
+      expect(a.playing, isFalse);
+      expect(b.playing, isFalse);
+      expect(engine.index, -1);
+      // Nothing is left waiting for a fade that never starts.
+      await advance(5000);
+      expect(engine.fading, isFalse);
+    });
+
+    test('the old song ends while it opens: no silent voice turned up',
+        () async {
+      await engine.setPlaylist(['1.mp3', '2.mp3']);
+      b.gate = Completer<void>();
+      a.at(197);
+      await advance(50);
+      expect(engine.fading, isTrue);
+      a.done.add(null); // the fade is over, the file still opening
+      await flush();
+      b.gate!.complete();
+      await flush();
+      expect(engine.fading, isFalse);
+      expect(done, hasLength(1));
+      expect(playing.last, isFalse);
+      expect(b.playing, isFalse);
+    });
+
+    test('a skip to it goes to the next song', () async {
+      await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+      a.at(30);
+      await engine.jump(1);
+      await flush();
+      expect(engine.index, 2);
+      expect(b.path, '3.mp3');
+      expect(b.playing, isTrue);
+      await advance(400);
+      expect(engine.fading, isFalse);
+      expect(b.volume, 1);
+    });
+
+    test('paused, a pick of it opens the next song', () async {
+      await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3'], autoplay: false);
+      await engine.jump(1);
+      expect(engine.index, 2);
+      expect(a.path, '3.mp3');
+      expect(done, isEmpty);
+    });
+
+    test('a playlist that starts on it starts on the next song', () async {
+      await engine.setPlaylist(['2.mp3', '3.mp3']);
+      expect(indexes, [0, 1]);
+      expect(engine.index, 1);
+      expect(a.path, '3.mp3');
+      expect(a.playing, isTrue);
+    });
+
+    test('gapless: a preloaded file that failed is skipped at the end',
+        () async {
+      settings.seconds = 0;
+      await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+      a.at(198, ms: 100);
+      await advance(50);
+      expect(b.path, '2.mp3');
+      a.done.add(null);
+      await flush();
+      expect(indexes, [0, 1, 2]);
+      expect(engine.current, same(b));
+      expect(b.path, '3.mp3');
+      expect(b.playing, isTrue);
+      expect(b.volume, 1);
+    });
+
+    test('off: the next file on completion is skipped too', () async {
+      settings.seconds = 0;
+      await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+      a.at(100);
+      a.done.add(null);
+      await flush();
+      expect(engine.index, 2);
+      expect(a.path, '3.mp3');
+      expect(a.playing, isTrue);
+    });
   });
 
   test('the tick runs only while playing', () async {

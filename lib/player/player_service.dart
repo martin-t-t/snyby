@@ -87,6 +87,11 @@ class PlayerService {
   final _state = StreamController<PlayerState>.broadcast();
   final _missing = StreamController<List<String>>.broadcast();
   PlayerState _current = const PlayerState();
+
+  /// Path and track of each id in the queue (only those). A path is read
+  /// again before the engine gets it (a load, an edit, a skip, the next
+  /// song coming up): files move while they wait in the queue (renamed
+  /// after their tags, a new library folder) or go away.
   final Map<String, String> _paths = {};
   final Map<String, Track> _tracks = {};
 
@@ -142,8 +147,9 @@ class PlayerService {
         from: from, autoplay: autoplay);
   }
 
+  /// Reads [trackId]'s track and file path now. False: no live track or
+  /// no usable file (what was known of it stays).
   Future<bool> _prepare(String trackId) async {
-    if (_paths.containsKey(trackId)) return true;
     final t = await repo.trackById(trackId);
     if (t == null || t.deleted) return false;
     final path = await resolvePath(t.contentHash);
@@ -153,9 +159,45 @@ class PlayerService {
     return true;
   }
 
+  /// Reads the paths of the entries of [q] at [indexes] again. True when
+  /// one of them changed. A file gone keeps its old path: the engine skips
+  /// a file it cannot open.
+  Future<bool> _freshen(PlayQueue q, Iterable<int?> indexes) async {
+    var changed = false;
+    for (final i in {...indexes}) {
+      if (i == null || i < 0 || i >= q.order.length) continue;
+      final id = q.order[i];
+      final was = _paths[id];
+      if (await _prepare(id) && _paths[id] != was) changed = true;
+    }
+    return changed;
+  }
+
+  /// The entry played after [i] in [q], if any.
+  static int? _after(PlayQueue q, int i) {
+    if (i + 1 < q.order.length) return i + 1;
+    if (q.repeat == RepeatMode.all && q.order.isNotEmpty) return 0;
+    return null;
+  }
+
+  /// The engine playlist for [q]. An id whose path was dropped meanwhile
+  /// (another load ran) is read again.
+  Future<List<String>> _pathsOf(PlayQueue q) async => [
+        for (final id in q.order)
+          _paths[id] ?? (await _prepare(id) ? _paths[id]! : ''),
+      ];
+
+  /// Keeps only the queue's tracks in the caches.
+  void _prune(PlayQueue q) {
+    final keep = q.order.toSet();
+    _paths.removeWhere((id, _) => !keep.contains(id));
+    _tracks.removeWhere((id, _) => !keep.contains(id));
+  }
+
   Future<void> _load(PlayQueue q,
       {Duration from = Duration.zero, bool autoplay = true}) async {
     final cur = q.current;
+    _prune(q);
     _emit(_current.copyWith(
         queue: q,
         nowPlaying: cur == null ? null : _tracks[cur],
@@ -173,7 +215,7 @@ class PlayerService {
     _startStats(cur, from);
     await engine.setRepeat(q.repeat);
     await engine.setAlbumKeys([for (final id in q.order) albumKey(_tracks[id])]);
-    await engine.setPlaylist([for (final id in q.order) _paths[id]!],
+    await engine.setPlaylist(await _pathsOf(q),
         startIndex: q.index, start: from, autoplay: autoplay);
     await _persist();
   }
@@ -200,7 +242,17 @@ class PlayerService {
 
   Future<void> next() async {
     final q = _current.queue.next();
-    if (q.index != _current.queue.index) await engine.jump(q.index);
+    if (q.index != _current.queue.index) await _jump(q.index);
+  }
+
+  /// Jumps to entry [index], its file looked up again first.
+  Future<void> _jump(int index) async {
+    final q = _current.queue;
+    if (await _freshen(q, [index, _after(q, index)]) &&
+        identical(_current.queue, q)) {
+      await engine.updatePlaylist(await _pathsOf(q), q.index);
+    }
+    await engine.jump(index);
   }
 
   /// Restarts the track if more than 3 s in, otherwise goes to the previous one.
@@ -208,7 +260,7 @@ class PlayerService {
     if (_current.position > const Duration(seconds: 3)) return _restart();
     final q = _current.queue.previous();
     if (q.index != _current.queue.index) {
-      await engine.jump(q.index);
+      await _jump(q.index);
     } else {
       await _restart();
     }
@@ -222,7 +274,7 @@ class PlayerService {
     await engine.seek(Duration.zero);
   }
 
-  Future<void> jumpTo(int index) => engine.jump(index);
+  Future<void> jumpTo(int index) => _jump(index);
 
   Future<void> setRepeat(RepeatMode mode) async {
     _emit(_current.copyWith(queue: _current.queue.withRepeat(mode)));
@@ -258,14 +310,17 @@ class PlayerService {
     if (sameTrack && q.current != null && _current.playing) {
       // The song goes on as it is (no reload, no fade into itself, the
       // same play for the stats): only the playlist around it changes.
+      // The song coming next is looked up again.
+      await _freshen(q, [_after(q, q.index)]);
       _emit(_current.copyWith(queue: q));
+      _prune(q);
       await engine.setAlbumKeys(
           [for (final id in q.order) albumKey(_tracks[id])]);
-      await engine.updatePlaylist(
-          [for (final id in q.order) _paths[id]!], q.index);
+      await engine.updatePlaylist(await _pathsOf(q), q.index);
       await _persist();
       return;
     }
+    await _freshen(q, [q.index, if (q.index >= 0) _after(q, q.index)]);
     await _load(q,
         from: sameTrack ? _current.position : Duration.zero,
         autoplay: _current.playing);
@@ -349,6 +404,20 @@ class PlayerService {
         duration: _durationOf(id)));
     _startStats(id, Duration.zero);
     unawaited(_persist());
+    unawaited(_freshenUpcoming(nq));
+  }
+
+  /// The engine went on by itself: the song after this one is looked up
+  /// again, and the engine told if its file moved.
+  Future<void> _freshenUpcoming(PlayQueue q) async {
+    try {
+      final next = _after(q, q.index);
+      if (next == null || !await _freshen(q, [next])) return;
+      if (!identical(_current.queue, q)) return;
+      await engine.updatePlaylist(await _pathsOf(q), q.index);
+    } on Object catch (e) {
+      _log.warning('could not look up the next song: $e');
+    }
   }
 
   void _onPlaying(bool playing) {
