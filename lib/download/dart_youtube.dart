@@ -388,7 +388,7 @@ class ExplodeStreamSource implements AudioStreamSource {
                 bitrate: s.bitrate.bitsPerSecond,
                 size: s.size.totalBytes,
                 tag: s.tag,
-                headers: {if (ua != null) 'User-Agent': ua},
+                headers: {'User-Agent': ?ua},
               ),
         ];
         if (streams.isNotEmpty) return streams;
