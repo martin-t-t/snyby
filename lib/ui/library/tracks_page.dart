@@ -19,7 +19,6 @@ class TracksPage extends ConsumerStatefulWidget {
 
 class _TracksPageState extends ConsumerState<TracksPage> {
   String _search = '';
-  TrackSort _sort = TrackSort.none;
   Timer? _debounce;
 
   /// The last list shown: a new search keeps it on screen until its results
@@ -46,7 +45,10 @@ class _TracksPageState extends ConsumerState<TracksPage> {
     final wide = isWide(context);
     final pad = pagePadding(context);
     if (tracks.hasValue) _last = tracks.value;
-    final list = _sort.apply(_last ?? const <Track>[]);
+    final sort = ref.watch(tracksSortProvider);
+    void onSort(TrackSort s) =>
+        unawaited(ref.read(tracksSortProvider.notifier).set(s));
+    final list = sort.apply(_last ?? const <Track>[]);
     final player = ref.read(playerProvider);
     final search = TextField(
       decoration: InputDecoration(
@@ -77,7 +79,12 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                             _last != null ? plural(list.length, 'track') : '',
                             maxLines: 1)),
                   ])
-                : search,
+                : Row(children: [
+                    Expanded(child: search),
+                    const SizedBox(width: 8),
+                    SortMenuButton(
+                        sort: sort, onSort: onSort),
+                  ]),
           ),
           if (wide) ...[
             ...playShuffleActions(
@@ -101,8 +108,8 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                 : TrackList(
                     tracks: list,
                     showAdded: true,
-                    sort: _sort,
-                    onSort: (s) => setState(() => _sort = s),
+                    sort: sort,
+                    onSort: onSort,
                     padding: EdgeInsets.fromLTRB(
                         pad.left, 12, pad.right, pad.bottom)),
       ),
@@ -112,3 +119,54 @@ class _TracksPageState extends ConsumerState<TracksPage> {
 
 OutlineInputBorder _pill(Color c) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: c));
+
+/// The phone's way to sort the Tracks tab (no column headers there): the
+/// same orders as the PC's headers, each way.
+class SortMenuButton extends StatelessWidget {
+  const SortMenuButton({super.key, required this.sort, required this.onSort});
+
+  final TrackSort sort;
+  final ValueChanged<TrackSort> onSort;
+
+  static const labels = {
+    SortKey.added: 'Date added',
+    SortKey.title: 'Title',
+    SortKey.artist: 'Artist',
+    SortKey.album: 'Album',
+    SortKey.time: 'Duration',
+  };
+
+  /// What each order is called, both ways.
+  static String direction(SortKey k, {required bool descending}) =>
+      switch (k) {
+        SortKey.added => descending ? 'Newest first' : 'Oldest first',
+        SortKey.time => descending ? 'Longest first' : 'Shortest first',
+        _ => descending ? 'Z to A' : 'A to Z',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final key = sort.key;
+    return PopupMenuButton<TrackSort>(
+      tooltip: 'Sort',
+      icon: Icon(Icons.sort_rounded,
+          color: key == null ? null : Theme.of(context).colorScheme.primary),
+      onSelected: onSort,
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+            value: TrackSort.none,
+            checked: key == null,
+            child: const Text('Library order')),
+        const PopupMenuDivider(),
+        for (final k in labels.keys) ...[
+          for (final d in [k == SortKey.added, k != SortKey.added])
+            CheckedPopupMenuItem(
+                value: TrackSort(k, descending: d),
+                checked: key == k && sort.descending == d,
+                child: Text(
+                    '${labels[k]} · ${direction(k, descending: d)}')),
+        ],
+      ],
+    );
+  }
+}

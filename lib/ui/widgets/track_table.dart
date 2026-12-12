@@ -116,6 +116,53 @@ class TrackSort {
   }
 }
 
+/// The Tracks tab's order, kept on this device (PC and phone alike): it is
+/// the same the next time the tab opens, and after a restart.
+class TracksSortPref extends Notifier<TrackSort> {
+  static const prefKey = 'tracks_sort';
+
+  /// Set once the user picked an order: a slow load never overrides it.
+  bool _picked = false;
+
+  @override
+  TrackSort build() {
+    unawaited(_load());
+    return TrackSort.none;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(repoProvider).pref(prefKey);
+    final saved = decode(raw);
+    if (saved != null && !_picked) state = saved;
+  }
+
+  Future<void> set(TrackSort s) async {
+    _picked = true;
+    state = s;
+    await ref.read(repoProvider).setPref(prefKey, encode(s));
+  }
+
+  /// `title:asc`, `added:desc`… or '' for the library's own order.
+  static String encode(TrackSort s) {
+    final k = s.key;
+    return k == null ? '' : '${k.name}:${s.descending ? 'desc' : 'asc'}';
+  }
+
+  /// [encode]'s value back, or null when there is none or it is broken.
+  static TrackSort? decode(String? raw) {
+    if (raw == null) return null;
+    if (raw.isEmpty) return TrackSort.none;
+    final parts = raw.split(':');
+    if (parts.length != 2) return null;
+    final key = SortKey.values.where((k) => k.name == parts[0]).firstOrNull;
+    if (key == null) return null;
+    return TrackSort(key, descending: parts[1] == 'desc');
+  }
+}
+
+final tracksSortProvider =
+    NotifierProvider<TracksSortPref, TrackSort>(TracksSortPref.new);
+
 SortKey sortKeyOf(TrackColumn c) => switch (c) {
       TrackColumn.title => SortKey.title,
       TrackColumn.artist => SortKey.artist,
