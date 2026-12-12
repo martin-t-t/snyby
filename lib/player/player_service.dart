@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, listEquals;
 import 'package:logging/logging.dart';
 
 import '../data/db/database.dart';
@@ -307,6 +307,18 @@ class PlayerService {
     return run;
   }
 
+  /// The playlist the engine was given last.
+  List<String> _given = const [];
+
+  /// Gives the engine the paths of [q] as they are now, if they changed
+  /// (in a [_serial] turn).
+  Future<void> _give(PlayQueue q) async {
+    final paths = await _pathsOf(q);
+    if (listEquals(paths, _given)) return;
+    _given = paths;
+    await engine.updatePlaylist(paths, q.index);
+  }
+
   /// A song of [q] started: the songs next to it (the next, the previous)
   /// are looked up again in the background, so a skip or the engine going
   /// on finds them ready (and where they are now), and the few after are
@@ -328,8 +340,7 @@ class PlayerService {
         if (j == null || j == i) continue;
         if (!await _freshen(q, [j], resolve: resolveAhead)) continue;
         await _serial(() async {
-          if (!identical(_current.queue, q)) return;
-          await engine.updatePlaylist(await _pathsOf(q), q.index);
+          if (identical(_current.queue, q)) await _give(q);
         });
       }
     } on Object catch (e) {
@@ -364,6 +375,7 @@ class PlayerService {
     if (cur == null) {
       // The queue was emptied: nothing may keep playing without controls.
       await stats.stop();
+      _given = const [];
       await engine.stop();
       _emit(_current.copyWith(playing: false));
       await _persist();
@@ -372,8 +384,11 @@ class PlayerService {
     _startStats(cur, from);
     await engine.setRepeat(q.repeat);
     await engine.setAlbumKeys([for (final id in q.order) albumKey(_tracks[id])]);
-    await _serial(() async => engine.setPlaylist(await _pathsOf(q),
-        startIndex: q.index, start: from, autoplay: autoplay));
+    await _serial(() async {
+      final paths = _given = await _pathsOf(q);
+      await engine.setPlaylist(paths,
+          startIndex: q.index, start: from, autoplay: autoplay);
+    });
     await _persist();
     unawaited(_freshenAround(q));
   }
@@ -407,11 +422,11 @@ class PlayerService {
   /// waited for: the songs around it are, once it plays).
   Future<void> _jump(int index) async {
     final q = _current.queue;
-    final moved = await _freshen(q, [index]);
+    await _freshen(q, [index]);
     await _serial(() async {
-      if (moved && identical(_current.queue, q)) {
-        await engine.updatePlaylist(await _pathsOf(q), q.index);
-      }
+      // Its file moved (looked up here or in the background): the engine
+      // is told first.
+      if (identical(_current.queue, q)) await _give(q);
       await engine.jump(index);
     });
   }
@@ -478,8 +493,10 @@ class PlayerService {
       _prune(q);
       await engine.setAlbumKeys(
           [for (final id in q.order) albumKey(_tracks[id])]);
-      await _serial(
-          () async => engine.updatePlaylist(await _pathsOf(q), q.index));
+      await _serial(() async {
+        final paths = _given = await _pathsOf(q);
+        await engine.updatePlaylist(paths, q.index);
+      });
       await _persist();
       return;
     }
