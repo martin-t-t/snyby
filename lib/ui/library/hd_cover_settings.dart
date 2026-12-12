@@ -21,7 +21,7 @@ final hdCoversProvider = Provider<HdCoverService?>((ref) {
     runner: w.runner,
     ffmpeg: w.ffmpeg,
     jobsRoot: w.jobsRoot,
-    currentCover: cache.full,
+    currentCover: cache.fileCover,
   );
 });
 

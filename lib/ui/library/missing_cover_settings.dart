@@ -1,0 +1,89 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../download/fetcher.dart';
+import '../../library/missing_covers.dart';
+import '../../providers.dart';
+import '../widgets/uv_widgets.dart';
+
+/// "Find missing covers" (every device). Kept for the app's life, so a run
+/// outlives the page.
+final missingCoversProvider = Provider<MissingCoverService>((ref) {
+  final s = ref.watch(servicesProvider);
+  return MissingCoverService(
+    db: s.db,
+    cache: ref.watch(coverCacheProvider),
+    fetcher: s.downloads?.fetcher ?? IoFetcher(),
+    musicBrainz: ref.watch(musicBrainzProvider),
+    jobsRoot: Directory(p.join(s.paths.appSupport, 'cover_jobs')),
+  );
+});
+
+/// Settings › Library row for [MissingCoverService].
+class MissingCoverSettings extends ConsumerStatefulWidget {
+  const MissingCoverSettings(
+      {super.key, required this.service, this.musicLibrary = false});
+
+  final MissingCoverService service;
+
+  /// The iPhone's Music library is looked in first.
+  final bool musicLibrary;
+
+  @override
+  ConsumerState<MissingCoverSettings> createState() =>
+      _MissingCoverSettingsState();
+}
+
+class _MissingCoverSettingsState extends ConsumerState<MissingCoverSettings> {
+  @override
+  void initState() {
+    super.initState();
+    final running = widget.service.running;
+    if (running != null) unawaited(_reportWhenDone(running));
+  }
+
+  Future<void> _start() => _reportWhenDone(widget.service.start());
+
+  Future<void> _reportWhenDone(Future<MissingCoverProgress> run) async {
+    final r = await run;
+    if (!mounted) return;
+    if (r.found > 0) refreshCovers(ref);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(r.found == 0
+            ? 'No new cover found.'
+            : '${plural(r.found, 'cover')} found.')));
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<MissingCoverProgress?>(
+          valueListenable: widget.service.progress,
+          builder: (context, prog, _) {
+            final running = prog != null && !prog.finished;
+            return CardRow(
+              label: 'Find missing covers',
+              sub: running
+                  ? 'Checking ${prog.done} of ${prog.total} songs · '
+                      '${prog.found} found'
+                  : widget.musicLibrary
+                      ? 'For songs without a cover: the Music library '
+                          'first, then YouTube Music and MusicBrainz. '
+                          'Files are not changed.'
+                      : 'For songs without a cover: YouTube Music and '
+                          'MusicBrainz. Files are not changed.',
+              trailing: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14)),
+                onPressed: running
+                    ? widget.service.cancel
+                    : () => unawaited(_start()),
+                child: Text(running ? 'Stop' : 'Find'),
+              ),
+            );
+          });
+}

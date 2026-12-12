@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:snyby/library/device_music_library.dart';
 import 'package:snyby/library/song_matcher.dart';
@@ -27,6 +28,10 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   int listed = 0;
   final exported = <String>[];
 
+  /// Artwork by persistent id; the ids asked, in order.
+  final artworks = <String, Uint8List>{};
+  final artworkAsked = <String>[];
+
   @override
   Future<MusicAccess> status() async => access;
 
@@ -54,5 +59,11 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
       throw StateError('song $persistentId is gone');
     }
     await File(destPath).writeAsBytes([1, 2, 3, persistentId.length]);
+  }
+
+  @override
+  Future<Uint8List?> artwork(String persistentId, {int maxSize = 512}) async {
+    artworkAsked.add(persistentId);
+    return artworks[persistentId];
   }
 }

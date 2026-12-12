@@ -202,19 +202,32 @@ Future<Uint8List?> resizeCover(Uint8List bytes, int size) async {
   }
 }
 
+/// Where a song's cover comes from when its file has none or is not on
+/// this device (the iPhone's Music library): a picture of at most
+/// `maxSize` px on its longer side, or null.
+typedef CoverFallback = Future<Uint8List?> Function(
+    String contentHash, int maxSize);
+
+/// Size asked of a [CoverFallback] for the player.
+const kFullCoverSize = 1024;
+
 /// Cover art for the library's lists, read once per song and kept small.
 ///
 /// A song's cover is read from its file the first time a list shows it
 /// (embedded picture, else `cover.jpg` & co. next to a file in the user's
-/// folders), shrunk to a [thumbSize] px thumbnail and kept on disk under
-/// its content hash, with a marker for songs that have none. A rewritten
-/// file has a new hash, so a new entry. Songs of the same album share the
-/// first cover found, so a long list opens one file per album, not per
-/// song. File reads run on another isolate, at most [concurrency] at once.
+/// folders), else asked of [fallback] (the iPhone's Music library, once per
+/// run for a song it has nothing for), shrunk to a [thumbSize] px thumbnail
+/// and kept on disk under its content hash, with a marker for songs that
+/// have none. Covers found elsewhere ("Find missing covers") are kept with
+/// [put], never over one the song has. A rewritten file has a new hash, so
+/// a new entry. Songs of the same album share the first cover found, so a
+/// long list opens one file per album, not per song. File reads run on
+/// another isolate, at most [concurrency] at once.
 class CoverCache {
   CoverCache({
     required this.dir,
     required this.locate,
+    this.fallback,
     Future<Uint8List?> Function(CoverSource source)? read,
     CoverResizer? resize,
     this.thumbSize = 256,
@@ -225,6 +238,7 @@ class CoverCache {
 
   final Directory dir;
   final Future<CoverSource?> Function(String contentHash) locate;
+  final CoverFallback? fallback;
   final Future<Uint8List?> Function(CoverSource source) _read;
   final CoverResizer _resize;
   final int thumbSize;
@@ -234,6 +248,12 @@ class CoverCache {
   final _known = <String, File?>{};
   final _albums = <String, File>{};
   final _albumPending = <String, Future<File?>>{};
+
+  /// Songs [fallback] had nothing for, this run.
+  final _noFallback = <String>{};
+
+  /// Songs whose thumbnail came from [fallback], this run.
+  final _fromFallback = <String>{};
 
   /// Key under which songs share a cover: album and album artist (else
   /// artist), any case. Null for songs with no album.
@@ -251,6 +271,9 @@ class CoverCache {
 
   File _thumbFile(String hash) => File(p.join(dir.path, '$hash.img'));
   File _noneFile(String hash) => File(p.join(dir.path, '$hash.none'));
+
+  /// A cover found elsewhere ([put]), full size, for the player.
+  File _fullFile(String hash) => File(p.join(dir.path, '$hash.full'));
 
   /// The thumbnail already known for this song, without waiting: lists
   /// draw it at once when it comes back into view. `(false, null)` when it
@@ -305,28 +328,61 @@ class CoverCache {
         return f;
       });
 
+  bool _mayAsk(String hash) =>
+      fallback != null && !_noFallback.contains(hash);
+
+  /// [fallback]'s picture for [hash], or null (remembered for this run).
+  Future<Uint8List?> _ask(String hash, int size) async {
+    final f = fallback;
+    if (f == null) return null;
+    Uint8List? b;
+    try {
+      b = await f(hash, size);
+    } on Object catch (e) {
+      _log.fine('no fallback cover for $hash: $e');
+    }
+    if (b == null || b.isEmpty) {
+      _noFallback.add(hash);
+      return null;
+    }
+    return b;
+  }
+
   Future<File?> _load(String hash) async {
     final thumb = _thumbFile(hash);
     if (await thumb.exists()) return thumb;
-    if (await _noneFile(hash).exists()) return null;
+    // Its file was read before and has no cover.
+    final none = await _noneFile(hash).exists();
+    if (none && !_mayAsk(hash)) return null;
     return _pool.withResource(() async {
-      final source = await locate(hash);
-      // Not on this device (yet): ask again next time.
-      if (source == null) {
+      var onDevice = none;
+      Uint8List? picture;
+      if (!none) {
+        final source = await locate(hash);
+        if (source != null) {
+          onDevice = true;
+          picture = await _read(source);
+        }
+      }
+      var asked = false;
+      if (picture == null && _mayAsk(hash)) {
+        picture = await _ask(hash, thumbSize);
+        asked = picture != null;
+      }
+      final small = picture == null ? null : await _resize(picture, thumbSize);
+      if ((small == null || small.isEmpty) && !onDevice) {
+        // Not on this device (yet): ask again next time.
         unawaited(_thumbs.remove(hash));
         return null;
       }
-      final picture = await _read(source);
-      final small = picture == null ? null : await _resize(picture, thumbSize);
       try {
         await dir.create(recursive: true);
         if (small == null || small.isEmpty) {
-          await _noneFile(hash).writeAsBytes(const []);
+          if (!none) await _noneFile(hash).writeAsBytes(const []);
           return null;
         }
-        final part = File('${thumb.path}.part');
-        await part.writeAsBytes(small, flush: true);
-        await part.rename(thumb.path);
+        await _writeThumb(hash, small);
+        if (asked) _fromFallback.add(hash);
         return thumb;
       } on FileSystemException catch (e) {
         _log.info('cover cache write failed: $e');
@@ -335,11 +391,94 @@ class CoverCache {
     });
   }
 
-  /// The full-size cover of a song (embedded picture, else the image next
-  /// to a file in the user's folders), for the player. Not cached on disk.
-  Future<Uint8List?> full(String contentHash) async {
+  Future<void> _writeThumb(String hash, Uint8List small) async {
+    final thumb = _thumbFile(hash);
+    final part = File('${thumb.path}.part');
+    await part.writeAsBytes(small, flush: true);
+    await part.rename(thumb.path);
+    final none = _noneFile(hash);
+    if (await none.exists()) await none.delete();
+  }
+
+  /// The cover of a song's file (embedded picture, else the image next to
+  /// a file in the user's folders), or null. Not cached on disk.
+  Future<Uint8List?> fileCover(String contentHash) async {
     final source = await locate(contentHash);
     return source == null ? null : _read(source);
+  }
+
+  /// The full-size cover of a song, for the player: its file's
+  /// ([fileCover]), else one kept by [put], else [fallback]'s, else its
+  /// thumbnail.
+  Future<Uint8List?> full(String contentHash) async {
+    final own = await fileCover(contentHash);
+    if (own != null) return own;
+    try {
+      final kept = _fullFile(contentHash);
+      if (await kept.exists()) return await kept.readAsBytes();
+      if (_mayAsk(contentHash)) {
+        final b = await _ask(contentHash, kFullCoverSize);
+        if (b != null) return b;
+      }
+      final thumb = _thumbFile(contentHash);
+      if (await thumb.exists()) return await thumb.readAsBytes();
+    } on FileSystemException catch (e) {
+      _log.info('cover cache read failed: $e');
+    }
+    return null;
+  }
+
+  /// Whether a thumbnail of [contentHash] is on disk already.
+  Future<bool> stored(String contentHash) => _thumbFile(contentHash).exists();
+
+  /// Whether [contentHash]'s thumbnail was just asked of [fallback].
+  bool fromFallback(String contentHash) => _fromFallback.contains(contentHash);
+
+  /// Whether [contentHash] has a cover on this device: its file's, or one
+  /// asked of [fallback] or kept by [put]. Reads it the first time.
+  Future<bool> hasCover(String contentHash) async =>
+      await _own(contentHash) != null;
+
+  /// Keeps [picture] as the cover of [contentHash] when it has none on this
+  /// device ([hasCover]): never over its own. With [keepFull], the picture
+  /// itself is kept for the player too. Returns whether it was kept.
+  Future<bool> put(String contentHash, Uint8List picture,
+      {bool keepFull = true}) async {
+    if (await hasCover(contentHash)) return false;
+    final small = await _resize(picture, thumbSize);
+    if (small == null || small.isEmpty) return false;
+    try {
+      await dir.create(recursive: true);
+      if (keepFull && picture.length <= _maxPictureBytes) {
+        final full = _fullFile(contentHash);
+        final part = File('${full.path}.part');
+        await part.writeAsBytes(picture, flush: true);
+        await part.rename(full.path);
+      }
+      await _writeThumb(contentHash, small);
+    } on FileSystemException catch (e) {
+      _log.info('cover cache write failed: $e');
+      return false;
+    }
+    final f = _thumbFile(contentHash);
+    _thumbs[contentHash] = Future.value(f);
+    _known[contentHash] = f;
+    return true;
+  }
+
+  /// Asks [fallback] again for those of [hashes] without a cover (songs
+  /// just found in the Music library). Returns how many got one.
+  Future<int> fill(Iterable<String> hashes) async {
+    if (fallback == null) return 0;
+    var found = 0;
+    for (final h in {...hashes}) {
+      if (await _thumbFile(h).exists()) continue;
+      _noFallback.remove(h);
+      unawaited(_thumbs.remove(h));
+      _known.remove(h);
+      if (await _own(h) != null) found++;
+    }
+    return found;
   }
 
   /// Forgets what is known in memory (album sharing, songs without a
@@ -349,14 +488,20 @@ class CoverCache {
     _known.clear();
     _albums.clear();
     _albumPending.clear();
+    _noFallback.clear();
   }
 
   /// Forgets [contentHash]'s thumbnail, on disk too.
   Future<void> invalidate(String contentHash) async {
     unawaited(_thumbs.remove(contentHash));
+    _noFallback.remove(contentHash);
     final old = _known.remove(contentHash);
     _albums.removeWhere((_, f) => old != null && f.path == old.path);
-    for (final f in [_thumbFile(contentHash), _noneFile(contentHash)]) {
+    for (final f in [
+      _thumbFile(contentHash),
+      _noneFile(contentHash),
+      _fullFile(contentHash),
+    ]) {
       try {
         if (await f.exists()) await f.delete();
       } on FileSystemException catch (_) {}
