@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +6,10 @@ import 'package:snyby/app/services.dart';
 import 'package:snyby/catalog/ytmusic.dart';
 import 'package:snyby/data/db/tables.dart';
 import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/download/download_queue.dart';
 import 'package:snyby/download/downloads.dart';
+import 'package:snyby/download/youtube_downloader.dart';
+import 'package:snyby/providers.dart';
 import 'package:snyby/ui/downloads/downloads_page.dart';
 import 'package:snyby/ui/library/playlists_page.dart';
 import 'package:snyby/ui/search/search_page.dart';
@@ -251,6 +255,40 @@ void main() {
     expect(find.text('Get Lucky'), findsOneWidget);
     expect(find.text('Not found'), findsWidgets);
     expect(find.text('Instant Crush'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('the pause banner shows what yt-dlp actually said',
+      (tester) async {
+    await setUpServices(tester);
+    Future<void> show(QueueState state) async {
+      // A fresh scope each time: overrides are read once per container.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(ProviderScope(overrides: [
+        servicesProvider.overrideWithValue(s),
+        queueStateProvider.overrideWith((ref) => Stream.value(state)),
+      ], child: const MaterialApp(home: DownloadsPage())));
+      await settle(tester);
+    }
+
+    const bot = "ERROR: [youtube] khnokW3Mw24: Sign in to confirm you're "
+        'not a bot.';
+    await show(QueueState(
+        pausedUntil: DateTime.now().add(const Duration(minutes: 2)),
+        pausedFor: DownloadErrorKind.botCheck,
+        reason: bot));
+    expect(find.textContaining('YouTube asked SnyBy to slow down'),
+        findsOneWidget);
+    expect(find.text(bot), findsOneWidget);
+
+    await show(QueueState(
+        pausedUntil: DateTime.now().add(const Duration(minutes: 1)),
+        pausedFor: DownloadErrorKind.network,
+        reason: 'ERROR: Unable to download webpage: getaddrinfo failed'));
+    expect(find.textContaining('slow down'), findsNothing);
+    expect(find.textContaining('Could not reach YouTube'), findsOneWidget);
+    expect(find.text('ERROR: Unable to download webpage: getaddrinfo failed'),
+        findsOneWidget);
     await disposeTestServices(tester, s);
   });
 

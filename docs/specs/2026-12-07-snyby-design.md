@@ -136,7 +136,7 @@ Indexes: `tracks(artist, album, disc_no, track_no)`, `tracks(content_hash)`, `ch
 - **Queue** (D2, D5): a device claims a song by writing `claimed_by` (LWW; a stale claim, or one held by a removed device, can be taken over). Downloads run two at a time on the PC and one on the iPhone, a few seconds apart. YouTube's bot check pauses everything with growing back-off (10 min, 30 min, 2 h), then asks the user. Three failures make a song "Not found".
 - **PC (Windows)**:
   - *Tools*: `ToolManager` fetches yt-dlp, Deno, FFmpeg and slskd into the app's `tools` folder. yt-dlp is checked against its release's `SHA2-256SUMS` over HTTPS; the others against SHA-256 values pinned in the source. A failed check keeps the previous version. yt-dlp is never run with `-U`.
-  - *YouTube*: `yt-dlp --ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --embed-metadata --embed-thumbnail -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`. Commands are argv lists, never a shell, and the output must lie inside the job dir. FFmpeg then writes the catalog's tags and cover.
+  - *YouTube*: `yt-dlp --ignore-config --no-plugin-dirs --js-runtimes deno:<path> -f bestaudio -x --sleep-requests 1 --embed-metadata -o <job dir>/%(id)s.%(ext)s -- https://music.youtube.com/watch?v=<id>`. Commands are argv lists, never a shell, and the output must lie inside the job dir. FFmpeg then writes the catalog's tags and cover.
   - *Soulseek*: slskd, with SnyBy's config: no shared folders, listen port 2234 (no UPnP: Settings explains port forwarding), and the web API bound to localhost with a random key kept out of logs.
   - Downloads continue from the system tray when the window is closed.
 - **iPhone (M3b)**:

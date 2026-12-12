@@ -137,6 +137,8 @@ class QueueState {
     this.pausedUntil,
     this.needsUser = false,
     this.userPaused = false,
+    this.reason,
+    this.pausedFor,
   });
 
   final List<ActiveDownload> active;
@@ -150,6 +152,14 @@ class QueueState {
   /// "Pause downloads" (tray menu, Downloads page).
   final bool userPaused;
 
+  /// What YouTube (yt-dlp) actually said when the queue paused itself,
+  /// shown as details so a real bot check can be told from anything else.
+  final String? reason;
+
+  /// Why the queue paused itself: [DownloadErrorKind.botCheck] (YouTube
+  /// asked to slow down) or [DownloadErrorKind.network] (no connection).
+  final DownloadErrorKind? pausedFor;
+
   bool get paused => pausedUntil != null || needsUser || userPaused;
 }
 
@@ -161,8 +171,12 @@ class QueueState {
 /// - **Failures.** "Unavailable" ends as `not_found` at once; other
 ///   failures retry, and the third makes it `not_found`. Network errors do
 ///   not count.
-/// - **Bot checks.** Everything pauses for 10 min, then 30 min, then 2 h,
-///   then waits for the user ([resume]).
+/// - **Retries.** A failed song waits [failedRetry] times the failures so
+///   far before it is tried again, so retries never come as a burst.
+/// - **Bot checks.** Everything pauses for 2 min, then 10 min, 30 min and
+///   2 h, then waits for the user ([resume]). A download that works starts
+///   the steps over; a song that started before the pause and is refused
+///   too does not count as one more step.
 /// - **Cancel** stops the download and removes the wanted song and the
 ///   playlist items waiting for it (R1).
 /// - **Restart.** Songs this device had claimed are taken up again; job
@@ -176,11 +190,13 @@ class DownloadQueue {
     this.concurrency = 2,
     this.startGap = const Duration(seconds: 3),
     this.backoff = const [
+      Duration(minutes: 2),
       Duration(minutes: 10),
       Duration(minutes: 30),
       Duration(hours: 2),
     ],
     this.networkRetry = const Duration(minutes: 1),
+    this.failedRetry = const Duration(minutes: 1),
     this.staleClaim = const Duration(minutes: 30),
     this.maxFailures = 3,
     Future<bool> Function()? downloadForOthers,
@@ -198,6 +214,7 @@ class DownloadQueue {
   final Duration startGap;
   final List<Duration> backoff;
   final Duration networkRetry;
+  final Duration failedRetry;
   final Duration staleClaim;
   final int maxFailures;
   final DateTime Function() _now;
@@ -230,7 +247,11 @@ class DownloadQueue {
   bool _pumping = false;
   bool _pumpAgain = false;
   int _botStrikes = 0;
+  DateTime? _lastBotCheck;
   DateTime? _lastStart;
+
+  /// Songs that failed: not tried again before this time (this run only).
+  final _retryAfter = <String, DateTime>{};
 
   QueueState get state => _current;
   Stream<QueueState> get states => _state.stream;
@@ -265,8 +286,14 @@ class DownloadQueue {
   /// Ends a user pause or a bot-check pause.
   void resume() {
     _botStrikes = 0;
+    _retryAfter.clear();
     _wake?.cancel();
-    _emit(userPaused: false, pausedUntil: null, needsUser: false);
+    _emit(
+        userPaused: false,
+        pausedUntil: null,
+        needsUser: false,
+        reason: null,
+        pausedFor: null);
     pump();
   }
 
@@ -279,12 +306,14 @@ class DownloadQueue {
       await job.done;
     }
     await repo.removeWanted(wantedId);
+    _retryAfter.remove(wantedId);
     await _clearFailures(wantedId);
     await _deleteJobDir(wantedId);
   }
 
   /// "Search again" on a not-found song.
   Future<void> retry(String wantedId) async {
+    _retryAfter.remove(wantedId);
     await _clearFailures(wantedId);
     await undefer([wantedId]);
     await repo.setWantedState(wantedId, WantedState.wanted);
@@ -296,6 +325,8 @@ class DownloadQueue {
     Object? pausedUntil = _keep,
     bool? needsUser,
     bool? userPaused,
+    Object? reason = _keep,
+    Object? pausedFor = _keep,
   }) {
     _current = QueueState(
       active: [
@@ -306,6 +337,10 @@ class DownloadQueue {
           : pausedUntil as DateTime?,
       needsUser: needsUser ?? _current.needsUser,
       userPaused: userPaused ?? _current.userPaused,
+      reason: identical(reason, _keep) ? _current.reason : reason as String?,
+      pausedFor: identical(pausedFor, _keep)
+          ? _current.pausedFor
+          : pausedFor as DownloadErrorKind?,
     );
     if (!_state.isClosed) _state.add(_current);
   }
@@ -333,7 +368,7 @@ class DownloadQueue {
   Future<void> _fill() async {
     final until = _current.pausedUntil;
     if (until != null && _now().isBefore(until)) return;
-    if (until != null) _emit(pausedUntil: null);
+    if (until != null) _emit(pausedUntil: null, reason: null, pausedFor: null);
     if (_current.needsUser || _current.userPaused) return;
 
     while (_running.length < concurrency && _started) {
@@ -388,16 +423,25 @@ class DownloadQueue {
         .get();
     final deferred = await this.deferred();
     final accept = this.accept;
+    final now = _now();
+    DateTime? wake;
     for (final w in rows) {
       if (_running.containsKey(w.id) || deferred.contains(w.id)) continue;
+      final after = _retryAfter[w.id];
+      if (after != null && now.isBefore(after)) {
+        if (wake == null || after.isBefore(wake)) wake = after;
+        continue;
+      }
       if (accept != null && !await accept(w)) continue;
       return w;
     }
+    // Only songs waiting for their retry: come back when the first is due.
+    if (wake != null) _schedule(wake.difference(now));
     return null;
   }
 
   void _startJob(WantedSong song) {
-    final job = _Job(song);
+    final job = _Job(song, _now());
     _running[song.id] = job;
     _emit();
     job.done = _run(job).whenComplete(() {
@@ -434,6 +478,7 @@ class DownloadQueue {
       final trackId = await importer.importDownloaded(file, song: song);
       await repo.resolveWanted(song.id, trackId);
       await _clearFailures(song.id);
+      _retryAfter.remove(song.id);
       _botStrikes = 0;
       _log.info('${song.id}: downloaded');
     } on DownloadException catch (e) {
@@ -454,25 +499,41 @@ class DownloadQueue {
         if (job.releaseClaim) await _release(id, WantedState.wanted);
       case DownloadErrorKind.botCheck:
         await _release(id, WantedState.wanted);
+        // Started before the last bot check (two at a time): the same
+        // refusal, not a new one.
+        final last = _lastBotCheck;
+        if (last != null && job.startedAt.isBefore(last)) return;
+        _lastBotCheck = _now();
         _botStrikes++;
         if (_botStrikes > backoff.length) {
-          _emit(needsUser: true);
+          _emit(
+              needsUser: true,
+              reason: e.message,
+              pausedFor: DownloadErrorKind.botCheck);
         } else {
           final until = _now().add(backoff[_botStrikes - 1]);
-          _emit(pausedUntil: until);
+          _emit(
+              pausedUntil: until,
+              reason: e.message,
+              pausedFor: DownloadErrorKind.botCheck);
           _schedule(backoff[_botStrikes - 1]);
         }
       case DownloadErrorKind.network:
         await _release(id, WantedState.wanted);
-        _emit(pausedUntil: _now().add(networkRetry));
+        _emit(
+            pausedUntil: _now().add(networkRetry),
+            reason: e.message,
+            pausedFor: DownloadErrorKind.network);
         _schedule(networkRetry);
       case DownloadErrorKind.unavailable:
         await _giveUp(id);
       case DownloadErrorKind.failed:
         final n = await _addFailure(id);
         if (n >= maxFailures) {
+          _retryAfter.remove(id);
           await _giveUp(id);
         } else {
+          _retryAfter[id] = _now().add(failedRetry * n);
           await _release(id, WantedState.wanted);
         }
     }
@@ -575,8 +636,9 @@ class DownloadQueue {
 }
 
 class _Job {
-  _Job(this.song);
+  _Job(this.song, this.startedAt);
   final WantedSong song;
+  final DateTime startedAt;
   DownloadProgress? progress;
   final cancelled = Completer<void>();
   bool releaseClaim = true;

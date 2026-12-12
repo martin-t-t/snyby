@@ -26,7 +26,8 @@ void main() {
   DownloadQueue queue(
           {int concurrency = 2,
           Future<bool> Function(WantedSong song)? accept,
-          bool handOffFailures = false}) =>
+          bool handOffFailures = false,
+          Duration failedRetry = Duration.zero}) =>
       DownloadQueue(
         repo: repo,
         downloader: dl,
@@ -36,6 +37,7 @@ void main() {
         startGap: Duration.zero,
         accept: accept,
         handOffFailures: handOffFailures,
+        failedRetry: failedRetry,
         now: () => now,
       );
 
@@ -122,16 +124,20 @@ void main() {
 
   test('a bot check pauses everything with growing back-off', () async {
     final w = await want('Song');
-    dl.outcomes['Song'] = List.filled(4, _e(DownloadErrorKind.botCheck), growable: true);
+    dl.outcomes['Song'] = List.filled(5, _e(DownloadErrorKind.botCheck), growable: true);
     await q.start();
     await until(() => q.state.pausedUntil != null);
-    expect(q.state.pausedUntil, now.add(const Duration(minutes: 10)));
+    // A short first step.
+    expect(q.state.pausedUntil, now.add(const Duration(minutes: 2)));
+    expect(q.state.pausedFor, DownloadErrorKind.botCheck);
+    expect(q.state.reason, 'botCheck');
     expect(await stateOf(w), WantedState.wanted);
 
     await q.pump(); // still paused: nothing starts
     expect(dl.started, hasLength(1));
 
     for (final wait in const [
+      Duration(minutes: 2),
       Duration(minutes: 10),
       Duration(minutes: 30),
       Duration(hours: 2),
@@ -148,7 +154,78 @@ void main() {
     expect(q.state.paused, isTrue);
 
     q.resume();
+    expect(q.state.reason, isNull);
     await until(() async => await stateOf(w) == WantedState.resolved);
+  });
+
+  test('a download that works starts the back-off over', () async {
+    final a = await want('A');
+    dl.outcomes['A'] = [_e(DownloadErrorKind.botCheck)];
+    await q.start();
+    await until(() => q.state.pausedUntil != null);
+    expect(q.state.pausedUntil, now.add(const Duration(minutes: 2)));
+
+    now = now.add(const Duration(minutes: 2));
+    await q.pump();
+    await until(() async => await stateOf(a) == WantedState.resolved);
+    expect(q.state.pausedUntil, isNull);
+    expect(q.state.reason, isNull);
+
+    // The next refusal is a first step again, not the second.
+    now = now.add(const Duration(minutes: 1));
+    final b = await want('B');
+    dl.outcomes['B'] = [_e(DownloadErrorKind.botCheck)];
+    await until(() => q.state.pausedUntil != null);
+    expect(q.state.pausedUntil, now.add(const Duration(minutes: 2)));
+    expect(await stateOf(b), WantedState.wanted);
+  });
+
+  test('two songs refused at once count as one bot check', () async {
+    dl.autoOpen = false;
+    await want('A');
+    now = now.add(const Duration(seconds: 1));
+    await want('B');
+    dl.outcomes['A'] = [_e(DownloadErrorKind.botCheck)];
+    dl.outcomes['B'] = [_e(DownloadErrorKind.botCheck)];
+    await q.start();
+    await until(() => dl.started.length == 2);
+    now = now.add(const Duration(seconds: 5));
+    final refusedAt = now;
+    dl.open('A');
+    await until(() => q.state.pausedUntil != null);
+    now = now.add(const Duration(seconds: 5));
+    dl.open('B');
+    await until(() => q.state.active.isEmpty);
+    expect(q.state.pausedUntil, refusedAt.add(const Duration(minutes: 2)));
+  });
+
+  test('a network error pauses briefly, and says so', () async {
+    await want('Net');
+    dl.outcomes['Net'] = [_e(DownloadErrorKind.network)];
+    await q.start();
+    await until(() => q.state.pausedUntil != null);
+    expect(q.state.pausedFor, DownloadErrorKind.network);
+    expect(q.state.pausedUntil, now.add(const Duration(minutes: 1)));
+  });
+
+  test('a failed song waits before it is tried again', () async {
+    await q.dispose();
+    q = queue(failedRetry: const Duration(minutes: 1));
+    final w = await want('Flaky');
+    dl.outcomes['Flaky'] = [_e(DownloadErrorKind.failed)];
+    await q.start();
+    await until(() async =>
+        dl.started.length == 1 &&
+        q.state.active.isEmpty &&
+        await stateOf(w) == WantedState.wanted);
+    await q.pump();
+    expect(dl.started, ['Flaky']); // not straight away
+    expect(q.state.paused, isFalse); // and nothing else waits for it
+
+    now = now.add(const Duration(minutes: 1));
+    await q.pump();
+    await until(() async => await stateOf(w) == WantedState.resolved);
+    expect(dl.started, ['Flaky', 'Flaky']);
   });
 
   test('cancel stops the download and removes the song and its items',
