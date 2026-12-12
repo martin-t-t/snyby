@@ -34,9 +34,11 @@ abstract class DeviceMusicLibrary {
   /// songs are listed again only when it moved.
   Future<int?> lastModified();
 
-  /// Copies the song [persistentId] to [destPath] (`.m4a`). Throws when it
-  /// is gone or cannot be read.
-  Future<void> export(String persistentId, String destPath);
+  /// Copies the song [persistentId] next to [destPath] (`.m4a`), as it is
+  /// when possible: [destPath] itself, or the same name with the extension
+  /// of the container its audio fits in (`.mov` for an MP3). Returns the
+  /// path written. Throws when it is gone or cannot be read.
+  Future<String> export(String persistentId, String destPath);
 
   /// The iPhone's library on iOS; nothing elsewhere.
   static DeviceMusicLibrary forPlatform() =>
@@ -56,7 +58,7 @@ class NoDeviceMusicLibrary implements DeviceMusicLibrary {
   @override
   Future<int?> lastModified() async => null;
   @override
-  Future<void> export(String persistentId, String destPath) async =>
+  Future<String> export(String persistentId, String destPath) async =>
       throw StateError('no Music library on this device');
 }
 
@@ -92,8 +94,8 @@ class IosMusicLibrary implements DeviceMusicLibrary {
       _channel.invokeMethod<int>('lastModified');
 
   @override
-  Future<void> export(String persistentId, String destPath) async {
-    await _channel.invokeMethod<String>(
-        'export', {'persistentID': persistentId, 'destPath': destPath});
-  }
+  Future<String> export(String persistentId, String destPath) async =>
+      await _channel.invokeMethod<String>('export',
+          {'persistentID': persistentId, 'destPath': destPath}) ??
+      destPath;
 }

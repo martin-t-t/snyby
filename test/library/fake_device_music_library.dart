@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:snyby/library/device_music_library.dart';
 import 'package:snyby/library/song_matcher.dart';
 
@@ -27,6 +29,16 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   int listed = 0;
   final exported = <String>[];
 
+  /// Songs whose copy waits until their completer completes.
+  final gates = <String, Completer<void>>{};
+
+  /// Songs copied into a QuickTime `.mov` (an MP3's audio).
+  final movs = <String>{};
+
+  /// Copies being made now, and the most at the same time.
+  int copying = 0;
+  int mostAtOnce = 0;
+
   @override
   Future<MusicAccess> status() async => access;
 
@@ -48,11 +60,22 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   Future<int?> lastModified() async => modified;
 
   @override
-  Future<void> export(String persistentId, String destPath) async {
+  Future<String> export(String persistentId, String destPath) async {
     exported.add(persistentId);
-    if (!songList.any((s) => s.persistentId == persistentId)) {
-      throw StateError('song $persistentId is gone');
+    copying++;
+    if (copying > mostAtOnce) mostAtOnce = copying;
+    try {
+      await gates[persistentId]?.future;
+      if (!songList.any((s) => s.persistentId == persistentId)) {
+        throw StateError('song $persistentId is gone');
+      }
+      final path = movs.contains(persistentId)
+          ? p.setExtension(destPath, '.mov')
+          : destPath;
+      await File(path).writeAsBytes([1, 2, 3, persistentId.length]);
+      return path;
+    } finally {
+      copying--;
     }
-    await File(destPath).writeAsBytes([1, 2, 3, persistentId.length]);
   }
 }
