@@ -474,8 +474,7 @@ void main() {
         resolvePaths: (hashes, {Set<String> verify = const {}}) async {
           calls.add((hashes.toSet(), verify));
           return {
-            for (final h in hashes)
-              if (available[h] case final path?) h: path,
+            for (final h in hashes) h: ?available[h],
           };
         });
     final reported = <List<String>>[];
