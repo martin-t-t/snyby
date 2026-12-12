@@ -3,6 +3,16 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.4 — 12 December 2026
+- Pairing: the 6-digit code now depends on each pairing, and a device can't claim another one's name. Both devices need 0.8.4 to pair.
+- Sync: songs and episodes are no longer shared while that sync is off, also with older versions; large change pages use far less memory on the iPhone.
+- Downloads: file names from Soulseek are cleaned, Windows reserved names (CON, NUL…) work, a slskd left running by a crash is stopped, and a stray % in a pasted link no longer fails.
+- Library: an existing file is never replaced when SnyBy names a song, and a song renamed "(2)" while it played gets its name back.
+- Player: shuffle and position are kept when SnyBy restarts, a play is counted in one step, and "Play all" starts at once on a big library.
+- Screens: Stats links come back to Stats, the sidebar Sync tile keeps a pairing open, Add by IP and new release feeds explain what's wrong, and a show or playlist that no longer exists says so.
+- Windows: "Restart and move" always comes back, and only one SnyBy runs per user even across Windows sessions.
+- Updates: their downloads have size limits, and a fix for an older version never shows as the newest one.
+
 ## 0.8.3 — 12 December 2026
 - Security: a device unpaired and then trusted again elsewhere with a new key is not accepted with its old one: pair it again in person. A device pretending on the network to be one of yours no longer changes where SnyBy looks for it.
 - Release feeds and nyaa search keep only web and magnet links; a feed or search that is slow or too large stops after a minute instead of holding up the next checks.
