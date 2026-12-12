@@ -77,7 +77,13 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                             _last != null ? plural(list.length, 'track') : '',
                             maxLines: 1)),
                   ])
-                : search,
+                : Row(children: [
+                    Expanded(child: search),
+                    const SizedBox(width: 8),
+                    SortMenuButton(
+                        sort: _sort,
+                        onSort: (s) => setState(() => _sort = s)),
+                  ]),
           ),
           if (wide) ...[
             ...playShuffleActions(
@@ -112,3 +118,54 @@ class _TracksPageState extends ConsumerState<TracksPage> {
 
 OutlineInputBorder _pill(Color c) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: c));
+
+/// The phone's way to sort the Tracks tab (no column headers there): the
+/// same orders as the PC's headers, each way.
+class SortMenuButton extends StatelessWidget {
+  const SortMenuButton({super.key, required this.sort, required this.onSort});
+
+  final TrackSort sort;
+  final ValueChanged<TrackSort> onSort;
+
+  static const labels = {
+    SortKey.added: 'Date added',
+    SortKey.title: 'Title',
+    SortKey.artist: 'Artist',
+    SortKey.album: 'Album',
+    SortKey.time: 'Duration',
+  };
+
+  /// What each order is called, both ways.
+  static String direction(SortKey k, {required bool descending}) =>
+      switch (k) {
+        SortKey.added => descending ? 'Newest first' : 'Oldest first',
+        SortKey.time => descending ? 'Longest first' : 'Shortest first',
+        _ => descending ? 'Z to A' : 'A to Z',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final key = sort.key;
+    return PopupMenuButton<TrackSort>(
+      tooltip: 'Sort',
+      icon: Icon(Icons.sort_rounded,
+          color: key == null ? null : Theme.of(context).colorScheme.primary),
+      onSelected: onSort,
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+            value: TrackSort.none,
+            checked: key == null,
+            child: const Text('Library order')),
+        const PopupMenuDivider(),
+        for (final k in labels.keys) ...[
+          for (final d in [k == SortKey.added, k != SortKey.added])
+            CheckedPopupMenuItem(
+                value: TrackSort(k, descending: d),
+                checked: key == k && sort.descending == d,
+                child: Text(
+                    '${labels[k]} · ${direction(k, descending: d)}')),
+        ],
+      ],
+    );
+  }
+}
