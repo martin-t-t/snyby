@@ -77,6 +77,33 @@ class AppServices {
   final AppLog log;
   final TagReader tags;
 
+  /// More to stop before SnyBy quits by itself (an update, a restart),
+  /// added once what they close exists (e.g. aria2).
+  final quitSteps = <Future<void> Function()>[];
+
+  /// Stops what must stop before SnyBy quits: the queue saved first
+  /// (player.dispose), downloads and sync stopped, then [quitSteps]; all
+  /// together, each for 3 s at most, none failing the quit.
+  Future<void> stopForQuit() async {
+    final d = downloads;
+    final s = sync;
+    await Future.wait([
+      for (final step in <Future<void> Function()>[
+        player.dispose,
+        if (d != null) d.dispose,
+        if (s != null) s.stop,
+        ...quitSteps,
+      ])
+        () async {
+          try {
+            await step().timeout(const Duration(seconds: 3));
+          } on Object catch (e) {
+            _log.info('did not stop cleanly: $e');
+          }
+        }(),
+    ]);
+  }
+
   static Future<AppServices> create({
     required PlatformPaths paths,
     required AudioEngine engine,
@@ -132,6 +159,7 @@ class AppServices {
                 optOut: sync.optOut)
             // Elsewhere: search and add; a PC downloads.
             : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
+    late final AppServices services;
     final updates = Platform.isWindows
         ? UpdateService(
             repo: repo,
@@ -142,21 +170,12 @@ class AppServices {
             // the queue is saved first (player.dispose), then the rest. No
             // step may hold the update up.
             quit: () async {
-              await Future.wait([
-                for (final step in <Future<void> Function()>[
-                  player.dispose,
-                  downloads.dispose,
-                  sync.stop,
-                ])
-                  step()
-                      .timeout(const Duration(seconds: 3))
-                      .catchError((Object _) {}),
-              ]);
+              await services.stopForQuit();
               exit(0);
             },
           )
         : null;
-    return AppServices(
+    return services = AppServices(
       paths: paths,
       db: db,
       identity: identity,
