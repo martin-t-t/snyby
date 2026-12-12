@@ -241,6 +241,8 @@ class ToolManager {
     return next;
   }
 
+  static final _releaseTag = RegExp(r'^\d{4}\.\d{2}\.\d{2}(\.\d+)?$');
+
   Future<String> _latestTag(String repo) async {
     final text =
         await fetcher.getText(githubApi.resolve('repos/$repo/releases/latest'));
@@ -250,7 +252,9 @@ class ToolManager {
     } on Object {
       throw ToolException('unreadable release info for $repo');
     }
-    if (tag is! String || !RegExp(r'^[\w.\-]+$').hasMatch(tag)) {
+    // yt-dlp's tags are dates (`2026.12.06`, sometimes `2026.12.06.1`):
+    // anything else, `..` included, never names a folder.
+    if (tag is! String || !_releaseTag.hasMatch(tag)) {
       throw ToolException('bad release tag for $repo');
     }
     return tag;
@@ -289,6 +293,11 @@ class ToolManager {
       final relExe = p.relative(exe, from: staging.path);
 
       final target = Directory(p.join(dir.path, version));
+      // Never delete or replace anything outside the tool's own folder.
+      final parent = p.dirname(p.normalize(target.path));
+      if (!p.equals(parent, p.normalize(dir.path))) {
+        throw ToolException('bad version folder for ${s.id.name}: $version');
+      }
       if (await target.exists()) await target.delete(recursive: true);
       await staging.rename(target.path);
 
