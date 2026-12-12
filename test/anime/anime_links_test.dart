@@ -54,6 +54,26 @@ void main() {
     expect(g.mediaId, 1);
   });
 
+  test('a stray % in a pasted link is no crash', () {
+    // Decoded once: `%25` is a percent sign in the name.
+    final g = readLink(
+        'https://example.org/v/Tidewater%20Signal%20-%2009%20100%25.mp4',
+        shows);
+    expect(g.name, 'Tidewater Signal - 09 100%.mp4');
+    expect(g.kind, RequestKind.direct);
+    // A malformed escape: read, or refused with a message, never thrown.
+    for (final link in [
+      'https://example.org/v/Tidewater%zzSignal%2-%2010.mp4',
+      'https://example.org/v/100%.torrent',
+    ]) {
+      try {
+        readLink(link, shows);
+      } on LinkProblem {
+        // Fine: shown to the user.
+      }
+    }
+  });
+
   test('a .torrent file on disk', () {
     final g = readLink(r'D:\dl\[G] Kami no Tsuki-bu - 03.torrent', shows,
         fileExists: (_) => true);

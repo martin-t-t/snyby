@@ -150,6 +150,20 @@ void main() {
     expect((await m.status(ToolId.deno)).installed, isFalse);
   });
 
+  test('a version that leaves the tool folder deletes nothing', () async {
+    final keep = Directory(p.join(tmp.path, 'tools', 'keep'));
+    await keep.create(recursive: true);
+    for (final v in ['..', '.']) {
+      files['deno-$v.zip'] = 'deno.exe';
+      await expectLater(
+          manager([pinned(v, 'deno.exe')]).install(ToolId.deno),
+          throwsA(isA<ToolException>()),
+          reason: v);
+    }
+    expect(keep.existsSync(), isTrue);
+    expect(Directory(p.join(tmp.path, 'tools', 'deno')).existsSync(), isTrue);
+  });
+
   test('a newer pinned version replaces the old one', () async {
     files['deno-2.9.8.zip'] = 'deno.exe';
     await manager([pinned('2.9.8', 'deno.exe')]).ensure(ToolId.deno);
@@ -207,6 +221,20 @@ void main() {
       release('../../evil', 'ytdlp v1');
       await expectLater(
           manager([ytdlp]).ensure(ToolId.ytDlp), throwsA(isA<ToolException>()));
+    });
+
+    test('only date tags are accepted', () async {
+      for (final tag in ['..', '.', 'v1.0', 'latest', '2026.12.6',
+          '2026.12.06..', '2026.12.06.x', '2026_12_06']) {
+        release(tag, 'ytdlp v1');
+        await expectLater(manager([ytdlp]).ensure(ToolId.ytDlp),
+            throwsA(isA<ToolException>()),
+            reason: tag);
+      }
+      release('2026.12.06.1', 'ytdlp v1');
+      final m = manager([ytdlp]);
+      await m.ensure(ToolId.ytDlp);
+      expect((await m.status(ToolId.ytDlp)).version, '2026.12.06.1');
     });
   });
 

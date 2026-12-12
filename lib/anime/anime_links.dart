@@ -66,8 +66,16 @@ LinkGuess readLink(String input, Iterable<ShowTitles> shows,
     if (uri == null || uri.host.isEmpty) {
       throw const LinkProblem('This isn’t a link SnyBy can read.');
     }
-    name = Uri.decodeComponent(
-        uri.pathSegments.isEmpty ? '' : uri.pathSegments.last);
+    // pathSegments are already decoded once; decoding again would throw
+    // on a name with a stray `%` (`100%.mkv`). A malformed one keeps its
+    // raw form.
+    try {
+      name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    } on ArgumentError {
+      name = uri.path.split('/').last;
+    } on FormatException {
+      name = uri.path.split('/').last;
+    }
     final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
     kind = ReleaseName.videoExtensions.contains(ext)
         ? RequestKind.direct

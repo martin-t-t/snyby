@@ -459,4 +459,15 @@ void main() {
     const f = SoulseekFile(filename: r'Music\Album\', size: 1);
     expect(safeLocalName(f.name), 'download');
   });
+
+  test('peer file names: drive letters, streams, device names', () {
+    expect(safeLocalName('C:x.flac'), 'Cx.flac');
+    expect(safeLocalName('x.flac:ads'), 'x.flacads');
+    expect(safeLocalName('x.flac::\$DATA'), r'x.flac$DATA');
+    expect(safeLocalName('CON'), 'CON_');
+    expect(safeLocalName('con.flac'), 'con_.flac');
+    expect(safeLocalName('Lpt9.mp3'), 'Lpt9_.mp3');
+    expect(safeLocalName('song.flac. . '), 'song.flac');
+    expect(safeLocalName('Console.flac'), 'Console.flac');
+  });
 }

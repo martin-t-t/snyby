@@ -395,6 +395,46 @@ Future<Process> _launch(
         String exe, List<String> args, Map<String, String> environment) =>
     Process.start(exe, args, runInShell: false, environment: environment);
 
+/// Stops the process [pid] if it is still an slskd (one SnyBy started before
+/// it crashed), so the fixed ports are free again. True when one was killed.
+typedef LeftoverKiller = Future<bool> Function(int pid);
+
+/// Windows: `tasklist` says what [slskdPid] runs now; only an slskd is killed
+/// (the PID may since belong to another program). Elsewhere slskd is not
+/// run by SnyBy, so nothing is done.
+Future<bool> killLeftoverSlskd(int slskdPid) async {
+  if (!Platform.isWindows || slskdPid <= 0 || slskdPid == pid) return false;
+  try {
+    final r = await Process.run(
+        'tasklist', ['/FI', 'PID eq $slskdPid', '/FO', 'CSV', '/NH'],
+        runInShell: false);
+    if (!isSlskdTasklistLine('${r.stdout}', slskdPid)) return false;
+    await Process.run('taskkill', ['/PID', '$slskdPid', '/T', '/F'],
+        runInShell: false);
+    // Let Windows release its ports.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    return true;
+  } on Object catch (e) {
+    _log.info('could not check leftover slskd $slskdPid: $e');
+    return false;
+  }
+}
+
+/// Whether `tasklist /FO CSV /NH` [output] shows [pid] running slskd.
+bool isSlskdTasklistLine(String output, int pid) {
+  for (final line in const LineSplitter().convert(output)) {
+    final cells = [
+      for (final m in RegExp(r'"([^"]*)"').allMatches(line)) m.group(1)!,
+    ];
+    if (cells.length >= 2 &&
+        cells[1].trim() == '$pid' &&
+        cells[0].trim().toLowerCase() == 'slskd.exe') {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Runs slskd with SnyBy's config and logs in, creating the account the
 /// first time and picking a new name when the generated one is taken.
 class SoulseekService {
@@ -408,8 +448,10 @@ class SoulseekService {
     this.loginTimeout = const Duration(seconds: 30),
     this.pollEvery = const Duration(milliseconds: 500),
     SlskdClient Function(Uri base, String key)? clientFactory,
+    LeftoverKiller? killLeftover,
   })  : _launcher = launcher ?? _launch,
-        _clientFactory = clientFactory ?? SlskdClient.new;
+        _clientFactory = clientFactory ?? SlskdClient.new,
+        _killLeftover = killLeftover ?? killLeftoverSlskd;
 
   final SoulseekAccount account;
   final Future<String> Function() slskd;
@@ -420,6 +462,8 @@ class SoulseekService {
   final Duration pollEvery;
   final Launcher _launcher;
   final SlskdClient Function(Uri, String) _clientFactory;
+  final LeftoverKiller _killLeftover;
+  bool _leftoverChecked = false;
 
   Process? _process;
   SlskdClient? _client;
@@ -432,6 +476,42 @@ class SoulseekService {
   SlskdClient? get client => _client;
   String get downloadsDir => p.join(appDir.path, 'downloads');
   File get _configFile => File(p.join(appDir.path, 'slskd.yml'));
+
+  /// The PID of the slskd this SnyBy started, so the next SnyBy can stop it
+  /// if this one crashed and left it holding the ports.
+  File get pidFile => File(p.join(appDir.path, 'slskd.pid'));
+
+  /// Once per service: an slskd left by an earlier SnyBy is stopped.
+  Future<void> _stopLeftover() async {
+    if (_leftoverChecked) return;
+    _leftoverChecked = true;
+    try {
+      if (!await pidFile.exists()) return;
+      final pid = int.tryParse((await pidFile.readAsString()).trim());
+      if (pid != null && await _killLeftover(pid)) {
+        _log.info('stopped slskd $pid left by an earlier run');
+      }
+      await pidFile.delete();
+    } on FileSystemException catch (e) {
+      _log.info('slskd pid file: ${e.message}');
+    }
+  }
+
+  Future<void> _writePid(int pid) async {
+    try {
+      await pidFile.writeAsString('$pid', flush: true);
+    } on FileSystemException catch (e) {
+      _log.info('slskd pid file: ${e.message}');
+    }
+  }
+
+  Future<void> _deletePid() async {
+    try {
+      if (await pidFile.exists()) await pidFile.delete();
+    } on FileSystemException {
+      // Checked again at the next start.
+    }
+  }
 
   /// Rewritten on every launch, which also clears the password an older
   /// SnyBy wrote into it.
@@ -481,6 +561,7 @@ class SoulseekService {
   Future<void> _launchSlskd(SoulseekCredentials creds) async {
     _apiKey = newApiKey();
     await _writeConfig();
+    await _stopLeftover();
     final exe = await slskd();
     final process = await _launcher(
         exe,
@@ -491,6 +572,7 @@ class SoulseekService {
         ],
         slskdEnvironment(creds));
     _process = process;
+    await _writePid(process.pid);
     _stoppedBecause = null;
     _output.clear();
     // Read (and keep the end of) what it prints: an undrained pipe can also
@@ -513,7 +595,10 @@ class SoulseekService {
       _stoppedBecause = slskdStopReason(_output);
       _log.warning('slskd exited ($code) on its own: '
           '${_stoppedBecause ?? 'no output'}');
-      if (identical(_process, process)) _process = null;
+      if (identical(_process, process)) {
+        _process = null;
+        await _deletePid();
+      }
     }));
   }
 
@@ -577,8 +662,10 @@ class SoulseekService {
   }
 
   Future<void> stop() async {
-    _process?.kill();
+    final running = _process;
+    running?.kill();
     _process = null;
+    if (running != null) await _deletePid();
     _client?.close();
     _client = null;
   }

@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/ids.dart';
+import '../core/safe_file_name.dart';
 import '../data/db/database.dart';
 import '../data/repo/library_repository.dart';
 import '../library/importer.dart';
@@ -213,8 +214,10 @@ class SlskdSource implements SoulseekSource {
         await _cancel(user, t.id); // removes it from slskd's list
         final found = await _find(file);
         if (found == null) return null;
-        // Into the caller's folder, so it owns the copy.
-        final dest = File(p.join(into.path, file.name));
+        // Into the caller's folder, so it owns the copy. The name comes
+        // from the peer: cleaned, so it cannot leave the folder.
+        await into.create(recursive: true);
+        final dest = File(p.join(into.path, safeLocalName(file.name)));
         try {
           return await found.rename(dest.path);
         } on FileSystemException {

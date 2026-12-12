@@ -177,10 +177,15 @@ Future<File?> cropToSquare(
 }
 
 /// An FFmetadata file: `;FFMETADATA1`, then `key=value` lines with `=`, `;`,
-/// `#`, `\` and newlines escaped by a backslash.
+/// `#`, `\` and newlines escaped by a backslash. A carriage return becomes
+/// a newline (ffmpeg would cut the line there) and other control characters
+/// are dropped.
 String ffmetadata(Map<String, String> tags) {
-  String esc(String s) =>
-      s.replaceAllMapped(RegExp(r'[=;#\\\n]'), (m) => '\\${m[0]}');
+  String esc(String s) => s
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll(RegExp(r'[\x00-\x08\x0b-\x1f\x7f]'), '')
+      .replaceAllMapped(RegExp(r'[=;#\\\n]'), (m) => '\\${m[0]}');
   final b = StringBuffer(';FFMETADATA1\n');
   for (final MapEntry(:key, :value) in tags.entries) {
     b.writeln('${esc(key)}=${esc(value)}');

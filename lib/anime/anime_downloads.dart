@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/ids.dart';
+import '../core/safe_file_name.dart';
 import '../data/db/database.dart';
 import '../data/repo/episode_repository.dart';
 import 'aria2.dart';
@@ -539,14 +540,15 @@ Future<String> freeEpisodePath(String path, int size) async {
   throw Aria2Exception('No free name for ${p.basename(path)}.');
 }
 
-/// A show title as a folder and file name on Windows.
+/// A show title as a folder and file name on Windows: no forbidden
+/// character, no trailing dot or space, no device name (CON, NUL, COM1…).
 String safeName(String s) {
-  final t = s
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), ' ')
+  var t = stripTrailingDotsAndSpaces(s
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F\x7F]'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
-      .trim()
-      .replaceAll(RegExp(r'[. ]+$'), '');
-  return t.isEmpty ? 'Show' : (t.length > 80 ? t.substring(0, 80).trim() : t);
+      .trim());
+  if (t.length > 80) t = stripTrailingDotsAndSpaces(t.substring(0, 80).trim());
+  return t.isEmpty ? 'Show' : avoidWindowsDeviceName(t);
 }
 
 // ------------------------------------------------------------ settings

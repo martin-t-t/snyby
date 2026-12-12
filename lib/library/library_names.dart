@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../core/safe_file_name.dart';
 import '../data/db/database.dart';
 import 'tag_reader.dart';
 
@@ -44,12 +45,6 @@ class LibraryName {
 /// `Artist\Album\01 Title.ext` stays well under Windows' 260 characters.
 const kMaxNameLength = 60;
 
-const _reservedDevices = {
-  'con', 'prn', 'aux', 'nul',
-  'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
-  'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
-};
-
 /// Folders of the library root that SnyBy uses itself: an artist with one of
 /// these names gets another folder.
 const _reservedTopLevel = {'objects', 'anime', 'inbox'};
@@ -73,8 +68,7 @@ String safeName(String s,
         .replaceFirst(_trailing, '');
   }
   if (out.isEmpty) out = fallback;
-  final stem = out.split('.').first.trim().toLowerCase();
-  if (_reservedDevices.contains(stem)) out = '${out}_';
+  if (isWindowsDeviceName(out)) out = '${out}_';
   return out;
 }
 

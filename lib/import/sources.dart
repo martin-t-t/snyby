@@ -321,6 +321,22 @@ class DeezerReader {
   final Uri base;
   final int maxPages;
 
+  /// The next page Deezer names, only when it is on Deezer's own API
+  /// ([base]: https://api.deezer.com/); anything else ends the paging.
+  Uri? _sameApi(Object? next) {
+    if (next is! String) return null;
+    final u = Uri.tryParse(next);
+    if (u == null ||
+        u.scheme != base.scheme ||
+        u.host.toLowerCase() != base.host.toLowerCase() ||
+        u.port != base.port ||
+        u.userInfo.isNotEmpty ||
+        !u.path.startsWith(base.path)) {
+      return null;
+    }
+    return u;
+  }
+
   Future<Map<String, dynamic>> _get(Uri uri) async {
     final String text;
     try {
@@ -373,8 +389,7 @@ class DeezerReader {
           for (final t in (page['data'] as List<dynamic>? ?? const [])) {
             tracks.add(_deezerTrack(t as Map<String, dynamic>));
           }
-          final n = page['next'] as String?;
-          next = n == null ? null : Uri.parse(n);
+          next = _sameApi(page['next']);
         }
         return SourceList(
           site: ImportSite.deezer,

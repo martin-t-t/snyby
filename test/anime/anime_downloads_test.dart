@@ -573,6 +573,12 @@ void main() {
       expect(safeName('Re: Life? <2>'), 'Re Life 2');
       expect(safeName('Show...'), 'Show');
       expect(safeName('  '), 'Show');
+      expect(safeName('CON'), 'CON_');
+      expect(safeName('nul.Show'), 'nul_.Show');
+      expect(safeName('com3'), 'com3_');
+      expect(safeName('Conan'), 'Conan');
+      expect(safeName('Show . .'), 'Show');
+      expect(safeName('${'a' * 79} .x'), 'a' * 79);
     });
 
     test('aria2 listens on localhost only, with a secret, no seeding', () {
