@@ -210,11 +210,10 @@ class PlayerService {
       for (var i = verifyFrom < 0 ? 0 : verifyFrom;
           i < ids.length && i < verifyFrom + verifyAhead;
           i++)
-        if (hashOf(ids[i]) case final h?) h,
+        ?hashOf(ids[i]),
     };
     final paths = await batch({
-      for (final id in ids)
-        if (hashOf(id) case final h?) h,
+      for (final id in ids) ?hashOf(id),
     }, verify: verify);
     final ok = <String>{};
     for (final id in ids) {
