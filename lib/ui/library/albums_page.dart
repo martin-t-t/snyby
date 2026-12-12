@@ -12,14 +12,14 @@ import '../widgets/uv_widgets.dart';
 String _albumName(String a) => a.isEmpty ? 'Unknown album' : a;
 
 /// Edits every song of an album at once; follows the album if renamed.
-Future<void> _editAlbum(
-    BuildContext context, WidgetRef ref, List<Track> list) async {
+Future<void> _editAlbum(BuildContext context, WidgetRef ref, List<Track> list,
+    {String base = '/library'}) async {
   if (!await showTagEditor(context, list) || !context.mounted) return;
   final t = await ref.read(repoProvider).trackById(list.first.id);
   if (t == null || !context.mounted) return;
   if (t.album != list.first.album || t.albumArtist != list.first.albumArtist) {
     context.replace(Uri(
-        path: '/library/album',
+        path: '$base/album',
         queryParameters: {'name': t.album, 'artist': t.albumArtist}).toString());
   }
 }
@@ -63,10 +63,17 @@ class AlbumsPage extends ConsumerWidget {
 
 class AlbumDetailPage extends ConsumerWidget {
   const AlbumDetailPage(
-      {super.key, required this.album, required this.albumArtist});
+      {super.key,
+      required this.album,
+      required this.albumArtist,
+      this.base = '/library'});
 
   final String album;
   final String albumArtist;
+
+  /// The section it is open in: `/library`, or `/stats` (opened from
+  /// Stats, so back returns there).
+  final String base;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -116,7 +123,7 @@ class AlbumDetailPage extends ConsumerWidget {
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: list.isEmpty
                     ? null
-                    : () => _editAlbum(context, ref, list),
+                    : () => _editAlbum(context, ref, list, base: base),
               ),
             ],
           ),

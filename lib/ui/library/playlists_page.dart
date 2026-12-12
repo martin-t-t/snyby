@@ -20,7 +20,22 @@ Future<void> _createPlaylist(BuildContext context, WidgetRef ref) async {
   }
 }
 
+/// The playlists being updated from their site: one update at a time each
+/// (a double click starts one).
+final _updating = ValueNotifier<Set<String>>(const <String>{});
+
 Future<void> _update(
+    BuildContext context, WidgetRef ref, String playlistId, ImportSite site) async {
+  if (_updating.value.contains(playlistId)) return;
+  _updating.value = {..._updating.value, playlistId};
+  try {
+    await _updateNow(context, ref, playlistId, site);
+  } finally {
+    _updating.value = {..._updating.value}..remove(playlistId);
+  }
+}
+
+Future<void> _updateNow(
     BuildContext context, WidgetRef ref, String playlistId, ImportSite site) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger?.showSnackBar(
@@ -218,11 +233,15 @@ class PlaylistDetailPage extends ConsumerWidget {
     final repo = ref.read(repoProvider);
     final player = ref.read(playerProvider);
     final entries = ref.watch(playlistRowsProvider(playlistId));
-    final pl = ref
-        .watch(playlistsProvider)
-        .value
-        ?.where((p) => p.id == playlistId)
-        .firstOrNull;
+    final all = ref.watch(playlistsProvider);
+    final pl = all.value?.where((p) => p.id == playlistId).firstOrNull;
+    // Loaded and not there: an old link, or deleted on another device.
+    if (pl == null && all.hasValue) {
+      return Scaffold(
+        body: NotFoundView('This playlist isn’t here any more.',
+            back: 'Playlists', onBack: () => backTo(context, '/library')),
+      );
+    }
     final name = pl?.name ?? 'Playlist';
     final list = entries.value ?? const [];
     final playable = [for (final e in list) ?e.track];
@@ -260,10 +279,15 @@ class PlaylistDetailPage extends ConsumerWidget {
             ),
             if (ref.watch(importSourceProvider(playlistId)).value
                 case final site?)
-              OutlinedButton.icon(
-                onPressed: () => _update(context, ref, playlistId, site),
-                icon: const Icon(Icons.sync_rounded, size: 18),
-                label: Text('Update from ${site.label}'),
+              ValueListenableBuilder(
+                valueListenable: _updating,
+                builder: (context, busy, _) => OutlinedButton.icon(
+                  onPressed: busy.contains(playlistId)
+                      ? null
+                      : () => _update(context, ref, playlistId, site),
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: Text('Update from ${site.label}'),
+                ),
               ),
             if (pl != null)
               OutlinedButton.icon(

@@ -97,6 +97,12 @@ class _PairPageState extends ConsumerState<PairPage> {
       _error = null;
       _found = null;
     });
+    // "Show a new code": the last window (expired or failed) is closed.
+    _tick?.cancel();
+    final old = _host;
+    _host = null;
+    await old?.close();
+    if (!mounted) return;
     final addresses = await SyncService.lanAddresses();
     final address = addresses.firstOrNull;
     if (!mounted) return;
@@ -111,6 +117,9 @@ class _PairPageState extends ConsumerState<PairPage> {
       payload = await host.open(
           advertisedHost: address, alternates: addresses.skip(1).toList());
     } on Object catch (e) {
+      // A host that failed to open is closed, never kept.
+      if (_host == host) _host = null;
+      await host.close();
       if (mounted) setState(() => _error = 'Could not start pairing: $e');
       return;
     }

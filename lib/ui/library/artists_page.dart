@@ -91,9 +91,14 @@ class ArtistsPage extends ConsumerWidget {
 }
 
 class ArtistDetailPage extends ConsumerWidget {
-  const ArtistDetailPage({super.key, required this.artist});
+  const ArtistDetailPage(
+      {super.key, required this.artist, this.base = '/library'});
 
   final String artist;
+
+  /// The section it is open in: `/library`, or `/stats` (opened from
+  /// Stats, so its albums open there too).
+  final String base;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -153,7 +158,7 @@ class ArtistDetailPage extends ConsumerWidget {
                       title: name,
                       subtitle: '',
                       onTap: () => context.push(Uri(
-                          path: '/library/album',
+                          path: '$base/album',
                           queryParameters: {
                             'name': name,
                             'artist': albums[name]!,

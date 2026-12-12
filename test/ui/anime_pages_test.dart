@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show FilledButton;
+import 'package:material_ui/material_ui.dart' show FilledButton, MaterialApp;
 import 'package:snyby/anime/anilist.dart';
 import 'package:snyby/anime/anime_providers.dart';
 import 'package:snyby/anime/episode_views.dart';
@@ -149,6 +149,21 @@ void main() {
     await tester.scrollUntilVisible(find.text('Ep 8'), 100,
         scrollable: list);
     expect(find.text('not aired yet'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a show that isn\'t there says so, with the way back',
+      (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(s)],
+      child: const MaterialApp(home: AnimeShowPage(mediaId: 424242)),
+    ));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    expect(find.text('This show isn’t in your list any more.'), findsOneWidget);
+    expect(find.text('Watching'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 

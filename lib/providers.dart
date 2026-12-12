@@ -59,8 +59,14 @@ final artistPicturesProvider = Provider<ArtistPictures?>((ref) {
 });
 
 /// One artist's picture file, or null: the initial is shown instead.
-final artistPictureProvider = FutureProvider.family<File?, String>(
-    (ref, name) async => ref.watch(artistPicturesProvider)?.picture(name));
+/// A found picture is kept; none (offline, a failed lookup) is asked again
+/// the next time the artist shows.
+final artistPictureProvider =
+    FutureProvider.autoDispose.family<File?, String>((ref, name) async {
+  final file = await ref.watch(artistPicturesProvider)?.picture(name);
+  if (file != null && ref.mounted) ref.keepAlive();
+  return file;
+});
 
 /// Bytes of every track in the library, and of the files on this device.
 final libraryBytesProvider = StreamProvider.autoDispose<LibrarySize>(

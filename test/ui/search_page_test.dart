@@ -173,6 +173,53 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  testWidgets('the same "Search" asked again replaces what was typed',
+      (tester) async {
+    await setUpServices(tester);
+    SearchPage ask(String nonce) =>
+        SearchPage(initialQuery: 'daft punk', nonce: nonce);
+    final page = ValueNotifier(ask('1'));
+    addTearDown(page.dispose);
+    await tester.pumpWidget(scoped(
+        s,
+        MaterialApp(
+            home: ValueListenableBuilder<SearchPage>(
+                valueListenable: page, builder: (_, p, _) => p))));
+    await settle(tester);
+    String typed() =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(typed(), 'daft punk');
+
+    await tester.enterText(find.byType(TextField), 'justice');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(typed(), 'justice');
+
+    // Downloads › Not found › Search, for the same song again.
+    page.value = ask('2');
+    await tester.pump();
+    await settle(tester);
+    expect(typed(), 'daft punk');
+
+    // A rebuild without a new ask keeps what is typed.
+    await tester.enterText(find.byType(TextField), 'justice');
+    page.value = ask('2');
+    await tester.pump();
+    expect(typed(), 'justice');
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a playlist that isn\'t there says so, with the way back',
+      (tester) async {
+    await setUpServices(tester);
+    await tester.pumpWidget(scoped(
+        s, const MaterialApp(home: PlaylistDetailPage(playlistId: 'gone'))));
+    await settle(tester);
+    expect(find.text('This playlist isn’t here any more.'), findsOneWidget);
+    expect(find.text('Playlists'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
   testWidgets('a pending playlist item is greyed with its state',
       (tester) async {
     await setUpServices(tester);

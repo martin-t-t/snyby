@@ -136,7 +136,11 @@ class DownloadsPage extends ConsumerWidget {
               trailing: _NotFoundActions(
                 onSearch: () => context.go(Uri(
                   path: '/search',
-                  queryParameters: {'q': '${w.artist} ${w.title}'.trim()},
+                  queryParameters: {
+                    'q': '${w.artist} ${w.title}'.trim(),
+                    // The same song asked again still re-applies its query.
+                    'n': '${DateTime.now().microsecondsSinceEpoch}',
+                  },
                 ).toString()),
                 onRetry: queue == null ? null : () => queue.retry(w.id),
                 onRemove: () => cancel(w),
