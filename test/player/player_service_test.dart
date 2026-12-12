@@ -10,6 +10,8 @@ import 'package:snyby/player/audio_engine.dart';
 import 'package:snyby/player/play_queue.dart';
 import 'package:snyby/player/player_service.dart';
 
+import 'fake_system_volume.dart';
+
 class FakeEngine implements AudioEngine {
   final pos = StreamController<Duration>.broadcast(sync: true);
   final dur = StreamController<Duration>.broadcast(sync: true);
@@ -138,7 +140,7 @@ void main() {
 
   group('a file moved while queued', () {
     Future<void> settle() async {
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 20; i++) {
         await Future<void>.delayed(Duration.zero);
       }
     }
@@ -489,5 +491,58 @@ void main() {
     expect(batched.state.nowPlaying!.title, 'C');
     await settleAll();
     expect(reported.single, [many[8]]);
+  });
+
+  group('iPhone: the volume is the media volume', () {
+    late FakeSystemVolume system;
+    late PlayerService phone;
+
+    setUp(() {
+      system = FakeSystemVolume(0.4);
+      phone = PlayerService(
+          repo: repo,
+          engine: engine,
+          resolvePath: (h) async => available[h],
+          systemVolume: system);
+    });
+
+    test('the player stays at 100 %; the app shows the media volume',
+        () async {
+      await phone.restore();
+      expect(engine.volumes, [1.0]);
+      expect(phone.volume.value, 0.4);
+      // The volume buttons, Control Center.
+      system.press(0.7);
+      expect(phone.volume.value, 0.7);
+      expect(phone.muted.value, isFalse);
+      system.press(0);
+      expect(phone.volume.value, 0);
+    });
+
+    test('the app sets the media volume, never the player', () async {
+      await phone.setVolume(0.6);
+      expect(system.level, 0.6);
+      expect(phone.volume.value, 0.6);
+      expect(engine.volumes, isEmpty);
+      // The iPhone keeps it: nothing saved.
+      expect(await repo.pref(PlayerService.volumeKey), isNull);
+    });
+
+    test('mute: the media volume to 0, then back', () async {
+      await phone.setVolume(0.6);
+      await phone.toggleMute();
+      expect(system.level, 0);
+      expect(phone.muted.value, isTrue);
+      expect(phone.volume.value, 0.6);
+      await phone.toggleMute();
+      expect(system.level, 0.6);
+      expect(phone.muted.value, isFalse);
+      // Muted, a volume button unmutes at its level.
+      await phone.toggleMute();
+      system.press(0.2);
+      expect(phone.muted.value, isFalse);
+      expect(phone.volume.value, 0.2);
+      expect(engine.volumes, isEmpty);
+    });
   });
 }

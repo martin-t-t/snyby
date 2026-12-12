@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,6 +25,7 @@ import '../player/crossfade.dart';
 import '../player/device_library_playback.dart';
 import '../player/equalizer.dart';
 import '../player/player_service.dart';
+import '../player/system_volume.dart';
 import '../sync/credentials.dart';
 import '../sync/discovery.dart';
 import '../sync/sync_service.dart';
@@ -157,7 +159,11 @@ class AppServices {
         resolvePath: playback?.resolver(library.resolvePath) ??
             library.resolvePath,
         resolvePaths: playback?.batchResolver(library.resolvePaths) ??
-            library.resolvePaths);
+            library.resolvePaths,
+        resolveAhead: playback?.aheadResolver(library.resolvePath),
+        warm: playback == null ? null : (h) => unawaited(playback.warm(h)),
+        // iPhone: the app's volume is the iPhone's media volume.
+        systemVolume: SystemVolume.forPlatform());
     await crossfade?.load(repo);
     final eq = EqualizerService(repo, engine);
     await eq.load();

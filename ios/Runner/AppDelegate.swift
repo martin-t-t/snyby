@@ -20,6 +20,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SnyByMediaLibrary") {
       MediaLibraryChannel.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SnyBySystemVolume") {
+      SystemVolumeChannel.register(with: registrar)
+    }
   }
 }
 
@@ -111,12 +114,14 @@ enum MediaLibraryChannel {
           result(FlutterError(code: "bad_args", message: "persistentID and destPath needed", details: nil))
           return
         }
-        MediaLibraryChannel.export(id: id, dest: dest) { error in
+        MediaLibraryChannel.export(id: id, dest: dest) { path, error in
           DispatchQueue.main.async {
-            if let error = error {
-              result(FlutterError(code: "export_failed", message: error, details: nil))
+            if let path = path {
+              result(path)
             } else {
-              result(dest)
+              result(FlutterError(
+                code: "export_failed", message: error ?? "This song could not be copied",
+                details: nil))
             }
           }
         }
@@ -200,70 +205,193 @@ enum MediaLibraryChannel {
     return resized.jpegData(compressionQuality: 0.85)
   }
 
-  /// Copies the song [id] to [dest] (.m4a): as it is when possible, else
-  /// converted to AAC. Calls [done] with nil, or why it failed.
-  private static func export(id: String, dest: String, done: @escaping (String?) -> Void) {
+  /// One way to copy a song: an export preset, the file type it writes,
+  /// and that type's extension.
+  private struct ExportPlan {
+    let preset: String
+    let type: AVFileType
+    let ext: String
+  }
+
+  /// Fastest first. The audio as it is, in an .m4a (AAC, ALAC); as it is,
+  /// in a QuickTime .mov (MP3 and the others: only re-wrapped, mpv reads
+  /// it); and only when neither works, converted to AAC (slow: the whole
+  /// song is re-encoded).
+  private static let plans: [ExportPlan] = [
+    ExportPlan(preset: AVAssetExportPresetPassthrough, type: .m4a, ext: "m4a"),
+    ExportPlan(preset: AVAssetExportPresetPassthrough, type: .mov, ext: "mov"),
+    ExportPlan(preset: AVAssetExportPresetAppleM4A, type: .m4a, ext: "m4a"),
+  ]
+
+  /// Copies the song [id] next to [dest]: [dest] itself (.m4a), or [dest]
+  /// with the extension of the type written (.mov). Calls [done] with the
+  /// path written, or nil and why it failed.
+  private static func export(
+    id: String, dest: String, done: @escaping (String?, String?) -> Void
+  ) {
     guard MPMediaLibrary.authorizationStatus() == .authorized else {
-      done("No access to the Music library")
+      done(nil, "No access to the Music library")
       return
     }
     DispatchQueue.global(qos: .userInitiated).async {
       guard let song = MediaLibraryChannel.findItem(withID: id),
         MediaLibraryChannel.isLocal(song), let url = song.assetURL
       else {
-        done("This song is no longer in the Music library")
+        done(nil, "This song is no longer in the Music library")
         return
       }
       let asset = AVURLAsset(url: url)
       let destURL = URL(fileURLWithPath: dest)
-      let folder = destURL.deletingLastPathComponent()
-      let partURL = folder.appendingPathComponent(".\(destURL.lastPathComponent).part.m4a")
-      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try? FileManager.default.createDirectory(
+        at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
       MediaLibraryChannel.run(
-        asset: asset, presets: [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A],
-        part: partURL, dest: destURL, done: done)
+        asset: asset, plans: MediaLibraryChannel.plans[...], dest: destURL, failure: nil,
+        done: done)
     }
   }
 
-  /// Tries each preset in turn until one makes the file.
+  /// Tries each plan in turn until one makes the file.
   private static func run(
-    asset: AVURLAsset, presets: [String], part: URL, dest: URL,
-    done: @escaping (String?) -> Void
+    asset: AVURLAsset, plans: ArraySlice<ExportPlan>, dest: URL, failure: String?,
+    done: @escaping (String?, String?) -> Void
   ) {
-    guard let preset = presets.first else {
-      done("This song cannot be copied")
+    guard let plan = plans.first else {
+      done(nil, failure ?? "This song cannot be copied")
       return
     }
-    let rest = Array(presets.dropFirst())
-    guard let session = AVAssetExportSession(asset: asset, presetName: preset),
-      session.supportedFileTypes.contains(.m4a)
+    let rest = plans.dropFirst()
+    guard let session = AVAssetExportSession(asset: asset, presetName: plan.preset),
+      session.supportedFileTypes.contains(plan.type)
     else {
-      MediaLibraryChannel.run(asset: asset, presets: rest, part: part, dest: dest, done: done)
+      MediaLibraryChannel.run(
+        asset: asset, plans: rest, dest: dest, failure: failure, done: done)
       return
     }
+    let target = dest.deletingPathExtension().appendingPathExtension(plan.ext)
+    let part = target.deletingLastPathComponent()
+      .appendingPathComponent(".\(target.lastPathComponent).part.\(plan.ext)")
     let files = FileManager.default
     try? files.removeItem(at: part)
     session.outputURL = part
-    session.outputFileType = .m4a
+    session.outputFileType = plan.type
     session.exportAsynchronously {
       guard session.status == .completed else {
         try? files.removeItem(at: part)
-        if rest.isEmpty {
-          done(session.error?.localizedDescription ?? "This song could not be copied")
-        } else {
-          MediaLibraryChannel.run(
-            asset: asset, presets: rest, part: part, dest: dest, done: done)
-        }
+        MediaLibraryChannel.run(
+          asset: asset, plans: rest, dest: dest,
+          failure: session.error?.localizedDescription ?? failure, done: done)
         return
       }
       do {
-        if files.fileExists(atPath: dest.path) { try files.removeItem(at: dest) }
-        try files.moveItem(at: part, to: dest)
-        done(nil)
+        if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
+        try files.moveItem(at: part, to: target)
+        done(target.path, nil)
       } catch {
         try? files.removeItem(at: part)
-        done(error.localizedDescription)
+        done(nil, error.localizedDescription)
       }
     }
+  }
+}
+
+/// The iPhone's media volume is the app's volume (lib/player/system_volume.dart):
+/// read from AVAudioSession.outputVolume, its changes (volume buttons,
+/// Control Center) sent as they happen; set through the slider of an
+/// MPVolumeView, the only public way, kept off-screen while it is used.
+final class SystemVolumeChannel: NSObject, FlutterStreamHandler {
+  private static var shared: SystemVolumeChannel?
+
+  private var sink: FlutterEventSink?
+  private var observation: NSKeyValueObservation?
+  private var activeObserver: NSObjectProtocol?
+  private var volumeView: MPVolumeView?
+  private var detach: DispatchWorkItem?
+  private var target: Float = 0
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let instance = SystemVolumeChannel()
+    shared = instance
+    let methods = FlutterMethodChannel(
+      name: "snyby/volume", binaryMessenger: registrar.messenger())
+    methods.setMethodCallHandler { call, result in
+      switch call.method {
+      case "get":
+        result(Double(AVAudioSession.sharedInstance().outputVolume))
+      case "set":
+        guard let value = call.arguments as? NSNumber else {
+          result(FlutterError(code: "bad_args", message: "a level from 0 to 1 needed", details: nil))
+          return
+        }
+        instance.setVolume(min(max(value.floatValue, 0), 1))
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    let events = FlutterEventChannel(
+      name: "snyby/volume/changes", binaryMessenger: registrar.messenger())
+    events.setStreamHandler(instance)
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    let session = AVAudioSession.sharedInstance()
+    observation = session.observe(\.outputVolume, options: [.new]) { [weak self] session, _ in
+      let level = Double(session.outputVolume)
+      DispatchQueue.main.async { self?.sink?(level) }
+    }
+    // Changed while SnyBy was in the background.
+    activeObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.sink?(Double(AVAudioSession.sharedInstance().outputVolume))
+    }
+    events(Double(session.outputVolume))
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    observation?.invalidate()
+    observation = nil
+    if let observer = activeObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    activeObserver = nil
+    sink = nil
+    return nil
+  }
+
+  /// Moves the hidden MPVolumeView's slider to [value]. The view stays in
+  /// the window (off-screen, so the system volume HUD does not cover the
+  /// app's slider) until 2 s after the last change.
+  private func setVolume(_ value: Float) {
+    target = value
+    let view = volumeView ?? MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 1, height: 1))
+    volumeView = view
+    var delay = 0.01
+    if view.superview == nil, let window = SystemVolumeChannel.keyWindow() {
+      window.addSubview(view)
+      // Its slider is ready a moment after it joins the window.
+      delay = 0.05
+    }
+    detach?.cancel()
+    let work = DispatchWorkItem { [weak view] in view?.removeFromSuperview() }
+    detach = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak view] in
+      guard let self = self,
+        let slider = view?.subviews.compactMap({ $0 as? UISlider }).first
+      else { return }
+      slider.value = self.target
+    }
+  }
+
+  private static func keyWindow() -> UIWindow? {
+    let windows = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+    return windows.first { $0.isKeyWindow } ?? windows.first
   }
 }

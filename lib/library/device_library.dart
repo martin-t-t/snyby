@@ -289,9 +289,17 @@ class DeviceLibrary {
 
   /// The Music library song of each content in [hashes] that plays from
   /// there (persistent id by content hash).
-  Future<Map<String, String>> songsFor(Iterable<String> hashes) async {
+  Future<Map<String, String>> songsFor(Iterable<String> hashes) async => {
+        for (final MapEntry(:key, :value) in (await matchesFor(hashes)).entries)
+          key: value.persistentId,
+      };
+
+  /// [songsFor], with the format of the track when it was matched (its
+  /// file extension, `mp3`; may be empty).
+  Future<Map<String, ({String persistentId, String fileExt})>> matchesFor(
+      Iterable<String> hashes) async {
     final all = hashes.toSet().toList();
-    final out = <String, String>{};
+    final out = <String, ({String persistentId, String fileExt})>{};
     const chunk = 500;
     for (var i = 0; i < all.length; i += chunk) {
       final part =
@@ -299,7 +307,8 @@ class DeviceLibrary {
       final q = _liveQuery(_m.contentHash.isIn(part));
       for (final r in await q.get()) {
         final m = r.readTable(_m);
-        out[m.contentHash] = m.persistentId!;
+        out[m.contentHash] =
+            (persistentId: m.persistentId!, fileExt: m.fileExt);
       }
     }
     return out;

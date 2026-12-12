@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, listEquals;
 import 'package:logging/logging.dart';
 
 import '../data/db/database.dart';
@@ -10,6 +10,7 @@ import '../data/repo/library_repository.dart';
 import 'audio_engine.dart';
 import 'play_queue.dart';
 import 'stats_recorder.dart';
+import 'system_volume.dart';
 
 final _log = Logger('player');
 
@@ -67,20 +68,42 @@ class PlayerService {
     required this.engine,
     required this.resolvePath,
     this.resolvePaths,
+    PathResolver? resolveAhead,
+    this.warm,
+    this.systemVolume,
     StatsRecorder? stats,
-  }) : stats = stats ?? StatsRecorder(repo) {
+  })  : resolveAhead = resolveAhead ?? resolvePath,
+        stats = stats ?? StatsRecorder(repo) {
     _subs = [
       engine.indexChanged.listen(_onIndex),
       engine.playing.listen(_onPlaying),
       engine.position.listen(_onPosition),
       engine.duration.listen(_onDuration),
       engine.completed.listen((_) => _onCompleted()),
+      ?systemVolume?.changes.listen(_onSystemVolume),
     ];
   }
 
   final LibraryRepository repo;
   final AudioEngine engine;
+
+  /// The path of a song about to play: waited for.
   final PathResolver resolvePath;
+
+  /// The path of a song that plays soon (the next one, the previous one),
+  /// looked up in the background while one plays; [resolvePath] when not
+  /// given.
+  final PathResolver resolveAhead;
+
+  /// Told the contents of the few songs after the next one as each song
+  /// starts, to get them ready in the background (iPhone Music library
+  /// copies).
+  final void Function(List<String> contentHashes)? warm;
+
+  /// iPhone: the app's volume is the iPhone's media volume (the volume
+  /// buttons, Control Center); the player itself stays at 100 %. Null:
+  /// the app has a volume of its own (Windows).
+  final SystemVolume? systemVolume;
 
   /// Many paths in one go ("Play all", a big append); without it, each
   /// path is read with [resolvePath].
@@ -98,6 +121,9 @@ class PlayerService {
   /// for on disk before it plays; the others are looked up again when
   /// their turn comes (a file gone is skipped then).
   static const verifyAhead = 5;
+
+  /// How many songs after the next one [warm] is told of.
+  static const warmAhead = 3;
   static const volumeKey = 'player_volume';
 
   /// The music's volume, 0 to 1, and whether it is muted (the level is
@@ -229,10 +255,10 @@ class PlayerService {
 
   /// Reads [trackId]'s track and file path now. False: no live track or
   /// no usable file (what was known of it stays).
-  Future<bool> _prepare(String trackId) async {
+  Future<bool> _prepare(String trackId, {PathResolver? resolve}) async {
     final t = await repo.trackById(trackId);
     if (t == null || t.deleted) return false;
-    final path = await resolvePath(t.contentHash);
+    final path = await (resolve ?? resolvePath)(t.contentHash);
     if (path == null) return false;
     _paths[trackId] = path;
     _tracks[trackId] = t;
@@ -242,13 +268,16 @@ class PlayerService {
   /// Reads the paths of the entries of [q] at [indexes] again. True when
   /// one of them changed. A file gone keeps its old path: the engine skips
   /// a file it cannot open.
-  Future<bool> _freshen(PlayQueue q, Iterable<int?> indexes) async {
+  Future<bool> _freshen(PlayQueue q, Iterable<int?> indexes,
+      {PathResolver? resolve}) async {
     var changed = false;
     for (final i in {...indexes}) {
       if (i == null || i < 0 || i >= q.order.length) continue;
       final id = q.order[i];
       final was = _paths[id];
-      if (await _prepare(id) && _paths[id] != was) changed = true;
+      if (await _prepare(id, resolve: resolve) && _paths[id] != was) {
+        changed = true;
+      }
     }
     return changed;
   }
@@ -258,6 +287,65 @@ class PlayerService {
     if (i + 1 < q.order.length) return i + 1;
     if (q.repeat == RepeatMode.all && q.order.isNotEmpty) return 0;
     return null;
+  }
+
+  /// The entry played before [i] in [q] (Previous), if any.
+  static int? _before(PlayQueue q, int i) {
+    if (i > 0) return i - 1;
+    if (q.repeat == RepeatMode.all && q.order.isNotEmpty) {
+      return q.order.length - 1;
+    }
+    return null;
+  }
+
+  /// Engine playlist changes, one at a time: one made in the background
+  /// (a song ahead got its file) never mixes its commands with another.
+  Future<void> _engineTurn = Future.value();
+  Future<T> _serial<T>(Future<T> Function() f) {
+    final run = _engineTurn.then((_) => f());
+    _engineTurn = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  /// The playlist the engine was given last.
+  List<String> _given = const [];
+
+  /// Gives the engine the paths of [q] as they are now, if they changed
+  /// (in a [_serial] turn).
+  Future<void> _give(PlayQueue q) async {
+    final paths = await _pathsOf(q);
+    if (listEquals(paths, _given)) return;
+    _given = paths;
+    await engine.updatePlaylist(paths, q.index);
+  }
+
+  /// A song of [q] started: the songs next to it (the next, the previous)
+  /// are looked up again in the background, so a skip or the engine going
+  /// on finds them ready (and where they are now), and the few after are
+  /// got ready ([warm]). The engine is told when a file moved.
+  Future<void> _freshenAround(PlayQueue q) async {
+    final i = q.index;
+    if (i < 0 || i >= q.order.length) return;
+    try {
+      final next = _after(q, i);
+      if (next != null) {
+        final from = next + 1;
+        final hashes = [
+          for (var j = from; j < q.order.length && j < from + warmAhead; j++)
+            ?_tracks[q.order[j]]?.contentHash,
+        ];
+        if (hashes.isNotEmpty) warm?.call(hashes);
+      }
+      for (final j in {next, _before(q, i)}) {
+        if (j == null || j == i) continue;
+        if (!await _freshen(q, [j], resolve: resolveAhead)) continue;
+        await _serial(() async {
+          if (identical(_current.queue, q)) await _give(q);
+        });
+      }
+    } on Object catch (e) {
+      _log.warning('could not look up the songs around this one: $e');
+    }
   }
 
   /// The engine playlist for [q]. An id whose path was dropped meanwhile
@@ -287,6 +375,7 @@ class PlayerService {
     if (cur == null) {
       // The queue was emptied: nothing may keep playing without controls.
       await stats.stop();
+      _given = const [];
       await engine.stop();
       _emit(_current.copyWith(playing: false));
       await _persist();
@@ -295,9 +384,13 @@ class PlayerService {
     _startStats(cur, from);
     await engine.setRepeat(q.repeat);
     await engine.setAlbumKeys([for (final id in q.order) albumKey(_tracks[id])]);
-    await engine.setPlaylist(await _pathsOf(q),
-        startIndex: q.index, start: from, autoplay: autoplay);
+    await _serial(() async {
+      final paths = _given = await _pathsOf(q);
+      await engine.setPlaylist(paths,
+          startIndex: q.index, start: from, autoplay: autoplay);
+    });
     await _persist();
+    unawaited(_freshenAround(q));
   }
 
   /// Same key, same album: crossfade keeps those transitions gapless.
@@ -325,14 +418,17 @@ class PlayerService {
     if (q.index != _current.queue.index) await _jump(q.index);
   }
 
-  /// Jumps to entry [index], its file looked up again first.
+  /// Jumps to entry [index], its file looked up again first (only it is
+  /// waited for: the songs around it are, once it plays).
   Future<void> _jump(int index) async {
     final q = _current.queue;
-    if (await _freshen(q, [index, _after(q, index)]) &&
-        identical(_current.queue, q)) {
-      await engine.updatePlaylist(await _pathsOf(q), q.index);
-    }
-    await engine.jump(index);
+    await _freshen(q, [index]);
+    await _serial(() async {
+      // Its file moved (looked up here or in the background): the engine
+      // is told first.
+      if (identical(_current.queue, q)) await _give(q);
+      await engine.jump(index);
+    });
   }
 
   /// Restarts the track if more than 3 s in, otherwise goes to the previous one.
@@ -397,11 +493,15 @@ class PlayerService {
       _prune(q);
       await engine.setAlbumKeys(
           [for (final id in q.order) albumKey(_tracks[id])]);
-      await engine.updatePlaylist(await _pathsOf(q), q.index);
+      await _serial(() async {
+        final paths = _given = await _pathsOf(q);
+        await engine.updatePlaylist(paths, q.index);
+      });
       await _persist();
       return;
     }
-    await _freshen(q, [q.index, if (q.index >= 0) _after(q, q.index)]);
+    // The songs around it are looked up once it plays (_load).
+    await _freshen(q, [q.index]);
     await _load(q,
         from: sameTrack ? _current.position : Duration.zero,
         autoplay: _current.playing);
@@ -412,6 +512,7 @@ class PlayerService {
   Future<void> setVolume(double v, {bool save = true}) async {
     volume.value = v.clamp(0.0, 1.0);
     if (volume.value > 0) muted.value = false;
+    if (systemVolume != null) return _setSystemVolume();
     await engine.setVolume(muted.value ? 0 : volume.value);
     if (save) await saveVolume();
   }
@@ -420,14 +521,49 @@ class PlayerService {
     muted.value = !muted.value;
     // Unmuting a volume dragged to 0 brings back something to hear.
     if (!muted.value && volume.value == 0) volume.value = 0.5;
+    if (systemVolume != null) return _setSystemVolume();
     await engine.setVolume(muted.value ? 0 : volume.value);
     await saveVolume();
+  }
+
+  /// iPhone: the media volume follows the app's (0 when muted). The
+  /// iPhone keeps it: nothing is saved.
+  Future<void> _setSystemVolume() async {
+    try {
+      await systemVolume?.write(muted.value ? 0 : volume.value);
+    } on Object catch (e) {
+      _log.warning('could not set the volume: $e');
+    }
+  }
+
+  /// iPhone: the media volume moved (the volume buttons, Control Center,
+  /// the app itself). Muted, the level to come back to is kept while it
+  /// stays at 0.
+  void _onSystemVolume(double v) {
+    final level = v.clamp(0.0, 1.0);
+    if (level > 0) {
+      muted.value = false;
+      volume.value = level;
+    } else if (!muted.value) {
+      volume.value = 0;
+    }
   }
 
   Future<void> saveVolume() => repo.setPref(volumeKey,
       jsonEncode({'level': volume.value, 'muted': muted.value}));
 
   Future<void> _restoreVolume() async {
+    final system = systemVolume;
+    if (system != null) {
+      // The player at 100 %: the iPhone's volume is the only one.
+      try {
+        await engine.setVolume(1);
+        _onSystemVolume(await system.read());
+      } on Object catch (e) {
+        _log.warning('could not read the volume: $e');
+      }
+      return;
+    }
     final raw = await repo.pref(volumeKey);
     if (raw == null) return;
     try {
@@ -496,20 +632,7 @@ class PlayerService {
         duration: _durationOf(id)));
     _startStats(id, Duration.zero);
     unawaited(_persist());
-    unawaited(_freshenUpcoming(nq));
-  }
-
-  /// The engine went on by itself: the song after this one is looked up
-  /// again, and the engine told if its file moved.
-  Future<void> _freshenUpcoming(PlayQueue q) async {
-    try {
-      final next = _after(q, q.index);
-      if (next == null || !await _freshen(q, [next])) return;
-      if (!identical(_current.queue, q)) return;
-      await engine.updatePlaylist(await _pathsOf(q), q.index);
-    } on Object catch (e) {
-      _log.warning('could not look up the next song: $e');
-    }
+    unawaited(_freshenAround(nq));
   }
 
   void _onPlaying(bool playing) {
