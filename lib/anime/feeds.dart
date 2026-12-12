@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:logging/logging.dart';
 import 'package:xml/xml.dart';
@@ -8,6 +6,7 @@ import 'package:xml/xml.dart';
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
+import '../download/fetcher.dart';
 import 'release_name.dart';
 
 final _log = Logger('anime.feeds');
@@ -40,9 +39,21 @@ class FeedProblem implements Exception {
 
 final _magnet = RegExp(r'magnet:\?xt=urn:btih:[^\s"<>]+', caseSensitive: false);
 
+/// Whether a feed may offer [link]: a web link or a magnet, nothing else
+/// (never a path on this device or a network share).
+bool isFeedLink(String link) {
+  final l = link.trimLeft().toLowerCase();
+  return l.startsWith('https://') ||
+      l.startsWith('http://') ||
+      l.startsWith('magnet:');
+}
+
+bool _isMagnet(String link) => link.toLowerCase().startsWith('magnet:');
+
 /// Reads an RSS 2.0 feed (plan 0.7.1, E5): items with a title and a
 /// `.torrent` link (`<enclosure>`, `<link>`) or a magnet anywhere in them.
-/// Items without either are left out.
+/// Items without either are left out, and so is any link that isn't
+/// `https://`, `http://` or `magnet:` (see [isFeedLink]).
 List<FeedItem> parseFeed(String xml) {
   final XmlDocument doc;
   try {
@@ -64,9 +75,9 @@ List<FeedItem> parseFeed(String xml) {
     int? size;
     int? seeders;
     final enc = it.getElement('enclosure');
-    final encUrl = enc?.getAttribute('url');
-    if (encUrl != null) {
-      if (encUrl.startsWith('magnet:')) {
+    final encUrl = enc?.getAttribute('url')?.trim();
+    if (encUrl != null && isFeedLink(encUrl)) {
+      if (_isMagnet(encUrl)) {
         magnet = encUrl;
       } else {
         torrent = encUrl;
@@ -75,8 +86,8 @@ List<FeedItem> parseFeed(String xml) {
       if (size == 0) size = null;
     }
     final link = it.getElement('link')?.innerText.trim();
-    if (link != null && link.isNotEmpty) {
-      if (link.startsWith('magnet:')) {
+    if (link != null && isFeedLink(link)) {
+      if (_isMagnet(link)) {
         magnet ??= link;
       } else if (torrent == null &&
           (link.toLowerCase().contains('.torrent') ||
@@ -214,23 +225,42 @@ List<FeedOffer> rankOffers(List<FeedOffer> offers,
 
 typedef FetchText = Future<String> Function(Uri url);
 
-Future<String> fetchFeedOverHttp(Uri url) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+/// The largest feed read (nyaa.si's 75 items are about 100 KB).
+const maxFeedBytes = 5 << 20;
+
+/// The longest a whole feed may take to arrive.
+const feedDeadline = Duration(seconds: 60);
+
+/// Reads a feed over HTTP(S): at most [maxBytes], no more than [stall]
+/// without data, and all of it within [deadline]; past any of them it
+/// fails with a [FeedProblem].
+Future<String> fetchFeedOverHttp(Uri url,
+    {int maxBytes = maxFeedBytes,
+    Duration stall = const Duration(seconds: 30),
+    Duration deadline = feedDeadline}) async {
+  final fetcher = IoFetcher(timeout: stall);
   try {
-    final req = await client.getUrl(url);
-    req.headers.set(HttpHeaders.userAgentHeader, 'SnyBy');
-    final res = await req.close().timeout(const Duration(seconds: 30));
-    if (res.statusCode != 200) {
-      await res.drain<void>();
-      throw FeedProblem('HTTP ${res.statusCode}');
-    }
-    return await res.transform(utf8.decoder).join();
-  } on SocketException {
-    throw const FeedProblem('Couldn’t reach it.');
+    return await fetcher.getText(url, maxBytes: maxBytes).timeout(deadline);
   } on TimeoutException {
     throw const FeedProblem('It took too long to answer.');
+  } on FetchException catch (e) {
+    final m = e.message;
+    if (m.startsWith('network error')) {
+      throw const FeedProblem('Couldn’t reach it.');
+    }
+    if (m.endsWith('sent too much')) {
+      throw const FeedProblem('It sent too much: not a feed.');
+    }
+    if (m.endsWith('in time') || m.endsWith('stopped sending')) {
+      throw const FeedProblem('It took too long to answer.');
+    }
+    final code = RegExp(r'answered (\d+)$').firstMatch(m)?.group(1);
+    throw FeedProblem(code != null ? 'HTTP $code' : m);
+  } on FormatException {
+    throw const FeedProblem('Not an RSS feed (not text).');
   } finally {
-    client.close(force: true);
+    // Also stops a read the deadline cut short.
+    fetcher.close();
   }
 }
 
@@ -243,12 +273,17 @@ class FeedService {
     required this.anime,
     FetchText? fetch,
     this.every = const Duration(minutes: 30),
+    this.deadline = feedDeadline,
   }) : _fetch = fetch ?? fetchFeedOverHttp;
 
   final EpisodeRepository episodes;
   final AnimeRepository anime;
   final FetchText _fetch;
   final Duration every;
+
+  /// The longest one feed may take: a feed that never ends fails, and the
+  /// next check still runs.
+  final Duration deadline;
 
   Timer? _timer;
   bool _checking = false;
@@ -287,7 +322,10 @@ class FeedService {
       for (final f in await episodes.feeds()) {
         if (!f.enabled) continue;
         try {
-          final items = parseFeed(await _fetch(Uri.parse(f.url)));
+          final text = await _fetch(Uri.parse(f.url)).timeout(deadline,
+              onTimeout: () =>
+                  throw const FeedProblem('It took too long to answer.'));
+          final items = parseFeed(text);
           final m = matchItems(
               feedId: f.id,
               feedName: f.name,
@@ -337,6 +375,10 @@ class FeedService {
 
   /// Your click: the download is asked for, and the group remembered.
   Future<AnimeRequest> download(FeedOffer o) async {
+    if (!isFeedLink(o.item.link)) {
+      throw const FeedProblem('Only web links and magnets are downloaded '
+          'from a feed.');
+    }
     final r = await episodes.addRequest(
       kind: o.item.kind,
       link: o.item.link,

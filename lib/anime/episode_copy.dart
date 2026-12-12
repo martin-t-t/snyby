@@ -37,13 +37,44 @@ String episodeFileName(String path) =>
 
 /// Where this device's episode file is now. On the iPhone the app's folder
 /// moves with each update, so a recorded path may be stale: the file is
-/// looked for again in the show's folder.
+/// looked for again by its name in [animeRoot] — in the show's folder of
+/// copies (`<mediaId>`), in the folder the path named (downloads go to
+/// `<Show>/<Show> - 06.mkv`), then in any folder right inside it.
 String? episodeFileHere(String animeRoot, AnimeEpisode row) {
   if (File(row.path).existsSync()) return row.path;
-  final again =
-      p.join(showFolder(animeRoot, row.mediaId), episodeFileName(row.path));
-  return File(again).existsSync() ? again : null;
+  final name = episodeFileName(row.path);
+  if (!_plainName(name)) return null;
+  String? at(String dir) {
+    final f = p.join(dir, name);
+    return File(f).existsSync() ? f : null;
+  }
+
+  final byId = at(showFolder(animeRoot, row.mediaId));
+  if (byId != null) return byId;
+  final folder = episodeFileName(_parentOf(row.path));
+  if (_plainName(folder)) {
+    final byShow = at(p.join(animeRoot, folder));
+    if (byShow != null) return byShow;
+  }
+  try {
+    for (final d in Directory(animeRoot).listSync(followLinks: false)) {
+      if (d is! Directory) continue;
+      final f = at(d.path);
+      if (f != null) return f;
+    }
+  } on FileSystemException {
+    // No episodes folder here (yet).
+  }
+  return null;
 }
+
+/// A file or folder name that stays where it is joined.
+bool _plainName(String s) =>
+    s.isNotEmpty && s != '.' && s != '..' && !s.contains(RegExp(r'[/\\]'));
+
+/// The folder of [path], written on Windows or here.
+String _parentOf(String path) =>
+    path.contains(r'\') ? p.windows.dirname(path) : p.dirname(path);
 
 /// Copies episodes from the PC to this device (0.7.8: the iPhone plays
 /// what it has), one at a time, and removes copies to free space.

@@ -24,11 +24,23 @@ class PhoneTorrentEngine implements TorrentEngine {
   PhoneTorrentEngine({
     required String metadataCache,
     HttpClient Function()? http,
+    this.linkStall = const Duration(seconds: 60),
+    this.maxLinkBytes = defaultMaxLinkBytes,
   }) : _http = http ?? HttpClient.new {
     MetadataDownloader.setCacheDirectory(metadataCache);
   }
 
   final HttpClient Function() _http;
+
+  /// How long a direct link may send nothing before it fails.
+  final Duration linkStall;
+
+  /// The largest file a direct link may bring when the site doesn't say
+  /// its size (or says more).
+  final int maxLinkBytes;
+
+  /// 16 GiB: far above any episode.
+  static const defaultMaxLinkBytes = 16 << 30;
   final _jobs = <String, _Job>{};
   var _next = 0;
   var _closed = false;
@@ -60,7 +72,8 @@ class PhoneTorrentEngine implements TorrentEngine {
       job.start();
       return gid;
     }
-    final job = _LinkJob(link, dir, _http, onTorrent: (bytes) {
+    final job = _LinkJob(link, dir, _http,
+        stall: linkStall, maxBytes: maxLinkBytes, onTorrent: (bytes) {
       // A link to a .torrent: it becomes the torrent, waiting for its files.
       return _TorrentJob(TorrentParser.parseBytes(bytes), dir);
     });
@@ -384,10 +397,13 @@ class _TorrentJob extends _Job {
 /// A link over HTTP: a `.torrent` (then [becomes] that torrent) or the
 /// video itself, saved in the folder.
 class _LinkJob extends _Job {
-  _LinkJob(this.link, this.dir, this._http, {required this.onTorrent});
+  _LinkJob(this.link, this.dir, this._http,
+      {required this.stall, required this.maxBytes, required this.onTorrent});
   final String link;
   final String dir;
   final HttpClient Function() _http;
+  final Duration stall;
+  final int maxBytes;
   final _Job Function(Uint8List bytes) onTorrent;
 
   HttpClient? _client;
@@ -400,7 +416,7 @@ class _LinkJob extends _Job {
   _Job? get becomes => _became;
 
   void start() => unawaited(_run().catchError((Object e) {
-        if (!_stopped) _error = '$e';
+        if (!_stopped) _error = e is Aria2Exception ? e.message : '$e';
       }));
 
   Future<void> _run() async {
@@ -411,6 +427,17 @@ class _LinkJob extends _Job {
     final client = _client = _http()
       ..connectionTimeout = const Duration(seconds: 30)
       ..idleTimeout = const Duration(seconds: 30);
+    try {
+      await _read(uri, client);
+    } on TimeoutException {
+      throw Aria2Exception('The site sent nothing for ${stall.inSeconds} s: '
+          'the download stopped. Try again later.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _read(Uri uri, HttpClient client) async {
     final req = await client.getUrl(uri).timeout(const Duration(seconds: 45));
     final res = await req.close().timeout(const Duration(seconds: 45));
     if (res.statusCode != 200) {
@@ -420,7 +447,7 @@ class _LinkJob extends _Job {
     final name = _fileName(res, uri);
     if (type.contains('bittorrent') || name.toLowerCase().endsWith('.torrent')) {
       final bytes = BytesBuilder(copy: false);
-      await for (final chunk in res) {
+      await for (final chunk in res.timeout(stall)) {
         bytes.add(chunk);
         if (bytes.length > PhoneTorrentEngine.maxTorrentBytes) {
           throw Aria2Exception('That .torrent file is too large.');
@@ -429,19 +456,36 @@ class _LinkJob extends _Job {
       _became = onTorrent(bytes.takeBytes());
       return;
     }
-    _total = res.contentLength < 0 ? 0 : res.contentLength;
+    final announced = res.contentLength;
+    if (announced > maxBytes) {
+      throw Aria2Exception('The file is too large '
+          '(${announced >> 20} MB; at most ${maxBytes >> 20} MB).');
+    }
+    _total = announced < 0 ? 0 : announced;
+    // Never more than the site said, nor than the cap when it said nothing.
+    final limit = announced < 0 ? maxBytes : announced;
     final path = _path = p.join(dir, name);
     final sink = File(path).openWrite();
     try {
-      await for (final chunk in res) {
+      await for (final chunk in res.timeout(stall)) {
         if (_stopped) break;
+        if (_got + chunk.length > limit) {
+          throw Aria2Exception(announced < 0
+              ? 'The file is too large (over ${maxBytes >> 20} MB).'
+              : 'The site sent more than the $announced bytes it announced.');
+        }
         sink.add(chunk);
         _got += chunk.length;
       }
     } finally {
       await sink.close();
     }
-    if (!_stopped) _done = true;
+    if (_stopped) return;
+    if (announced >= 0 && _got < announced) {
+      throw Aria2Exception('The download ended early ($_got of $announced '
+          'bytes). Try again.');
+    }
+    _done = true;
   }
 
   static String _fileName(HttpClientResponse res, Uri uri) {

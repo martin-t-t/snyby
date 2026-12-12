@@ -168,13 +168,34 @@ void main() {
             res.headers.contentType =
                 ContentType('application', 'x-bittorrent');
             res.add(_torrent());
+          case '/silent.mkv':
+            res.headers.contentLength = 100;
+            res.add([1, 2, 3]);
+            await res.flush();
+            await Future<void>.delayed(const Duration(seconds: 3));
+          case '/unsized.mkv':
+            // No length said: sent in chunks.
+            res.bufferOutput = false;
+            for (var i = 0; i < 4; i++) {
+              res.add(List.filled(10, i));
+              await res.flush();
+            }
+          case '/announced.mkv':
+            res.headers.contentLength = 40;
+            res.add(List.filled(40, 1));
           default:
             res.statusCode = 404;
         }
-        await res.close();
+        try {
+          await res.close();
+        } on Object {
+          // The engine went away.
+        }
       });
       engine = PhoneTorrentEngine(
-          metadataCache: p.join(tmp.path, 'meta'));
+          metadataCache: p.join(tmp.path, 'meta'),
+          linkStall: const Duration(milliseconds: 300),
+          maxLinkBytes: 30);
     });
     tearDown(() async {
       await engine.close();
@@ -216,6 +237,34 @@ void main() {
       await expectLater(engine.tellStatus(gid),
           throwsA(isA<Aria2Exception>()
               .having((e) => e.message, 'message', contains('is not found'))));
+    });
+
+    test('a link that stops sending fails with a reason', () async {
+      final gid = await engine.addUri(
+          ['http://127.0.0.1:${server.port}/silent.mkv'],
+          {'dir': p.join(tmp.path, 'r4')});
+      final st = await settle(gid);
+      expect(st.status, 'error');
+      expect(st.errorMessage, contains('sent nothing'));
+      expect(st.errorMessage, isNot(contains('Aria2Exception')));
+    });
+
+    test('a file larger than the cap is stopped', () async {
+      final gid = await engine.addUri(
+          ['http://127.0.0.1:${server.port}/unsized.mkv'],
+          {'dir': p.join(tmp.path, 'r5')});
+      final st = await settle(gid);
+      expect(st.status, 'error');
+      expect(st.errorMessage, contains('too large'));
+    });
+
+    test('a size said above the cap is refused at once', () async {
+      final gid = await engine.addUri(
+          ['http://127.0.0.1:${server.port}/announced.mkv'],
+          {'dir': p.join(tmp.path, 'r6')});
+      final st = await settle(gid);
+      expect(st.status, 'error');
+      expect(st.errorMessage, contains('too large'));
     });
 
     test('a failed link says why', () async {
