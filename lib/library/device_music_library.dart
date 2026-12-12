@@ -30,6 +30,10 @@ abstract class DeviceMusicLibrary {
   /// Every song stored on this device without DRM.
   Future<List<DeviceSong>> songs();
 
+  /// When the Music library last changed (epoch ms; null: unknown). The
+  /// songs are listed again only when it moved.
+  Future<int?> lastModified();
+
   /// Copies the song [persistentId] to [destPath] (`.m4a`). Throws when it
   /// is gone or cannot be read.
   Future<void> export(String persistentId, String destPath);
@@ -49,6 +53,8 @@ class NoDeviceMusicLibrary implements DeviceMusicLibrary {
   Future<MusicAccess> requestAccess() async => MusicAccess.unavailable;
   @override
   Future<List<DeviceSong>> songs() async => const [];
+  @override
+  Future<int?> lastModified() async => null;
   @override
   Future<void> export(String persistentId, String destPath) async =>
       throw StateError('no Music library on this device');
@@ -80,6 +86,10 @@ class IosMusicLibrary implements DeviceMusicLibrary {
       for (final r in raw) ?DeviceSong.fromMap(r),
     ];
   }
+
+  @override
+  Future<int?> lastModified() =>
+      _channel.invokeMethod<int>('lastModified');
 
   @override
   Future<void> export(String persistentId, String destPath) async {

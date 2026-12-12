@@ -65,6 +65,13 @@ enum MediaLibraryChannel {
         MPMediaLibrary.requestAuthorization { status in
           DispatchQueue.main.async { result(MediaLibraryChannel.statusName(status)) }
         }
+      case "lastModified":
+        guard MPMediaLibrary.authorizationStatus() == .authorized else {
+          result(nil)
+          return
+        }
+        let date = MPMediaLibrary.default().lastModifiedDate
+        result(Int64(date.timeIntervalSince1970 * 1000))
       case "songs":
         guard MPMediaLibrary.authorizationStatus() == .authorized else {
           result(FlutterError(code: "denied", message: "No access to the Music library", details: nil))

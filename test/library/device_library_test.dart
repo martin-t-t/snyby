@@ -127,8 +127,8 @@ void main() {
     expect(await rows(), isEmpty);
   });
 
-  test('a new file for the track (a replacement) is downloaded, and the '
-      'track is not matched again', () async {
+  test('a better file for the track (another format) is downloaded, and '
+      'the old song is not matched again while that file stays', () async {
     final t = await track(0);
     music.songList = [song(0)];
     await sync.download(fetch);
@@ -138,9 +138,78 @@ void main() {
     expect(r.downloaded, 1);
     expect(fetched, [hashOf(5)]);
     final m = (await rows()).single;
-    expect(m.neverMatch, isTrue);
     expect(m.persistentId, isNull);
+    expect(m.neverMatch, isFalse); // only "Download anyway" sets it
+    expect(m.contentHash, hashOf(5));
     expect(await lib.watchMatched().first, isEmpty);
+    await sync.download(fetch);
+    expect(fetched, [hashOf(5)]);
+  });
+
+  test('a file of another length (same format) is a replacement too',
+      () async {
+    final t = await track(0);
+    music.songList = [song(0)];
+    await sync.download(fetch);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(5),
+        fileExt: 'mp3',
+        fileSize: 2000,
+        durationMs: 180000 + 1500);
+    await sync.download(fetch);
+    expect(fetched, [hashOf(5)]);
+    expect((await rows()).single.persistentId, isNull);
+  });
+
+  test('tags written into the file on the PC (same format and length) keep '
+      'the match: nothing is downloaded', () async {
+    final t = await track(0);
+    music.songList = [song(0)];
+    await sync.download(fetch);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(5), fileExt: 'MP3', fileSize: 2100);
+    final r = await sync.download(fetch);
+    expect(r.downloaded, 0);
+    expect(fetched, isEmpty);
+    final m = (await rows()).single;
+    expect((m.persistentId, m.contentHash, m.neverMatch),
+        ('100', hashOf(5), false));
+    expect((await lib.watchMatched().first).map((x) => x.id), [t.id]);
+    expect(await lib.songsFor([hashOf(5)]), {hashOf(5): '100'});
+  });
+
+  test('a tag write whose new tags no longer match drops the match',
+      () async {
+    final t = await track(0);
+    music.songList = [song(0)];
+    await sync.download(fetch);
+    await repo.replaceTrackFile(t.id,
+        contentHash: hashOf(5), fileExt: 'mp3', fileSize: 2100);
+    await repo.editTags([t.id], const TagEdit(album: Value('Other album')));
+    await sync.download(fetch);
+    expect(fetched, [hashOf(5)]);
+    expect(await rows(), isEmpty);
+  });
+
+  test('the Music library is listed again only when it changed', () async {
+    await track(0);
+    await track(1);
+    music.songList = [song(0)];
+    await sync.download(fetch);
+    expect(music.listed, 1);
+    await sync.download(fetch);
+    await lib.reconcile();
+    expect(music.listed, 1);
+    await track(2);
+    music.songList = [song(0), song(2)];
+    await sync.download(fetch);
+    expect(music.listed, 2);
+    expect(await rows(), hasLength(2));
+    expect(fetched, [hashOf(1)]);
+    // Turned on again: listed again.
+    await lib.setEnabled(true);
+    await lib.reconcile();
+    expect(music.listed, 3);
   });
 
   test('new tags that still match keep the match; others drop it',
@@ -265,7 +334,9 @@ void main() {
     music.songList = [song(0)];
     await sync.download(fetch);
     await track(1);
-    music.songsError = StateError('busy');
+    music
+      ..songsError = StateError('busy')
+      ..modified += 1;
     await sync.download(fetch);
     expect(fetched, [hashOf(1)]);
     expect((await rows()).single.persistentId, '100');

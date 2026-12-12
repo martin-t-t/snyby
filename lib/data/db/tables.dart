@@ -298,15 +298,22 @@ class AnimeRequests extends Table with Synced {
 /// never in `changes`, never synced, never served to a peer; the track
 /// row, its plays and playlists stay the same on every device. One row per
 /// track: the song that plays it ([persistentId], the Music library's
-/// persistent id) while the track's file is still [contentHash], or, with
-/// [neverMatch], a track the user wants downloaded ("Download anyway").
+/// persistent id) while the track's file is still [contentHash]; with no
+/// song, a track whose file was replaced by a better one (downloaded, not
+/// matched while that file stays); or, with [neverMatch], a track the user
+/// wants downloaded ("Download anyway").
 @DataClassName('DeviceLibraryMatch')
 class DeviceLibraryMatches extends Table {
   TextColumn get trackId => text()();
 
-  /// The track's content when it was matched: a new file (a replacement)
-  /// drops the match, and the new file is downloaded.
+  /// The track's content when it was matched. A new file with the same
+  /// audio ([fileExt], [durationMs]: tags written into it) keeps the
+  /// match; another one (a replacement) is downloaded.
   TextColumn get contentHash => text()();
+
+  /// The track's format and length when it was matched.
+  TextColumn get fileExt => text().withDefault(const Constant(''))();
+  IntColumn get durationMs => integer().withDefault(const Constant(0))();
 
   /// Null with [neverMatch].
   TextColumn get persistentId => text().nullable()();

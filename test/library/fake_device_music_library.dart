@@ -12,7 +12,15 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   /// What the user answers when asked.
   MusicAccess answer = MusicAccess.allowed;
   int asked = 0;
-  List<DeviceSong> songList = [];
+  List<DeviceSong> _songs = [];
+
+  /// [lastModified]: moves when [songList] is set.
+  int modified = 1;
+  List<DeviceSong> get songList => _songs;
+  set songList(List<DeviceSong> songs) {
+    _songs = songs;
+    modified++;
+  }
 
   /// Thrown by [songs] when set.
   Object? songsError;
@@ -35,6 +43,9 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
     if (e != null) throw e;
     return List.of(songList);
   }
+
+  @override
+  Future<int?> lastModified() async => modified;
 
   @override
   Future<void> export(String persistentId, String destPath) async {
