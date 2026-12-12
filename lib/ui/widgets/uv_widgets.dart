@@ -189,6 +189,28 @@ class BackLink extends StatelessWidget {
   }
 }
 
+/// A page whose item isn't here (an old link, or deleted on another
+/// device): says so, with the way back.
+class NotFoundView extends StatelessWidget {
+  const NotFoundView(this.message,
+      {super.key, required this.back, required this.onBack});
+
+  final String message;
+
+  /// The back link's label, e.g. "Watching".
+  final String back;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(padding: pagePadding(context), children: [
+      BackLink(back, onTap: onBack),
+      const SizedBox(height: 32),
+      Center(child: MutedText(message, size: 14)),
+    ]);
+  }
+}
+
 /// The shell's sections, in the router's branch order (lib/app/router.dart).
 const sectionPaths = [
   '/library',

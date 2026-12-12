@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/ui/stats/stats_page.dart';
+import 'package:snyby/ui/widgets/uv_widgets.dart' show UvCard;
 
 import 'test_services.dart';
 
@@ -126,6 +128,70 @@ void main() {
     expect(row('M83').onTap, isNotNull);
     expect(row('Various Artists').onTap, isNull);
 
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('an artist opens over Stats; back returns to Stats',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final (s, _) = (await tester.runAsync(() async {
+      final r = await buildTestServices();
+      final repo = r.$1.repo;
+      final t = await repo.createTrack(NewTrack(
+          contentHash: '1' * 64,
+          title: 'Midnight City',
+          artist: 'M83',
+          album: 'Hurry Up',
+          fileExt: 'mp3',
+          fileSize: 1000));
+      await repo.incrementPlayCount(t.id);
+      await repo.recordPlay(t.id,
+          playedAt: DateTime.now().millisecondsSinceEpoch - 60000,
+          listenedMs: 200000);
+      return r;
+    }))!;
+
+    final router = GoRouter(initialLocation: '/stats', routes: [
+      GoRoute(
+        path: '/stats',
+        builder: (_, _) => const StatsPage(),
+        routes: [
+          GoRoute(
+              path: 'artist',
+              builder: (_, st) =>
+                  Text('artist ${st.uri.queryParameters['name']}')),
+          GoRoute(
+              path: 'album',
+              builder: (_, st) =>
+                  Text('album ${st.uri.queryParameters['name']}')),
+        ],
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+        scoped(s, MaterialApp.router(routerConfig: router)));
+    await settle(tester);
+
+    // M83 in Top artists (it is also under its song in Top songs).
+    final artists = find
+        .ancestor(of: find.text('Top artists'), matching: find.byType(UvCard))
+        .first;
+    final link = tester.widget<InkWell>(find
+        .ancestor(
+            of: find.descendant(of: artists, matching: find.text('M83')),
+            matching: find.byType(InkWell))
+        .first);
+    link.onTap!();
+    await settle(tester);
+    expect(find.text('artist M83'), findsOneWidget);
+    expect(router.canPop(), isTrue);
+
+    router.pop();
+    await settle(tester);
+    expect(find.text('Top artists'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 

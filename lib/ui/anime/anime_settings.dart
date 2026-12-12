@@ -320,45 +320,88 @@ class AnimeFeedsCard extends ConsumerWidget {
   Future<void> _add(BuildContext context, WidgetRef ref) async {
     if (!await confirmAnimeNotice(context, ref)) return;
     if (!context.mounted) return;
-    final name = TextEditingController();
-    final url = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Add a feed'),
-        content: SizedBox(
-          width: 420,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(
-                controller: url,
-                autofocus: true,
-                decoration:
-                    const InputDecoration(labelText: 'RSS address (https://…)')),
-            const SizedBox(height: 12),
-            TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Name')),
-          ]),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Add')),
-        ],
-      ),
-    );
-    final u = Uri.tryParse(url.text.trim());
-    final n = name.text.trim();
-    name.dispose();
-    url.dispose();
-    if (ok != true || u == null || !u.hasScheme || u.host.isEmpty) return;
+    final feed = await showDialog<(String, Uri)>(
+        context: context, builder: (_) => const _AddFeedDialog());
+    if (feed == null || !context.mounted) return;
+    final (n, u) = feed;
     await ref
         .read(episodeRepoProvider)
         .addFeed(n.isEmpty ? u.host : n, u.toString());
     unawaited(ref.read(feedServiceProvider)?.check());
+  }
+}
+
+/// [text] as a feed address (http or https, with a host), or null.
+Uri? feedAddress(String text) {
+  final u = Uri.tryParse(text.trim());
+  if (u == null || u.host.isEmpty) return null;
+  final scheme = u.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return null;
+  return u;
+}
+
+/// The RSS address and a name; a wrong address is said in the dialog,
+/// which stays open.
+class _AddFeedDialog extends StatefulWidget {
+  const _AddFeedDialog();
+
+  @override
+  State<_AddFeedDialog> createState() => _AddFeedDialogState();
+}
+
+class _AddFeedDialogState extends State<_AddFeedDialog> {
+  final _name = TextEditingController();
+  final _url = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final u = feedAddress(_url.text);
+    if (u == null) {
+      setState(() => _error = 'Type an address like https://example.com/rss');
+      return;
+    }
+    Navigator.pop(context, (_name.text.trim(), u));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add a feed'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: _url,
+              autofocus: true,
+              autocorrect: false,
+              keyboardType: TextInputType.url,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                  labelText: 'RSS address (https://…)', errorText: _error)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: _name,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(labelText: 'Name')),
+        ]),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Add')),
+      ],
+    );
   }
 }
 

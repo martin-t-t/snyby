@@ -137,15 +137,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     try {
       await _open();
     } on Object catch (e) {
+      // Closed meanwhile: dispose() has freed the player and the
+      // listeners already, never twice.
+      if (!mounted) return;
+      for (final s in _subs) {
+        unawaited(s.cancel());
+      }
+      _subs.clear();
       final p = _player;
       _player = null;
       if (p != null) unawaited(p.dispose());
-      if (mounted) {
-        setState(() {
-          _video = null;
-          _error = 'This episode couldn’t be played.\n$e';
-        });
-      }
+      setState(() {
+        _video = null;
+        _error = 'This episode couldn’t be played.\n$e';
+      });
     }
   }
 
@@ -214,17 +219,23 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         if (done) unawaited(_finish());
       }));
 
+    // After each wait: the page may have been closed, and dispose() has
+    // freed the player then.
     await player.open(mk.Media(path), play: false);
+    if (!mounted) return;
     // Wait for the length, then go back to where you stopped.
     final len = player.state.duration > Duration.zero
         ? player.state.duration
         : await player.stream.duration
             .firstWhere((d) => d > Duration.zero)
             .timeout(const Duration(seconds: 15), onTimeout: () => Duration.zero);
+    if (!mounted) return;
     _saver.chapters = await _readChapters(player);
+    if (!mounted) return;
     if (last != null) {
       final at = resumeAt(last.positionMs, last.durationMs);
       if (at > Duration.zero && at < len) await player.seek(at);
+      if (!mounted) return;
     }
     await player.play();
   }
@@ -387,6 +398,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   // ---- Settings: what the menus change -------------------------------
 
   void _osd(String text) {
+    // Called after awaits (volume, screenshot): the page may be gone.
+    if (!mounted) return;
     _osdTimer?.cancel();
     setState(() => _flash = text);
     _osdTimer = Timer(const Duration(milliseconds: 1400), () {

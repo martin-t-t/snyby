@@ -69,8 +69,9 @@ GoRouter buildRouter() => GoRouter(
             StatefulShellBranch(routes: [
             GoRoute(
               path: '/search',
-              builder: (_, s) =>
-                  SearchPage(initialQuery: s.uri.queryParameters['q'] ?? ''),
+              builder: (_, s) => SearchPage(
+                  initialQuery: s.uri.queryParameters['q'] ?? '',
+                  nonce: s.uri.queryParameters['n'] ?? ''),
               routes: [
                 GoRoute(
                   path: 'album/:id',
@@ -103,7 +104,26 @@ GoRouter buildRouter() => GoRouter(
                 path: '/downloads', builder: (_, _) => const DownloadsPage()),
             ]),
             StatefulShellBranch(routes: [
-            GoRoute(path: '/stats', builder: (_, _) => const StatsPage()),
+            GoRoute(
+              path: '/stats',
+              builder: (_, _) => const StatsPage(),
+              // Stats' links open here, so back returns to Stats.
+              routes: [
+                GoRoute(
+                  path: 'album',
+                  builder: (_, s) => AlbumDetailPage(
+                      album: s.uri.queryParameters['name'] ?? '',
+                      albumArtist: s.uri.queryParameters['artist'] ?? '',
+                      base: '/stats'),
+                ),
+                GoRoute(
+                  path: 'artist',
+                  builder: (_, s) => ArtistDetailPage(
+                      artist: s.uri.queryParameters['name'] ?? '',
+                      base: '/stats'),
+                ),
+              ],
+            ),
             ]),
             StatefulShellBranch(routes: [
             GoRoute(

@@ -380,8 +380,10 @@ class _TopArtists extends StatelessWidget {
               // this name; without one, no link to an empty page.
               onTap: a.page == null
                   ? null
-                  : () => context.go(Uri(
-                      path: '/library/artist',
+                  // Pushed in Stats: back returns here, Library is
+                  // left as it was.
+                  : () => context.push(Uri(
+                      path: '/stats/artist',
                       queryParameters: {'name': a.page!}).toString()),
             ),
         ],
@@ -413,8 +415,8 @@ class _TopAlbums extends StatelessWidget {
                 final a = albums[i];
                 return InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => context.go(Uri(
-                      path: '/library/album',
+                  onTap: () => context.push(Uri(
+                      path: '/stats/album',
                       queryParameters: {
                         'name': a.album,
                         'artist': a.albumArtist,
