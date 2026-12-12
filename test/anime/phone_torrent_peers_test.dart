@@ -44,14 +44,16 @@ class _FakeTask implements TorrentTask {
   final peers = <String>[];
   int connected = 0, known = 0;
 
-  /// Completes start(); a test may hold it back, or make it fail.
-  Completer<Map<dynamic, dynamic>> starting = Completer()
-    ..complete({'tcp_socket': 50123});
+  /// Holds start() back until the test completes [pending] (made in
+  /// start, so in the engine's zone, as the real engine's future is).
+  bool hold = false;
+  Completer<Map<dynamic, dynamic>>? pending;
 
   @override
   Future<Map<dynamic, dynamic>> start() {
     started = true;
-    return starting.future;
+    if (!hold) return Future.value({'tcp_socket': 50123});
+    return (pending = Completer()).future;
   }
 
   @override
@@ -237,7 +239,7 @@ void main() {
 
     test('peers found before the engine is up wait for it', () async {
       replies['udp://tracker.example:1337/announce'] = peer;
-      final slow = _FakeTask()..starting = Completer();
+      final slow = _FakeTask()..hold = true;
       nextTask = () => slow;
       final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
       await engine.unpause(gid);
@@ -250,7 +252,7 @@ void main() {
       expect(st.status, 'active');
       expect(st.note, startsWith('starting · 1 of 2 trackers answered, '
           '2 peers'));
-      slow.starting.complete({'tcp_socket': 40000});
+      slow.pending!.complete({'tcp_socket': 40000});
       await settle();
       expect(slow.peers, hasLength(2));
       st = await engine.tellStatus(gid);
@@ -258,11 +260,12 @@ void main() {
     });
 
     test('an engine that fails to start says why', () async {
-      final bad = _FakeTask()..starting = Completer();
+      final bad = _FakeTask()..hold = true;
       nextTask = () => bad;
       final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
       await engine.unpause(gid);
-      bad.starting.completeError(const SocketException('no route'));
+      await settle();
+      bad.pending!.completeError(const SocketException('no route'));
       await settle();
       final st = await engine.tellStatus(gid);
       expect(st.status, 'error');

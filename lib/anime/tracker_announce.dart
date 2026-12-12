@@ -111,7 +111,12 @@ Future<AnnounceReply> _udpAnnounceAt(InternetAddress to, int port,
   final queue = StreamIterator(replies.stream);
   try {
     Future<ByteData> ask(Uint8List packet, int tid) async {
-      final sent = socket.send(packet, to, port);
+      // 0 means "not now" (the socket isn't ready yet): try a few times.
+      var sent = socket.send(packet, to, port);
+      for (var i = 0; sent == 0 && i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        sent = socket.send(packet, to, port);
+      }
       if (sent == 0) throw const SocketException('could not send');
       while (true) {
         if (!await queue.moveNext().timeout(timeout)) {
