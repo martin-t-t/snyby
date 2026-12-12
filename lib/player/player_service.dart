@@ -16,6 +16,13 @@ final _log = Logger('player');
 /// Resolves a track's content hash to a playable absolute path (or null).
 typedef PathResolver = Future<String?> Function(String contentHash);
 
+/// Resolves many content hashes at once to playable absolute paths. Only
+/// the hashes in `verify` must have their file checked on disk; hashes with
+/// no usable copy are left out.
+typedef BatchPathResolver = Future<Map<String, String>> Function(
+    Iterable<String> contentHashes,
+    {Set<String> verify});
+
 class PlayerState {
   const PlayerState({
     this.queue = PlayQueue.empty,
@@ -59,6 +66,7 @@ class PlayerService {
     required this.repo,
     required this.engine,
     required this.resolvePath,
+    this.resolvePaths,
     StatsRecorder? stats,
   }) : stats = stats ?? StatsRecorder(repo) {
     _subs = [
@@ -73,10 +81,23 @@ class PlayerService {
   final LibraryRepository repo;
   final AudioEngine engine;
   final PathResolver resolvePath;
+
+  /// Many paths in one go ("Play all", a big append); without it, each
+  /// path is read with [resolvePath].
+  final BatchPathResolver? resolvePaths;
   final StatsRecorder stats;
   late final List<StreamSubscription<Object?>> _subs;
 
   static const _prefKey = 'player_queue';
+
+  /// The queue (and its position) is saved this often while playing, so a
+  /// crash or a killed app loses little.
+  static const saveEvery = Duration(seconds: 10);
+
+  /// How many songs from the start of a new queue have their file looked
+  /// for on disk before it plays; the others are looked up again when
+  /// their turn comes (a file gone is skipped then).
+  static const verifyAhead = 5;
   static const volumeKey = 'player_volume';
 
   /// The music's volume, 0 to 1, and whether it is muted (the level is
@@ -115,15 +136,32 @@ class PlayerService {
   /// on a random one (unless [start] is given), false plays them in order,
   /// null keeps the shuffle switch as it is (a tapped row while shuffling).
   Future<void> playTracks(List<String> trackIds,
+          {int? start,
+          bool autoplay = true,
+          Duration from = Duration.zero,
+          bool? shuffle,
+          Random? random}) =>
+      _playTracks(trackIds,
+          start: start,
+          autoplay: autoplay,
+          from: from,
+          shuffle: shuffle,
+          random: random);
+
+  /// [playTracks]; [original] restores a saved shuffled queue as it was
+  /// (its unshuffled order), with [shuffle] false.
+  Future<void> _playTracks(List<String> trackIds,
       {int? start,
       bool autoplay = true,
       Duration from = Duration.zero,
       bool? shuffle,
-      Random? random}) async {
+      Random? random,
+      List<String>? original}) async {
     final shuffled = shuffle ?? _current.shuffle;
     start ??= shuffle == true && trackIds.isNotEmpty
         ? (random ?? Random()).nextInt(trackIds.length)
         : 0;
+    final ok = await _prepareAll(trackIds, verifyFrom: start);
     final playable = <String>[];
     final missing = <String>[];
     // Index of the start track among playable ones; if the start track is
@@ -132,7 +170,7 @@ class PlayerService {
     for (var i = 0; i < trackIds.length; i++) {
       if (i == start) startIndex = playable.length;
       final id = trackIds[i];
-      if (await _prepare(id)) {
+      if (ok.contains(id)) {
         playable.add(id);
       } else {
         missing.add(id);
@@ -142,9 +180,52 @@ class PlayerService {
     if (playable.isEmpty) return;
     startIndex = startIndex.clamp(0, playable.length - 1);
     final q = PlayQueue.from(playable,
-        startIndex: startIndex, repeat: _current.queue.repeat);
+        startIndex: startIndex,
+        repeat: _current.queue.repeat,
+        original: original);
     await _load(shuffled ? q.shuffle(random?.nextInt(1 << 30)) : q,
         from: from, autoplay: autoplay);
+  }
+
+  /// [_prepare] for many ids at once: the tracks in one go, the paths too
+  /// when [resolvePaths] is there (only the [verifyAhead] songs from
+  /// [verifyFrom] on have their file checked on disk). Returns the ids
+  /// that can be queued.
+  Future<Set<String>> _prepareAll(List<String> ids,
+      {int verifyFrom = 0}) async {
+    final batch = resolvePaths;
+    if (batch == null || ids.length <= 1) {
+      return {
+        for (final id in ids)
+          if (await _prepare(id)) id,
+      };
+    }
+    final tracks = await repo.tracksByIds(ids);
+    String? hashOf(String id) {
+      final t = tracks[id];
+      return t == null || t.deleted ? null : t.contentHash;
+    }
+
+    final verify = <String>{
+      for (var i = verifyFrom < 0 ? 0 : verifyFrom;
+          i < ids.length && i < verifyFrom + verifyAhead;
+          i++)
+        if (hashOf(ids[i]) case final h?) h,
+    };
+    final paths = await batch({
+      for (final id in ids)
+        if (hashOf(id) case final h?) h,
+    }, verify: verify);
+    final ok = <String>{};
+    for (final id in ids) {
+      final hash = hashOf(id);
+      final path = hash == null ? null : paths[hash];
+      if (path == null) continue;
+      _paths[id] = path;
+      _tracks[id] = tracks[id]!;
+      ok.add(id);
+    }
+    return ok;
   }
 
   /// Reads [trackId]'s track and file path now. False: no live track or
@@ -295,10 +376,11 @@ class PlayerService {
 
   Future<void> _edit(
       List<String> ids, PlayQueue Function(PlayQueue, List<String>) op) async {
-    final ok = <String>[];
-    for (final id in ids) {
-      if (await _prepare(id)) ok.add(id);
-    }
+    final ready = await _prepareAll(ids);
+    final ok = [
+      for (final id in ids)
+        if (ready.contains(id)) id,
+    ];
     if (ok.isEmpty) return;
     if (_current.queue.isEmpty) return playTracks(ok);
     await _reload(op(_current.queue, ok));
@@ -370,16 +452,26 @@ class PlayerService {
       final index = m['index'] as int;
       final pos = Duration(milliseconds: m['positionMs'] as int);
       final repeat = RepeatMode.values.byName(m['repeat'] as String);
+      // Saved since 0.8.2: a shuffled queue keeps its unshuffled order.
+      final original = (m['original'] as List<dynamic>?)?.cast<String>();
       _emit(_current.copyWith(queue: _current.queue.withRepeat(repeat)));
-      await playTracks(ids,
-          start: index, autoplay: false, from: pos, shuffle: false);
+      await _playTracks(ids,
+          start: index,
+          autoplay: false,
+          from: pos,
+          shuffle: false,
+          original: original);
     } catch (e) {
       _log.warning('could not restore queue: $e');
     }
   }
 
+  /// The position last saved with the queue.
+  Duration _savedPosition = Duration.zero;
+
   Future<void> _persist() async {
     final q = _current.queue;
+    _savedPosition = _current.position;
     await repo.setPref(
         _prefKey,
         jsonEncode({
@@ -387,6 +479,7 @@ class PlayerService {
           'index': q.index,
           'positionMs': _current.position.inMilliseconds,
           'repeat': q.repeat.name,
+          if (q.original != null) 'original': q.original,
         }));
   }
 
@@ -432,6 +525,13 @@ class PlayerService {
     final id = _current.queue.current;
     if (id != null && _looped(was, p)) _replay(id);
     unawaited(stats.onPosition(p));
+    // Saved every [saveEvery] while playing, not only on pause or a new
+    // song: a crash or a killed app comes back close to where it was.
+    if (_current.playing &&
+        id != null &&
+        (p - _savedPosition).abs() >= saveEvery) {
+      unawaited(_persist());
+    }
   }
 
   /// A new play of the song already loaded: the engine will not report

@@ -192,6 +192,8 @@ class FileSync {
       readsFrom: {db.tracks, db.localFiles},
     ).get();
     var removed = 0;
+    // Places the removed store files leave free.
+    final freed = <String>[];
     // Store copies whose content no track uses: store files are content-
     // addressed, so nothing plays them any more (a song's older files, or
     // the losing file when two PCs rewrote it at once). A song's first file
@@ -214,6 +216,7 @@ class FileSync {
         continue;
       }
       await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
+      freed.add(path);
       removed++;
     }
     for (final r in rows) {
@@ -226,12 +229,17 @@ class FileSync {
           continue;
         }
         await (db.delete(db.localFiles)..where((f) => f.path.equals(path))).go();
+        freed.add(path);
         removed++;
       } else {
         await (db.update(db.localFiles)..where((f) => f.path.equals(path)))
             .write(const LocalFilesCompanion(excluded: Value(true)));
       }
     }
+    // A song whose file was rewritten while the old one was open (a tag
+    // write while it played) got "Title (2)": the old file is gone now, so
+    // it takes its name back.
+    await reclaimFreedPlaces(db, store, freed);
     return removed;
   }
 }

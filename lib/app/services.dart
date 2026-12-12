@@ -106,7 +106,10 @@ class AppServices {
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
     final player = PlayerService(
-        repo: repo, engine: engine, resolvePath: library.resolvePath);
+        repo: repo,
+        engine: engine,
+        resolvePath: library.resolvePath,
+        resolvePaths: library.resolvePaths);
     await crossfade?.load(repo);
     final eq = EqualizerService(repo, engine);
     await eq.load();
