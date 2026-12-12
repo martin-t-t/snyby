@@ -19,6 +19,7 @@ final missingCoversProvider = Provider<MissingCoverService>((ref) {
     cache: ref.watch(coverCacheProvider),
     fetcher: s.downloads?.fetcher ?? IoFetcher(),
     musicBrainz: ref.watch(musicBrainzProvider),
+    catalog: s.downloads?.catalog,
     jobsRoot: Directory(p.join(s.paths.appSupport, 'cover_jobs')),
   );
 });
@@ -46,6 +47,17 @@ final coverMissingProvider =
     FutureProvider.autoDispose.family<bool, String>((ref, contentHash) async {
   ref.watch(coverEpochProvider);
   return !await ref.watch(coverCacheProvider).hasCover(contentHash);
+});
+
+/// For the song of [contentHash]: whether its cover is one the user picked
+/// ("Find another cover"), and whether its file has a cover of its own
+/// (read only when picked).
+final pickedCoverProvider = FutureProvider.autoDispose
+    .family<(bool, bool), String>((ref, contentHash) async {
+  ref.watch(coverEpochProvider);
+  final cache = ref.watch(coverCacheProvider);
+  if (!await cache.chosen(contentHash)) return (false, false);
+  return (true, await cache.fileCover(contentHash) != null);
 });
 
 /// Settings › Library row for [MissingCoverService].

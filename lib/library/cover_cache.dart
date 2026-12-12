@@ -219,8 +219,10 @@ const kFullCoverSize = 1024;
 /// run for a song it has nothing for), shrunk to a [thumbSize] px thumbnail
 /// and kept on disk under its content hash, with a marker for songs that
 /// have none. Covers found elsewhere ("Find missing covers") are kept with
-/// [put], never over one the song has. A rewritten file has a new hash, so
-/// a new entry. Songs of the same album share the first cover found, so a
+/// [put], never over one the song has; a cover the user picks ("Find
+/// another cover") is kept with [choose] and comes before the file's own,
+/// until [unchoose]. All of it stays on this device (not synced). A
+/// rewritten file has a new hash, so a new entry. Songs of the same album share the first cover found, so a
 /// long list opens one file per album, not per song. File reads run on
 /// another isolate, at most [concurrency] at once.
 class CoverCache {
@@ -274,6 +276,11 @@ class CoverCache {
 
   /// A cover found elsewhere ([put]), full size, for the player.
   File _fullFile(String hash) => File(p.join(dir.path, '$hash.full'));
+
+  /// A cover the user picked ([choose]): full size, and its thumbnail.
+  File _chosenFile(String hash) => File(p.join(dir.path, '$hash.chosen'));
+  File _chosenThumbFile(String hash) =>
+      File(p.join(dir.path, '$hash.chosen.img'));
 
   /// The thumbnail already known for this song, without waiting: lists
   /// draw it at once when it comes back into view. `(false, null)` when it
@@ -349,6 +356,8 @@ class CoverCache {
   }
 
   Future<File?> _load(String hash) async {
+    final chosen = _chosenThumbFile(hash);
+    if (await chosen.exists()) return chosen;
     final thumb = _thumbFile(hash);
     if (await thumb.exists()) return thumb;
     // Its file was read before and has no cover.
@@ -407,10 +416,18 @@ class CoverCache {
     return source == null ? null : _read(source);
   }
 
-  /// The full-size cover of a song, for the player: its file's
-  /// ([fileCover]), else one kept by [put], else [fallback]'s, else its
-  /// thumbnail.
+  /// The full-size cover of a song, for the player: one the user picked
+  /// ([choose]), else its file's ([fileCover]), else one kept by [put],
+  /// else [fallback]'s, else its thumbnail.
   Future<Uint8List?> full(String contentHash) async {
+    try {
+      final picked = _chosenFile(contentHash);
+      if (await picked.exists()) return await picked.readAsBytes();
+      final thumb = _chosenThumbFile(contentHash);
+      if (await thumb.exists()) return await thumb.readAsBytes();
+    } on FileSystemException catch (e) {
+      _log.info('cover cache read failed: $e');
+    }
     final own = await fileCover(contentHash);
     if (own != null) return own;
     try {
@@ -466,13 +483,71 @@ class CoverCache {
     return true;
   }
 
+  /// Keeps [picture] as the cover of [contentHash], before any it has (its
+  /// file's too): a cover the user picked. Files are not changed; [unchoose]
+  /// gives the song its own cover back. Without [keepFull], the player
+  /// shows the thumbnail. Returns whether it was kept.
+  Future<bool> choose(String contentHash, Uint8List picture,
+      {bool keepFull = true}) async {
+    final small = await _resize(picture, thumbSize);
+    if (small == null || small.isEmpty) return false;
+    final thumb = _chosenThumbFile(contentHash);
+    try {
+      await dir.create(recursive: true);
+      final full = _chosenFile(contentHash);
+      if (keepFull && picture.length <= _maxPictureBytes) {
+        final fullPart = File('${full.path}.part');
+        await fullPart.writeAsBytes(picture, flush: true);
+        await fullPart.rename(full.path);
+      } else if (await full.exists()) {
+        await full.delete();
+      }
+      final part = File('${thumb.path}.part');
+      await part.writeAsBytes(small, flush: true);
+      await part.rename(thumb.path);
+    } on FileSystemException catch (e) {
+      _log.info('cover cache write failed: $e');
+      return false;
+    }
+    _forget(contentHash);
+    _thumbs[contentHash] = Future.value(thumb);
+    _known[contentHash] = thumb;
+    return true;
+  }
+
+  /// Whether the user picked [contentHash]'s cover ([choose]).
+  Future<bool> chosen(String contentHash) =>
+      _chosenThumbFile(contentHash).exists();
+
+  /// Forgets the cover the user picked for [contentHash]: it shows its own
+  /// again (its file's, else one found).
+  Future<void> unchoose(String contentHash) async {
+    final files = [_chosenFile(contentHash), _chosenThumbFile(contentHash)];
+    for (final f in files) {
+      try {
+        if (await f.exists()) await f.delete();
+      } on FileSystemException catch (e) {
+        _log.info('cover cache delete failed: $e');
+      }
+    }
+    _forget(contentHash);
+  }
+
+  /// Forgets what is known in memory of [contentHash] and the album
+  /// sharing its thumbnail.
+  void _forget(String contentHash) {
+    unawaited(_thumbs.remove(contentHash));
+    final old = _known.remove(contentHash);
+    if (old != null) _albums.removeWhere((_, f) => f.path == old.path);
+  }
+
   /// Asks [fallback] again for those of [hashes] without a cover (songs
   /// just found in the Music library). Returns how many got one.
   Future<int> fill(Iterable<String> hashes) async {
     if (fallback == null) return 0;
     var found = 0;
     for (final h in {...hashes}) {
-      if (await _thumbFile(h).exists()) continue;
+      if (await _thumbFile(h).exists() || await chosen(h)) continue;
       _noFallback.remove(h);
       unawaited(_thumbs.remove(h));
       _known.remove(h);
@@ -501,6 +576,8 @@ class CoverCache {
       _thumbFile(contentHash),
       _noneFile(contentHash),
       _fullFile(contentHash),
+      _chosenFile(contentHash),
+      _chosenThumbFile(contentHash),
     ]) {
       try {
         if (await f.exists()) await f.delete();

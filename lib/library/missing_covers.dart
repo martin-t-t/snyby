@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, listEquals;
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../catalog/ytmusic.dart' show Catalog, CatalogSong;
 import '../core/cover_url.dart';
 import '../core/ids.dart';
 import '../data/db/database.dart';
@@ -45,6 +47,16 @@ class MissingCoverProgress {
           cancelled: cancelled);
 }
 
+/// A cover offered by "Find another cover".
+class CoverCandidate {
+  const CoverCandidate(this.bytes, this.source);
+  final Uint8List bytes;
+
+  /// Where it comes from: "Music library", "YouTube Music" or
+  /// "MusicBrainz".
+  final String source;
+}
+
 /// "Find missing covers" (every device): for songs with no cover on this
 /// device, the iPhone's Music library first (the [CoverCache]'s fallback),
 /// then a song of the same album that has one, then online: the YouTube
@@ -59,6 +71,7 @@ class MissingCoverService {
     required this.fetcher,
     required this.jobsRoot,
     this.musicBrainz,
+    this.catalog,
     this.minScore = 70,
   });
 
@@ -71,6 +84,9 @@ class MissingCoverService {
 
   /// Null: no MusicBrainz lookup.
   final MusicBrainz? musicBrainz;
+
+  /// For "Find another cover": YouTube Music search. Null: none.
+  final Catalog? catalog;
 
   /// MusicBrainz matches scoring less are not trusted with a cover.
   final int minScore;
@@ -259,7 +275,14 @@ class MissingCoverService {
       if (url == null || m.score < minScore || !sameAlbum(t.album, m.album)) {
         continue;
       }
-      final b = await _job((dir) async {
+      final b = await _coverArt(mb, url);
+      if (b != null) return b;
+    }
+    return null;
+  }
+
+  /// The Cover Art Archive picture at [url], or null.
+  Future<Uint8List?> _coverArt(MusicBrainz mb, Uri url) => _job((dir) async {
         final f = File(p.join(dir.path, 'cover.jpg'));
         try {
           await mb.fetcher.download(url, f, maxBytes: kMaxCoverBytes);
@@ -270,9 +293,149 @@ class MissingCoverService {
           return null;
         }
       });
-      if (b != null) return b;
+
+  /// "Find another cover": covers to pick from for [t], as they come: the
+  /// Music library's artwork (iPhone), YouTube Music's (the song's
+  /// download, then a search for its artist and title, else album), then
+  /// the Cover Art Archive's for the releases MusicBrainz finds for its
+  /// album, at most [perSource] each online. Pictures the same as its
+  /// current cover, or as one already offered, are skipped. Searches carry
+  /// only the artist, title and album.
+  Stream<CoverCandidate> candidatesFor(Track t, {int perSource = 3}) async* {
+    final seen = <Uint8List>[];
+    final current = await cache.full(t.contentHash);
+    if (current != null) seen.add(current);
+    CoverCandidate? fresh(Uint8List? b, String source) {
+      if (b == null || b.isEmpty) return null;
+      if (seen.any((s) => listEquals(s, b))) return null;
+      seen.add(b);
+      return CoverCandidate(b, source);
     }
-    return null;
+
+    final fallback = cache.fallback;
+    if (fallback != null) {
+      Uint8List? b;
+      try {
+        b = await fallback(t.contentHash, kFullCoverSize);
+      } on Object catch (e) {
+        _log.fine('no Music library cover for ${t.id}: $e');
+      }
+      if (fresh(b, 'Music library') case final c?) yield c;
+    }
+    for (final url in await _catalogUrls(t, perSource)) {
+      if (fresh(await _catalogCover(url), 'YouTube Music') case final c?) {
+        yield c;
+      }
+    }
+    final mb = musicBrainz;
+    if (mb == null || t.title.trim().isEmpty) return;
+    var matches = const <MbMatch>[];
+    try {
+      matches = await mb.search(
+          title: t.title,
+          artist: t.artist,
+          durationMs: t.durationMs > 0 ? t.durationMs : null);
+    } on Object catch (e) {
+      _log.info('MusicBrainz search for ${t.id} failed: $e');
+    }
+    final releases = <String>{};
+    for (final m in matches) {
+      final url = m.coverUrl;
+      if (url == null ||
+          m.score < minScore ||
+          !sameAlbum(t.album, m.album) ||
+          !releases.add(m.releaseId!)) {
+        continue;
+      }
+      if (fresh(await _coverArt(mb, url), 'MusicBrainz') case final c?) {
+        yield c;
+      }
+      if (releases.length >= perSource) break;
+    }
+  }
+
+  /// Catalog covers for [t]: its download's, then those of the songs a
+  /// search for its artist and title finds (its album first; else a
+  /// search for its artist and album), at most [max] found by search.
+  /// Not video frames (16:9).
+  Future<List<String>> _catalogUrls(Track t, int max) async {
+    final urls = <String>{};
+    final wanted = await (db.select(db.wantedSongs)
+          ..where((w) =>
+              w.deleted.equals(false) &
+              w.resolvedTrackId.equals(t.id) &
+              w.coverUrl.isNotNull()))
+        .get();
+    urls.addAll([
+      for (final w in wanted)
+        if (videoThumbnailId(w.coverUrl!) == null) w.coverUrl!,
+    ]);
+    final c = catalog;
+    if (c == null || t.title.trim().isEmpty) return urls.toList();
+    String norm(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+    final artist = norm(t.artist);
+    bool byArtist(CatalogSong s) {
+      if (artist.isEmpty) return true;
+      final a = norm(s.artist);
+      return a.isNotEmpty && (a.contains(artist) || artist.contains(a));
+    }
+
+    Future<List<String>> search(String query, {bool albumOnly = false}) async {
+      final List<CatalogSong> songs;
+      try {
+        songs = await c.searchSongs(query.trim());
+      } on Object catch (e) {
+        _log.info('catalog search for ${t.id} failed: $e');
+        return const [];
+      }
+      bool ofAlbum(CatalogSong s) =>
+          t.album.trim().isNotEmpty && sameAlbum(t.album, s.album?.title ?? '');
+      final mine = songs.where(byArtist);
+      // Its album first.
+      final fit = [
+        ...mine.where(ofAlbum),
+        if (!albumOnly) ...mine.where((s) => !ofAlbum(s)),
+      ];
+      return [
+        for (final s in fit)
+          if (s.cover(544) case final url?)
+            if (videoThumbnailId(url) == null) url,
+      ];
+    }
+
+    final found = <String>{
+      ...await search('${t.artist} ${t.title}'),
+    };
+    if (found.isEmpty && t.album.trim().isNotEmpty) {
+      found.addAll(await search('${t.artist} ${t.album}', albumOnly: true));
+    }
+    urls.addAll(found.where((u) => !urls.contains(u)).take(max));
+    return urls.toList();
+  }
+
+  /// Makes [picture] the cover of [t] and of the songs of its album
+  /// ([groupOf]), before their files' own, so the album looks the same
+  /// everywhere ("Find another cover"). Kept on this device only; files are
+  /// not changed. Returns whether [t] took it.
+  Future<bool> choose(Track t, Uint8List picture) async {
+    var kept = false;
+    for (final x in await groupOf(t)) {
+      final mine = x.contentHash == t.contentHash;
+      final ok = await cache.choose(x.contentHash, picture,
+          keepFull: mine || picture.length <= _maxKeptBytes);
+      if (mine) kept = ok;
+    }
+    return kept;
+  }
+
+  /// Gives [t] and the songs of its album their own covers back (undoes
+  /// [choose]).
+  Future<void> useFileCover(Track t) async {
+    for (final x in await groupOf(t)) {
+      await cache.unchoose(x.contentHash);
+    }
   }
 
   /// The bytes of the file [fetch] leaves in a job folder, or null.
