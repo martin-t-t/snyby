@@ -135,6 +135,78 @@ void main() {
     expect(reported.single, [ids[1]]);
   });
 
+  group('a file moved while queued', () {
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    test('a skip to it plays it where it is now', () async {
+      await player.playTracks(ids);
+      available['b' * 64] = '/music/Abba/B.mp3';
+      await player.next();
+      expect(engine.index, 1);
+      expect(engine.paths, ['/music/A.mp3', '/music/Abba/B.mp3', '/music/C.mp3']);
+      await settle();
+    });
+
+    test('a pick in the queue too', () async {
+      await player.playTracks(ids);
+      available['c' * 64] = '/music/Abba/C.mp3';
+      await player.jumpTo(2);
+      expect(engine.paths[2], '/music/Abba/C.mp3');
+      await settle();
+    });
+
+    test('the engine going on looks up the song after it', () async {
+      await player.playTracks(ids);
+      available['c' * 64] = '/music/Abba/C.mp3';
+      engine.idx.add(1);
+      await settle();
+      expect(engine.paths[2], '/music/Abba/C.mp3');
+      expect(engine.updates, 1);
+      // Nothing moved: the engine is left alone.
+      engine.idx.add(2);
+      await settle();
+      expect(engine.updates, 1);
+    });
+
+    test('a queue edit hands the engine the path of now', () async {
+      await player.playTracks([ids[0], ids[1]]);
+      engine.play_.add(true);
+      available['b' * 64] = '/music/Abba/B.mp3';
+      await player.append([ids[2]]);
+      expect(engine.paths,
+          ['/music/A.mp3', '/music/Abba/B.mp3', '/music/C.mp3']);
+    });
+
+    test('a reload (paused shuffle) too', () async {
+      await player.playTracks(ids);
+      available['a' * 64] = '/music/Abba/A.mp3';
+      await player.setShuffle(true);
+      expect(engine.paths[engine.index], '/music/Abba/A.mp3');
+    });
+
+    test('a file gone keeps its old path (the engine skips it)', () async {
+      await player.playTracks(ids);
+      available.remove('b' * 64);
+      await player.next();
+      expect(engine.index, 1);
+      expect(engine.paths[1], '/music/B.mp3');
+      await settle();
+    });
+
+    test('only the queue stays in memory', () async {
+      await player.playTracks(ids);
+      expect(player.queuedTrack(ids[1]), isNotNull);
+      await player.playTracks([ids[0]]);
+      expect(player.queuedTrack(ids[0]), isNotNull);
+      expect(player.queuedTrack(ids[1]), isNull);
+      expect(player.queuedTrack(ids[2]), isNull);
+    });
+  });
+
   test('engine gapless advance updates queue and nowPlaying', () async {
     await player.playTracks(ids);
     engine.idx.add(2);

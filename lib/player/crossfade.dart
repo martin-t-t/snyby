@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:logging/logging.dart';
+
 import '../data/repo/library_repository.dart';
 import 'audio_engine.dart';
 import 'play_queue.dart';
+
+final _log = Logger('crossfade');
 
 /// One player of one file, two of which make a crossfade (M4 Task 8).
 abstract class Voice {
@@ -83,7 +87,8 @@ class _Preload {
   final int index;
   final String path;
   final Voice voice;
-  late final Future<void> ready;
+  /// False: the file would not open.
+  late final Future<bool> ready;
   Duration duration = Duration.zero;
 }
 
@@ -188,10 +193,56 @@ class CrossfadeEngine implements AudioEngine {
     _playingC.add(p);
   }
 
-  int? _nextIndex() {
-    if (_index + 1 < _paths.length) return _index + 1;
+  int? _nextIndex() => _after(_index);
+
+  /// The entry played after [i], if any.
+  int? _after(int i) {
+    if (i + 1 < _paths.length) return i + 1;
     if (_repeat == RepeatMode.all && _paths.isNotEmpty) return 0;
     return null;
+  }
+
+  /// Opens [path] on [v]. False when it would not open (a file gone or
+  /// unreadable): the caller skips it.
+  Future<bool> _open(Voice v, String path,
+      {Duration start = Duration.zero}) async {
+    try {
+      await v.open(path, start: start);
+      return true;
+    } on Object catch (e) {
+      _log.warning('cannot play $path: $e');
+      return false;
+    }
+  }
+
+  /// Opens entry [index] on [v] as the current track, without a fade. A
+  /// file that will not open is skipped, as the gapless engine's playlist
+  /// does: the next entries are tried, each at most once. False when none
+  /// opens (the engine then stops, its playlist over) or a newer request
+  /// took over (generation [g]).
+  Future<bool> _openCurrent(Voice v, int index, int g,
+      {Duration start = Duration.zero}) async {
+    int? i = index;
+    for (var tries = 0;
+        i != null && i < _paths.length && tries < _paths.length;
+        tries++) {
+      _index = i;
+      _pos = start;
+      _dur = Duration.zero;
+      _indexC.add(i);
+      if (await _open(v, _paths[i], start: start)) return g == _gen;
+      if (g != _gen) return false;
+      i = _after(i);
+      start = Duration.zero;
+    }
+    await _endUnplayable();
+    return false;
+  }
+
+  /// Nothing left that will play: stops as at the end of the playlist.
+  Future<void> _endUnplayable() async {
+    await stop();
+    _completedC.add(null);
   }
 
   /// How long the fade into [next] lasts at the end of the current track.
@@ -248,7 +299,7 @@ class CrossfadeEngine implements AudioEngine {
     if (p != null && p.index == next && p.path == path) return;
     final v = _other(_cur);
     final n = _preload = _Preload(next, path, v);
-    n.ready = v.open(path);
+    n.ready = _open(v, path);
   }
 
   Future<void> _applyFade(_Fade f) async {
@@ -283,8 +334,28 @@ class CrossfadeEngine implements AudioEngine {
     if (g != _gen) return;
     await to.setVolume(0);
     if (g != _gen) return;
-    // Opened paused: a pause during the load must hold.
-    await to.open(path, start: start);
+    // Opened paused: a pause during the load must hold. A file that will
+    // not open is skipped: the fade goes to the next one that does.
+    // (The old song may end meanwhile: its fade is over, the skip goes on.)
+    var i = next;
+    var file = path;
+    var tries = 1;
+    while (!await _open(to, file, start: start)) {
+      if (g != _gen) return;
+      final after = _after(i);
+      if (after == null || after >= _paths.length || tries++ >= _paths.length) {
+        // Nothing after it plays: the music stops here, not in silence.
+        if (identical(_fade, f)) _fade = null;
+        return _endUnplayable();
+      }
+      file = _paths[after];
+      i = after;
+      start = Duration.zero;
+      _index = i;
+      _pos = Duration.zero;
+      _dur = Duration.zero;
+      _indexC.add(i);
+    }
     if (g != _gen) return;
     if (_playing) await to.play();
     if (!identical(_fade, f)) return;
@@ -329,15 +400,19 @@ class CrossfadeEngine implements AudioEngine {
       _dur = p.duration;
       _indexC.add(next);
       if (_dur > Duration.zero) _durationC.add(_dur);
-      await p.ready;
+      final ok = await p.ready;
       if (g != _gen) return;
+      if (!ok) {
+        // It would not open: the ones after it are tried.
+        final after = _after(next);
+        if (after == null) return _endUnplayable();
+        if (!await _openCurrent(p.voice, after, g)) return;
+      }
       await p.voice.setVolume(_volume);
       if (_playing) await p.voice.play();
       return;
     }
-    _indexC.add(next);
-    await v.open(path);
-    if (g != _gen) return;
+    if (!await _openCurrent(v, next, g)) return;
     await v.setVolume(_volume);
     if (_playing) await v.play();
   }
@@ -357,17 +432,11 @@ class CrossfadeEngine implements AudioEngine {
     }
     final g = ++_gen;
     _preload = null;
-    final path = _paths[startIndex];
     await _finishFade();
     await _other(_cur).stop();
     if (g != _gen) return;
-    _index = startIndex;
-    _pos = start;
-    _dur = Duration.zero;
-    _indexC.add(startIndex);
     await _cur.setVolume(_volume);
-    await _cur.open(path, start: start);
-    if (g != _gen) return;
+    if (!await _openCurrent(_cur, startIndex, g, start: start)) return;
     _setPlaying(autoplay);
     if (autoplay) await _cur.play();
   }
@@ -423,14 +492,9 @@ class CrossfadeEngine implements AudioEngine {
     if (_playing) return _startFade(index, skipFade);
     final g = ++_gen;
     _preload = null;
-    final path = _paths[index];
     await _finishFade();
     if (g != _gen) return;
-    _index = index;
-    _pos = Duration.zero;
-    _dur = Duration.zero;
-    _indexC.add(index);
-    await _cur.open(path);
+    await _openCurrent(_cur, index, g);
   }
 
   @override

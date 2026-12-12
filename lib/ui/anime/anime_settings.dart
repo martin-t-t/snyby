@@ -83,6 +83,22 @@ class AnimeSettingsCard extends ConsumerWidget {
   }
 }
 
+/// Runs [action] for a folder button: a failure (a folder that cannot be
+/// read, gone) is said, not dropped with the progress stopped.
+Future<void> _folderAction(
+    BuildContext context, Future<void> Function() action) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await action();
+  } on Object catch (e) {
+    final why = e is FileSystemException
+        ? [e.message, if (e.path != null) e.path].join(': ')
+        : '$e';
+    messenger?.showSnackBar(
+        SnackBar(content: Text('Could not read the folders: $why')));
+  }
+}
+
 /// Settings › Anime › Folders (0.7.1, PC): folders you already have. Their
 /// video files are matched to your shows and play where they are.
 class AnimeFoldersCard extends ConsumerWidget {
@@ -104,7 +120,8 @@ class AnimeFoldersCard extends ConsumerWidget {
           trailing: IconButton(
             tooltip: 'Remove this folder',
             icon: const Icon(Icons.close_rounded, size: 18),
-            onPressed: () => unawaited(scanner.remove(f)),
+            onPressed: () =>
+                unawaited(_folderAction(context, () => scanner.remove(f))),
           ),
         ),
       if (scan != null)
@@ -125,15 +142,17 @@ class AnimeFoldersCard extends ConsumerWidget {
         OutlinedButton.icon(
           icon: const Icon(Icons.create_new_folder_outlined, size: 18),
           label: const Text('Add a folder'),
-          onPressed: () async {
+          onPressed: () => _folderAction(context, () async {
             final dir = await FilePicker.pickDirectory(
                 dialogTitle: 'Choose a folder of episodes');
             if (dir != null) await scanner.add(dir.toFilePath());
-          },
+          }),
         ),
         if (st.folders.isNotEmpty)
           TextButton(
-            onPressed: st.scanning ? null : () => unawaited(scanner.rescan()),
+            onPressed: st.scanning
+                ? null
+                : () => unawaited(_folderAction(context, scanner.rescan)),
             child: const Text('Read again'),
           ),
       ]),
@@ -211,10 +230,17 @@ class _UnmatchedDialogState extends ConsumerState<_UnmatchedDialog> {
           onPressed: _path == null || _show == null || ep == null || ep < 1
               ? null
               : () async {
-                  await ref
-                      .read(folderScanProvider.notifier)
-                      .matchByHand(_path!, _show!, ep);
-                  if (mounted) setState(() => _path = null);
+                  final notifier = ref.read(folderScanProvider.notifier);
+                  var ok = true;
+                  await _folderAction(context, () async {
+                    try {
+                      await notifier.matchByHand(_path!, _show!, ep);
+                    } on Object {
+                      ok = false;
+                      rethrow;
+                    }
+                  });
+                  if (ok && mounted) setState(() => _path = null);
                 },
           child: const Text('Match'),
         ),

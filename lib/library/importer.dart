@@ -9,6 +9,7 @@ import 'package:pool/pool.dart';
 
 import '../core/hashing.dart';
 import '../core/ids.dart';
+import '../core/path_keys.dart';
 import '../data/db/database.dart';
 import '../data/repo/library_repository.dart';
 import 'content_store.dart';
@@ -54,7 +55,9 @@ class Importer {
     required this.tags,
     Hasher? hasher,
     this.maxConcurrentHashes = 4,
-  }) : hasher = hasher ?? isolateHasher;
+    bool? caseInsensitivePaths,
+  })  : hasher = hasher ?? isolateHasher,
+        caseInsensitivePaths = caseInsensitivePaths ?? Platform.isWindows;
 
   final AppDatabase db;
   final LibraryRepository repo;
@@ -62,6 +65,13 @@ class Importer {
   final TagReader tags;
   final Hasher hasher;
   final int maxConcurrentHashes;
+
+  /// Paths name the same file whatever their case (Windows): one index row
+  /// per file, found under any spelling.
+  final bool caseInsensitivePaths;
+
+  String _key(String path) =>
+      pathKey(path, caseInsensitive: caseInsensitivePaths);
 
   // ------------------------------------------------------------ single file
 
@@ -104,6 +114,9 @@ class Importer {
     final existing = await repo.findLiveTrackByHash(hash) ??
         await repo.trackById(_trackIdFor(hash));
     final tombstoned = existing != null && existing.deleted;
+    // Indexed already under another spelling (`ABBA\x.mp3` for
+    // `abba\x.mp3`): that row is the file's.
+    if (mode == ImportMode.reference) path = await _indexedSpelling(path);
 
     if (tombstoned && origin == ImportOrigin.rescan) {
       // Remember the path so later scans skip it without hashing.
@@ -366,6 +379,23 @@ class Importer {
 
   String _trackIdFor(String hash) => trackIdForHash(hash);
 
+  /// [path] as an external `local_files` row spells it, when the file
+  /// system takes both for one file; else [path]. Stored paths are never
+  /// rewritten.
+  Future<String> _indexedSpelling(String path) async {
+    if (!caseInsensitivePaths) return path;
+    final rows = await (db.select(db.localFiles)
+          ..where((f) =>
+              f.source.equals('external') & f.path.length.equals(path.length)))
+        .get();
+    if (rows.any((r) => r.path == path)) return path;
+    final key = _key(path);
+    for (final r in rows) {
+      if (_key(r.path) == key) return r.path;
+    }
+    return path;
+  }
+
   Future<void> _upsertLocal(
       String path, String hash, String source, int size, int mtime,
       {bool excluded = false}) {
@@ -405,11 +435,11 @@ class Importer {
       for (final f in await (db.select(db.localFiles)
             ..where((f) => f.source.equals('store')))
           .get())
-        p.normalize(store.resolveRelative(f.path)),
+        _key(store.resolveRelative(f.path)),
     };
-    final candidates = await const Scanner()
+    final candidates = await Scanner(caseInsensitive: caseInsensitivePaths)
         .scan(root, known: known)
-        .where((c) => !owned.contains(p.normalize(c.path)))
+        .where((c) => !owned.contains(_key(c.path)))
         .toList();
     await _markMissing(root, under);
 

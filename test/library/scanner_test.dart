@@ -36,4 +36,23 @@ void main() {
   test('missing root yields nothing', () async {
     expect(await const Scanner().scan(p.join(dir.path, 'nope')).toList(), isEmpty);
   });
+
+  test('case-insensitive (Windows): a known path in another case is known',
+      () async {
+    final first = await const Scanner().scan(dir.path).toList();
+    final known = {
+      for (final f in first)
+        p.join(p.dirname(f.path), p.basename(f.path).toUpperCase()):
+            (f.size, f.mtime),
+    };
+    expect(
+        await const Scanner(caseInsensitive: true)
+            .scan(dir.path, known: known)
+            .toList(),
+        isEmpty);
+    // Case-sensitive file systems keep them apart.
+    expect(await const Scanner(caseInsensitive: false)
+        .scan(dir.path, known: known)
+        .toList(), hasLength(2));
+  });
 }

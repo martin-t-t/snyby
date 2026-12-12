@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:path/path.dart' as p;
+import 'package:snyby/data/db/database.dart';
 import 'package:snyby/library/content_store.dart';
 import 'package:snyby/library/library_names.dart';
 
@@ -169,5 +171,27 @@ void main() {
       await lib.removeRelative(first);
       expect(await lib.rename(second, name), first);
     });
+  });
+
+  test('a place a store row names in another case is taken, file or not',
+      () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final lib = ContentStore(dir.path, readableNames: true, db: db);
+    // Another song's row; its file is away for now (being renamed, synced).
+    await db.into(db.localFiles).insert(LocalFilesCompanion.insert(
+        path: 'ADO/kyougen/01 yokoku.mp3',
+        contentHash: 'c' * 64,
+        source: 'store',
+        size: 1,
+        mtime: 0,
+        missing: const Value(false)));
+    final src = File(p.join(dir.path, 'in.mp3'))..writeAsStringSync('new');
+    final rel = await lib.place(src.path,
+        hash: hash,
+        ext: 'mp3',
+        name: const LibraryName(
+            title: 'Yokoku', artist: 'Ado', album: 'Kyougen', trackNo: 1));
+    expect(rel, 'Ado/Kyougen/01 Yokoku (2).mp3');
   });
 }
