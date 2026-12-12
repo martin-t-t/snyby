@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -397,5 +398,97 @@ void main() {
     expect(player.muted.value, isFalse);
     expect(player.volume.value, 0.5);
     expect(engine.volumes.last, 0.5);
+  });
+
+  Future<void> settleAll() async {
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  test('a shuffled queue comes back shuffled, its order kept', () async {
+    await player.playTracks(ids);
+    await player.setShuffle(true);
+    final shuffled = player.state.queue.order;
+    await settleAll();
+
+    final player2 = PlayerService(
+        repo: repo,
+        engine: FakeEngine(),
+        resolvePath: (h) async => available[h]);
+    await player2.restore();
+    expect(player2.state.shuffle, isTrue);
+    expect(player2.state.queue.order, shuffled);
+    // Shuffle off brings back the order the songs were played in.
+    await player2.setShuffle(false);
+    expect(player2.state.queue.order, ids);
+  });
+
+  test('a queue saved before 0.8.2 (no original order) restores in order',
+      () async {
+    await repo.setPref(
+        'player_queue',
+        jsonEncode({
+          'ids': ids,
+          'index': 1,
+          'positionMs': 0,
+          'repeat': 'off',
+        }));
+    await player.restore();
+    expect(player.state.shuffle, isFalse);
+    expect(player.state.queue.order, ids);
+    expect(player.state.queue.index, 1);
+  });
+
+  test('the position is saved every 10 s while playing', () async {
+    await player.playTracks(ids);
+    engine.play_.add(true);
+    for (var s = 1; s <= 12; s++) {
+      engine.pos.add(Duration(seconds: s));
+    }
+    await settleAll();
+    var saved = jsonDecode((await repo.pref('player_queue'))!)
+        as Map<String, dynamic>;
+    expect(saved['positionMs'], 10000);
+    for (var s = 13; s <= 21; s++) {
+      engine.pos.add(Duration(seconds: s));
+    }
+    await settleAll();
+    saved = jsonDecode((await repo.pref('player_queue'))!)
+        as Map<String, dynamic>;
+    expect(saved['positionMs'], 20000);
+  });
+
+  test('a big "Play all" reads the paths in one batch, checking a few',
+      () async {
+    final many = [
+      ...ids,
+      for (final c in '0123456789'.split('')) await addTrack(c, 'N$c'),
+    ];
+    available.remove('5' * 64); // no copy at all
+    final calls = <(Set<String>, Set<String>)>[];
+    final batched = PlayerService(
+        repo: repo,
+        engine: engine,
+        resolvePath: (h) async => throw StateError('one by one: $h'),
+        resolvePaths: (hashes, {Set<String> verify = const {}}) async {
+          calls.add((hashes.toSet(), verify));
+          return {
+            for (final h in hashes)
+              if (available[h] case final path?) h: path,
+          };
+        });
+    final reported = <List<String>>[];
+    batched.missing.listen(reported.add);
+    await batched.playTracks(many, start: 2);
+    expect(calls, hasLength(1));
+    expect(calls.single.$1, hasLength(many.length));
+    // Only the start song and the few after it are looked for on disk.
+    expect(calls.single.$2, {'c' * 64, '0' * 64, '1' * 64, '2' * 64, '3' * 64});
+    expect(engine.paths, hasLength(many.length - 1));
+    expect(engine.index, 2);
+    expect(batched.state.nowPlaying!.title, 'C');
+    await settleAll();
+    expect(reported.single, [many[8]]);
   });
 }

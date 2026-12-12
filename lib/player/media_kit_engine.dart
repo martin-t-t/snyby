@@ -7,6 +7,7 @@ import 'audio_engine.dart';
 import 'crossfade.dart';
 import 'equalizer.dart';
 import 'play_queue.dart';
+import 'playlist_edit.dart';
 
 /// libmpv-backed engine (Windows + iOS). Thin adapter: no automated tests
 /// (libmpv is not on CI); covered by the iOS spike and manual acceptance.
@@ -28,6 +29,11 @@ class MediaKitEngine implements AudioEngine {
   /// The edit ends when the track reaches its new place.
   int? _editTo;
   Timer? _editTimeout;
+
+  /// The files in mpv's playlist, as this engine gave them: an edit that
+  /// only appends songs or takes one out is done in place, not by
+  /// loading the whole playlist again (one command per song).
+  List<String> _list = const [];
 
   void _onIndex(int i) {
     final to = _editTo;
@@ -64,6 +70,7 @@ class MediaKitEngine implements AudioEngine {
   Future<void> setPlaylist(List<String> filePaths,
       {int startIndex = 0, Duration start = Duration.zero, bool autoplay = true}) async {
     _endEdit();
+    _list = List.of(filePaths);
     await _player.open(
       mk.Playlist(filePaths.map(mk.Media.new).toList(), index: startIndex),
       play: false,
@@ -92,8 +99,26 @@ class MediaKitEngine implements AudioEngine {
           autoplay: _player.state.playing);
     }
     final from = _player.state.playlist.index;
+    final edit = playlistEdit(_list, from, filePaths, index);
+    if (edit != null) {
+      _endEdit();
+      _lastIndex = index;
+      _list = List.of(filePaths);
+      switch (edit) {
+        case PlaylistAppend(from: final first):
+          for (final p in filePaths.skip(first)) {
+            await native.command(['loadfile', p, 'append']);
+          }
+        case PlaylistRemove(:final at):
+          await native.command(['playlist-remove', '$at']);
+        case PlaylistSame():
+          break;
+      }
+      return;
+    }
     _endEdit();
     _lastIndex = index;
+    _list = List.of(filePaths);
     if (from != 0 || index != 0) _editTo = index;
     await native.command(['playlist-clear']);
     for (final (i, p) in filePaths.indexed) {
@@ -114,7 +139,11 @@ class MediaKitEngine implements AudioEngine {
   @override
   Future<void> pause() => _player.pause();
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() {
+    _list = const [];
+    return _player.stop();
+  }
+
   @override
   Future<void> seek(Duration d) => _player.seek(d);
   @override

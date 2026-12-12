@@ -274,36 +274,8 @@ class Importer {
   /// Renames the store file at [relative] to the readable place for [name]
   /// and moves its `local_files` row along. Returns its path now. A file
   /// that cannot be renamed (open in another app) keeps its name.
-  Future<String> renameOwned(String relative, LibraryName name) async {
-    if (!store.readableNames) return relative;
-    final row = await (db.select(db.localFiles)
-          ..where((f) => f.path.equals(relative) & f.source.equals('store')))
-        .getSingleOrNull();
-    if (row == null) return relative;
-    final String to;
-    try {
-      to = await store.rename(relative, name);
-    } on FileSystemException catch (e) {
-      _log.info('could not rename $relative: $e');
-      return relative;
-    }
-    if (to == relative) return relative;
-    try {
-      await db.transaction(() async {
-        await (db.delete(db.localFiles)..where((f) => f.path.equals(relative)))
-            .go();
-        await db
-            .into(db.localFiles)
-            .insertOnConflictUpdate(row.copyWith(path: to).toCompanion(false));
-      });
-    } on Object {
-      // The row still names the old place: the file goes back there.
-      await File(store.resolveRelative(to))
-          .rename(store.resolveRelative(relative));
-      rethrow;
-    }
-    return to;
-  }
+  Future<String> renameOwned(String relative, LibraryName name) =>
+      renameStoreFile(db, store, relative, name);
 
   /// Renames [trackId]'s store files after its tags in the library (they
   /// changed after the file was saved).
@@ -535,5 +507,43 @@ class LibraryService {
       if (await File(abs).exists()) return abs;
     }
     return null;
+  }
+
+  /// [resolvePath] for many contents at once ("Play all" on a big
+  /// library): one query per few hundred hashes. Only the hashes in
+  /// [verify] get their file looked for on disk, as [resolvePath] does;
+  /// the others take their best indexed copy as it is (it is looked up
+  /// again before it plays). Hashes with no usable copy are left out.
+  Future<Map<String, String>> resolvePaths(Iterable<String> contentHashes,
+      {Set<String> verify = const {}}) async {
+    final all = contentHashes.toSet().toList();
+    final out = <String, String>{};
+    const chunk = 500;
+    for (var i = 0; i < all.length; i += chunk) {
+      final part =
+          all.sublist(i, i + chunk > all.length ? all.length : i + chunk);
+      final rows = await (db.select(db.localFiles)
+            ..where((f) =>
+                f.contentHash.isIn(part) &
+                f.excluded.equals(false) &
+                f.missing.equals(false)))
+          .get();
+      final byHash = <String, List<LocalFile>>{};
+      for (final r in rows) {
+        (byHash[r.contentHash] ??= []).add(r);
+      }
+      for (final MapEntry(key: hash, value: copies) in byHash.entries) {
+        // Prefer store copies, then external.
+        copies.sort((a, b) => a.source.compareTo(b.source) * -1);
+        for (final r in copies) {
+          final abs =
+              r.source == 'store' ? store.resolveRelative(r.path) : r.path;
+          if (verify.contains(hash) && !await File(abs).exists()) continue;
+          out[hash] = abs;
+          break;
+        }
+      }
+    }
+    return out;
   }
 }
