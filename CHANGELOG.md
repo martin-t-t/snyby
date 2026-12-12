@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.5 — 12 December 2026
+- iPhone: songs you already have in the iPhone's Music app (synced from iTunes or the Finder, without DRM) are no longer downloaded again from the PC. SnyBy recognises them by title, artist, album and length, and plays them from the Music library. Turn it off in Settings › "Use songs already on this iPhone"; the Sync page lists them, with "Download anyway" for any song. Apple Music songs are never used. SnyBy asks for access to your Music library the first time.
+
 ## 0.8.4 — 12 December 2026
 - Pairing: the 6-digit code now depends on each pairing, and a device can't claim another one's name. Both devices need 0.8.4 to pair.
 - Sync: songs and episodes are no longer shared while that sync is off, also with older versions; large change pages use far less memory on the iPhone.
