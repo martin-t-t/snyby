@@ -3,6 +3,13 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.6 — 12 December 2026
+- iPhone: songs from the Music library start at once. They are copied without converting them, only the song you start is waited for, and the previous and next ones are ready ahead.
+- iPhone: SnyBy's volume is the iPhone's volume. The volume buttons and Control Center move SnyBy's slider, and the other way round.
+- Covers: songs from the iPhone's Music library show their artwork. New Settings › Library › "Find missing covers" looks in the Music library, the same album, YouTube Music and MusicBrainz, without changing any file.
+- Downloads on the iPhone no longer stop with "YouTube asked SnyBy to slow down" after a single song: YouTube's refusal of a stream link is retried with a fresh link, and only a real rate limit pauses the queue.
+- Downloads on the PC: a yt-dlp warning no longer pauses the queue, the first pause is 2 minutes, yt-dlp updates itself at most once a day, and the Downloads page shows YouTube's actual message.
+
 ## 0.8.5 — 12 December 2026
 - iPhone: songs you already have in the iPhone's Music app (synced from iTunes or the Finder, without DRM) are no longer downloaded again from the PC. SnyBy recognises them by title, artist, album and length, and plays them from the Music library. Turn it off in Settings › "Use songs already on this iPhone"; the Sync page lists them, with "Download anyway" for any song. Apple Music songs are never used. SnyBy asks for access to your Music library the first time.
 
