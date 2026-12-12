@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -120,6 +121,10 @@ class UpdateService {
   static const autoKey = 'update_check_auto';
   static const lastKey = 'update_check_last';
   static const every = Duration(days: 1);
+
+  /// How long an update's download is left alone: its setup may still be
+  /// running from it.
+  static const setupGrace = Duration(minutes: 10);
 
   /// Manual checks closer than this reuse the last answer, well inside
   /// GitHub's 60 anonymous requests an hour.
@@ -259,7 +264,27 @@ class UpdateService {
   /// Downloads the setup, checks it against the release's SHA-256 sums,
   /// starts it silently and quits SnyBy. The installer closes what is left
   /// and starts the new SnyBy.
+  Future<void>? _installing;
+
+  /// Whether an update is being downloaded or started now.
+  bool get installing => _installing != null;
+
+  /// One update at a time: a second call while one runs (the banner and
+  /// Settings, a double click) waits for that one instead of starting
+  /// another setup.
   Future<void> install(AvailableUpdate u,
+      {void Function(int received, int? total)? onProgress}) {
+    final running = _installing;
+    if (running != null) return running;
+    final next = _install(u, onProgress: onProgress);
+    _installing = next;
+    unawaited(next.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_installing, next)) _installing = null;
+    }));
+    return next;
+  }
+
+  Future<void> _install(AvailableUpdate u,
       {void Function(int received, int? total)? onProgress}) async {
     if (!u.installable || !installed) {
       throw const UpdateException('This copy of SnyBy updates by download.');
@@ -285,11 +310,16 @@ class UpdateService {
         throw const UpdateException(
             'The download does not match the release checksum.');
       }
-      await launch(setup.path, const [
+      // The setup waits for this SnyBy to have quit (/WAITPID) before it
+      // replaces files: SnyBy still closing held them, and a silent setup
+      // then gave up without a word. Its log stays next to the download.
+      await launch(setup.path, [
         '/SILENT',
         '/SUPPRESSMSGBOXES',
         '/NORESTART',
         '/RESTART=1',
+        '/WAITPID=$pid',
+        '/LOG=${p.join(dir.path, 'setup.log')}',
       ]);
     } on Object catch (e) {
       // Nothing is left behind, whatever went wrong.
@@ -309,7 +339,8 @@ class UpdateService {
   }
 
   /// Deletes the downloads of earlier updates (the setup cannot delete its
-  /// own folder), once they are a day old: a running update is left alone.
+  /// own folder) once they are [setupGrace] old: a setup still running is
+  /// left alone, every other one goes at the next start.
   Future<void> cleanStaleDownloads() async {
     try {
       await for (final e in tempRoot.list(followLinks: false)) {
@@ -317,7 +348,7 @@ class UpdateService {
           continue;
         }
         final modified = (await e.stat()).modified;
-        if (_now().difference(modified) >= every) await _delete(e);
+        if (_now().difference(modified) >= setupGrace) await _delete(e);
       }
     } on FileSystemException catch (e) {
       _log.info('temp clean-up skipped: ${e.message}');
