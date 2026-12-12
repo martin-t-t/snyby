@@ -285,14 +285,17 @@ Future<void> changeLibraryFolder(BuildContext context, AppServices s) async {
   await restartSnyBy(s);
 }
 
-/// Starts a new SnyBy and quits this one.
+/// Starts a new SnyBy and quits this one, after the same cleanup as any
+/// quit (the queue saved, downloads and sync stopped). The new SnyBy waits
+/// for this one to be gone (`--wait-for-pid`, see windows/runner/main.cpp)
+/// before it takes the one-SnyBy lock: else it could find this one still
+/// closing, show it and quit, leaving no SnyBy running.
 Future<void> restartSnyBy(AppServices s) async {
-  try {
-    await s.downloads?.dispose();
-  } on Object {
-    // Quitting anyway.
-  }
-  await Process.start(Platform.resolvedExecutable, const [],
+  await s.stopForQuit();
+  await Process.start(Platform.resolvedExecutable, restartArguments(pid),
       mode: ProcessStartMode.detached);
   exit(0);
 }
+
+/// What a restarted SnyBy is started with: wait for [parentPid] to quit.
+List<String> restartArguments(int parentPid) => ['--wait-for-pid=$parentPid'];
