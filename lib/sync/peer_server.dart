@@ -22,9 +22,13 @@ final _log = Logger('sync.server');
 ///   log after `seq`, in pages of [kChangePageSize], only the rows of that
 ///   sync (plus the shared trust sets; after 0.7.9). 409 with
 ///   `{"error": "domain_off"}` while that sync is off here. Without
-///   `domain` (devices on 0.7.9 and older): every row, as before;
+///   `domain` (devices on 0.7.9 and older): the rows of every sync on here;
 /// - `GET /files/<hash>`: the file of a live track, with `Range: bytes=n-`;
 /// - `HEAD /files/<hash>`: 200 if this device has that file, else 404;
+/// - `GET /episodes/<mediaId>/<episode>`: this device's file of an episode.
+///
+/// Files are music and episodes anime: while that sync is off here, they
+/// get 409 like `/changes`.
 /// - `POST /nudge[?domain=]`: "I have new changes" (of that sync), so the
 ///   caller gets pulled soon.
 ///
@@ -76,6 +80,9 @@ class PeerServer {
 
   /// This device's own addresses, for the same-prefix IPv6 rule.
   final List<InternetAddress> Function() _localAddresses;
+
+  /// [_localAddresses] as they are now.
+  List<InternetAddress> get localAddresses => _localAddresses();
 
   HttpServer? _server;
 
@@ -158,10 +165,14 @@ class PeerServer {
           req.uri.pathSegments.length == 2 &&
           req.uri.pathSegments[0] == 'files') {
         final hash = req.uri.pathSegments[1];
-        final has = isHexSha256(hash) &&
-            await _isLive(hash) &&
-            await resolvePath(hash) != null;
-        res.statusCode = has ? HttpStatus.ok : HttpStatus.notFound;
+        if (!_serves(SyncDomain.music)) {
+          res.statusCode = HttpStatus.conflict;
+        } else {
+          final has = isHexSha256(hash) &&
+              await _isLive(hash) &&
+              await resolvePath(hash) != null;
+          res.statusCode = has ? HttpStatus.ok : HttpStatus.notFound;
+        }
       } else if (req.method != 'GET') {
         res.statusCode = HttpStatus.methodNotAllowed;
       } else {
@@ -169,9 +180,18 @@ class PeerServer {
         if (segments.length == 1 && segments[0] == 'changes') {
           await _changes(req, peer);
         } else if (segments.length == 2 && segments[0] == 'files') {
-          await _file(req, segments[1]);
-          return; // _file closes the response itself
+          if (!_serves(SyncDomain.music)) {
+            _domainOff(res, SyncDomain.music);
+          } else {
+            await _file(req, segments[1]);
+            return; // _file closes the response itself
+          }
         } else if (segments.length == 3 && segments[0] == 'episodes') {
+          if (!_serves(SyncDomain.anime)) {
+            _domainOff(res, SyncDomain.anime);
+            await res.close();
+            return;
+          }
           final id = int.tryParse(segments[1]);
           final ep = int.tryParse(segments[2]);
           final path = id == null || ep == null
@@ -202,22 +222,38 @@ class PeerServer {
       req.response.statusCode = HttpStatus.badRequest;
       return;
     }
-    req.response.headers.contentType = ContentType.json;
     if (domain != null && !_serves(domain)) {
-      req.response.statusCode = HttpStatus.conflict;
-      req.response.write(
-          jsonEncode({'error': kDomainOff, 'domain': domain.wire}));
+      _domainOff(req.response, domain);
       return;
     }
+    req.response.headers.contentType = ContentType.json;
+    // Without `domain` (0.7.9 and older), every sync that is on here: a
+    // sync turned off is not served to them either.
+    final carries = domain != null
+        ? domain.carries
+        : {
+            ...SyncEntity.shared,
+            for (final d in SyncDomain.values)
+              if (_serves(d)) ...d.entities,
+          };
     final rows = await (db.select(db.changes)
-          ..where((c) => domain == null
-              ? c.seq.isBiggerThanValue(after)
-              : c.seq.isBiggerThanValue(after) & c.entity.isIn(domain.carries))
+          ..where((c) =>
+              c.seq.isBiggerThanValue(after) & c.entity.isIn(carries))
           ..orderBy([(c) => OrderingTerm(expression: c.seq)])
           ..limit(kChangePageSize + 1))
         .get();
-    final more = rows.length > kChangePageSize;
-    final page = more ? rows.sublist(0, kChangePageSize) : rows;
+    // Pages also stop at about [kChangePageTargetBytes], so a page of long
+    // rows stays under the client's limit.
+    var count = 0;
+    var bytes = 0;
+    while (count < rows.length &&
+        count < kChangePageSize &&
+        (count == 0 || bytes < kChangePageTargetBytes)) {
+      bytes += rows[count].payload.length;
+      count++;
+    }
+    final more = rows.length > count;
+    final page = rows.sublist(0, count);
     final nextAfter = page.isEmpty ? after : page.last.seq;
     // What the peer was sent, for "changes not sent yet". A device on
     // 0.7.9 or older gets everything: both syncs.
@@ -230,6 +266,13 @@ class PeerServer {
       more: more,
       domain: domain?.wire,
     ));
+  }
+
+  /// 409 `domain_off`: [domain]'s sync is off on this device.
+  void _domainOff(HttpResponse res, SyncDomain domain) {
+    res.statusCode = HttpStatus.conflict;
+    res.headers.contentType = ContentType.json;
+    res.write(jsonEncode({'error': kDomainOff, 'domain': domain.wire}));
   }
 
   Future<void> _file(HttpRequest req, String hash) async {

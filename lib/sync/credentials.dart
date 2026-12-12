@@ -211,9 +211,12 @@ Future<DeviceCredentials> loadOrCreateCredentials({
 }
 
 /// 6-digit code shown on both devices during pairing; the same on both
-/// sides whatever the order of the fingerprints.
-String confirmationCode(String fpA, String fpB) {
-  final pair = ([fpA, fpB]..sort()).join(':');
+/// sides whatever the order of the fingerprints. [token] is the pairing
+/// code's one-time token, which both devices know (the host made it, the
+/// joiner read it from the code): the code changes with each pairing, so
+/// it can't be worked out ahead of time for a pair of devices.
+String confirmationCode(String fpA, String fpB, String token) {
+  final pair = '${([fpA, fpB]..sort()).join(':')}:$token';
   final h = crypto.sha256.convert(utf8.encode(pair)).bytes;
   final n = ((h[0] << 24) | (h[1] << 16) | (h[2] << 8) | h[3]) & 0x7fffffff;
   return (n % 1000000).toString().padLeft(6, '0');

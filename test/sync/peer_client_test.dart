@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:snyby/sync/change_codec.dart';
 import 'package:snyby/sync/credentials.dart';
 import 'package:snyby/sync/peer_client.dart';
 import 'package:snyby/sync/sync_domain.dart';
@@ -30,6 +33,16 @@ void main() {
       if (req.uri.queryParameters['domain'] == 'anime') {
         // As a device that doesn't know this one answers.
         res.statusCode = HttpStatus.forbidden;
+      } else if (path == '/changes' &&
+          req.uri.queryParameters['after'] == '5') {
+        // A valid page under the limit, in small chunks that split
+        // multi-byte characters.
+        final bytes = utf8.encode('{"changes": [], "nextAfter": 5, '
+            '"more": false, "note": "${'é' * 200}"}');
+        for (var i = 0; i < bytes.length; i += 7) {
+          res.add(bytes.sublist(i, min(i + 7, bytes.length)));
+          await res.flush();
+        }
       } else if (path == '/changes') {
         res.write('{"changes": [], "nextAfter": 0, "more": false}'
             '${' ' * 5000}');
@@ -55,6 +68,17 @@ void main() {
     client.close();
     await server.close(force: true);
     await tmp.delete(recursive: true);
+  });
+
+  test('a page under the limit is put together from its chunks', () async {
+    final page = await client.fetchChanges(5);
+    expect(page.nextAfter, 5);
+    expect(page.changes, isEmpty);
+  });
+
+  test('pages are refused past 8 MiB, which a server page stays under', () {
+    expect(kMaxChangePageBytes, 8 * 1024 * 1024);
+    expect(kChangePageTargetBytes * 2, lessThanOrEqualTo(kMaxChangePageBytes));
   });
 
   test('a change page over the limit is refused', () async {
