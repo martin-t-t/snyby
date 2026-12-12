@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.7 — 12 December 2026
+- A downloaded song gets its cover by itself, on the PC and the iPhone: the catalog cover, else one from the same album, YouTube Music or MusicBrainz. On the PC, a song with no catalog cover gets its video's picture, cropped square.
+- Song info has a "Find cover" button when a song has no cover.
+
 ## 0.8.6 — 12 December 2026
 - iPhone: songs from the Music library start at once. They are copied without converting them, only the song you start is waited for, and the previous and next ones are ready ahead.
 - iPhone: SnyBy's volume is the iPhone's volume. The volume buttons and Control Center move SnyBy's slider, and the other way round.
