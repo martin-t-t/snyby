@@ -432,6 +432,18 @@ Future<void> savePairing(
   if (device.port > 0) {
     await peers.markSeen(device.deviceId, '${device.host}:${device.port}');
   }
+  // Paired again in person with a new certificate (it lost its identity)
+  // while still trusted with the old one: the old one is revoked for the
+  // whole group, then the new one trusted, so no device keeps accepting the
+  // old key and none mistakes the new one for a silent swap.
+  final active = [
+    for (final t in await repo.activeTrustedDevices())
+      if (t.deviceId == device.deviceId) t,
+  ];
+  if (active.isNotEmpty &&
+      active.first.certFingerprint != device.fingerprint) {
+    await repo.revokeDevice(device.deviceId);
+  }
   await repo.trustDevice(
       deviceId: device.deviceId,
       certFingerprint: device.fingerprint,

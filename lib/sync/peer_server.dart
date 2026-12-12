@@ -125,23 +125,7 @@ class PeerServer {
     );
   }
 
-  /// Paired devices that are not revoked (or were paired again since).
-  Future<List<Peer>> _activePeers() async {
-    final trusted = {
-      for (final t in await db.select(db.trustedDevices).get())
-        t.deviceId: t.hlc,
-    };
-    final revoked = {
-      for (final r in await db.select(db.revokedDevices).get())
-        if (!trustedAfterRevoked(trusted[r.deviceId], r.hlc)) r.deviceId,
-    };
-    return [
-      for (final p in await db.select(db.peers).get())
-        if (!revoked.contains(p.deviceId) &&
-            p.pausedReason != PauseReason.revoked)
-          p,
-    ];
-  }
+  Future<List<Peer>> _activePeers() => authorizedPeers(db);
 
   Future<Peer?> _authorize(HttpRequest req) async {
     final remote = req.connectionInfo?.remoteAddress;
@@ -295,6 +279,32 @@ class PeerServer {
             ..limit(1))
           .getSingleOrNull() !=
       null;
+}
+
+/// Paired devices this device may sync with, both ways (the server's trust
+/// store and the certificate the client pins): not unpaired (or paired again
+/// since), and pinned to the certificate the group trusts for them.
+///
+/// A device trusted again elsewhere with another certificate is not: its
+/// pinned certificate here is the old one, perhaps a stolen device's. It
+/// stays out until it is paired again in person here, which pins the new
+/// one. A pairing made before the trust sets (no trusted row) still counts.
+Future<List<Peer>> authorizedPeers(AppDatabase db) async {
+  final trusted = {
+    for (final t in await db.select(db.trustedDevices).get()) t.deviceId: t,
+  };
+  final revoked = {
+    for (final r in await db.select(db.revokedDevices).get())
+      if (!trustedAfterRevoked(trusted[r.deviceId]?.hlc, r.hlc)) r.deviceId,
+  };
+  return [
+    for (final p in await db.select(db.peers).get())
+      if (!revoked.contains(p.deviceId) &&
+          p.pausedReason != PauseReason.revoked &&
+          (trusted[p.deviceId]?.certFingerprint ?? p.certFingerprint) ==
+              p.certFingerprint)
+        p,
+  ];
 }
 
 /// Whether a request from [remote] may reach the sync server: loopback,

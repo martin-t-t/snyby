@@ -199,9 +199,16 @@ class Merger {
       }
       onRevoked?.call(id);
     }
-    // Paired again elsewhere: sync with it resumes here too.
+    // Paired again elsewhere: sync with it resumes here too, but only with
+    // the certificate trusted now. Ours may be the old one (a stolen
+    // device's key): then it stays paused until paired again in person
+    // here, which pins the new certificate.
     for (final id in List.of(_newlyTrusted)) {
-      if ((await peers.peer(id))?.pausedReason == PauseReason.revoked) {
+      final peer = await peers.peer(id);
+      final trusted = await _trustedRow(id);
+      if (peer != null &&
+          peer.pausedReason == PauseReason.revoked &&
+          peer.certFingerprint == trusted?.certFingerprint) {
         await peers.resume(id);
       }
       onRevoked?.call(id);
