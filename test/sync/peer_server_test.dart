@@ -331,6 +331,19 @@ void main() {
       expect((await get('/files/$_hash', who: clientCreds))!.$1, 404);
     });
 
+    test('never a song that plays from the iPhone Music library', () async {
+      final hash = 'ab' * 32;
+      final t = await repo.createTrack(NewTrack(
+          contentHash: hash, title: 'M', fileExt: 'm4a', fileSize: 10));
+      await db.into(db.deviceLibraryMatches).insert(
+          DeviceLibraryMatchesCompanion.insert(
+              trackId: t.id,
+              contentHash: hash,
+              persistentId: const Value('42'),
+              matchedAt: 0));
+      expect((await get('/files/$hash', who: clientCreds))!.$1, 404);
+    });
+
     test('music files only while Music sync is on, episodes only while '
         'Anime sync is on', () async {
       final episode = File('${tmp.path}/ep.mkv');

@@ -8,6 +8,7 @@ import 'package:pool/pool.dart';
 import '../core/hashing.dart';
 import '../data/db/database.dart';
 import '../library/content_store.dart';
+import '../library/device_library.dart';
 import '../library/library_names.dart';
 import 'opt_out.dart';
 
@@ -50,6 +51,7 @@ class FileSync {
     this.maxParallel = 3,
     this.hasher = sha256File,
     this.optOut,
+    this.deviceLibrary,
   });
 
   final AppDatabase db;
@@ -60,20 +62,31 @@ class FileSync {
   /// Playlist opt-out (D3); everything is wanted without it.
   final OptOut? optOut;
 
+  /// iPhone: songs the iPhone's own Music library has play from there
+  /// instead of being downloaded ([DeviceLibrary]); null elsewhere.
+  final DeviceLibrary? deviceLibrary;
+
   /// Interrupted downloads, kept between syncs so they can resume.
   String get partialDir => p.join(store.root, 'partial');
 
   /// Live tracks with no local copy. A file on an unplugged drive still counts
   /// as a copy (`missing` rows are kept), so reconnecting a drive does not
   /// trigger a full download; a user-deleted (`excluded`) copy does not.
-  /// Tracks this device opted out of ([OptOut]) are left out.
+  /// Tracks this device opted out of ([OptOut]) are left out, and so are
+  /// those that play from the iPhone's Music library ([deviceLibrary]).
   Future<List<WantedFile>> wanted() async {
     final unwanted = await optOut?.unwantedTrackIds() ?? const <String>{};
+    final matched = deviceLibrary != null;
     final rows = await db.customSelect(
       'SELECT id, content_hash, file_ext, file_size FROM tracks t '
       'WHERE deleted = 0 AND NOT EXISTS (SELECT 1 FROM local_files f '
-      'WHERE f.content_hash = t.content_hash AND f.excluded = 0)',
-      readsFrom: {db.tracks, db.localFiles},
+      'WHERE f.content_hash = t.content_hash AND f.excluded = 0)'
+      '${matched ? _notMatched : ''}',
+      readsFrom: {
+        db.tracks,
+        db.localFiles,
+        if (matched) db.deviceLibraryMatches,
+      },
     ).get();
     return [
       for (final r in rows)
@@ -83,13 +96,28 @@ class FileSync {
     ];
   }
 
+  static const _notMatched = ' AND NOT EXISTS (SELECT 1 FROM '
+      'device_library_matches m WHERE m.track_id = t.id '
+      'AND m.content_hash = t.content_hash AND m.never_match = 0 '
+      'AND m.persistent_id IS NOT NULL)';
+
   /// Downloads every [wanted] file with [fetch], at most [maxParallel] at a
   /// time. A file is moved into the store only after its hash checks out; a
-  /// mismatch discards it and is not retried until the next sync.
+  /// mismatch discards it and is not retried until the next sync. On the
+  /// iPhone, the Music library is looked at first ([DeviceLibrary.reconcile]).
   Future<FileSyncResult> download(
       FileFetch fetch,
       {void Function(int done, int total)? onProgress}) async {
     final result = FileSyncResult();
+    final lib = deviceLibrary;
+    if (lib != null) {
+      try {
+        await lib.reconcile();
+      } on Object catch (e, st) {
+        // Downloaded as before.
+        _log.warning('could not look at the Music library', e, st);
+      }
+    }
     final files = await wanted();
     if (files.isEmpty) return result;
     await Directory(partialDir).create(recursive: true);

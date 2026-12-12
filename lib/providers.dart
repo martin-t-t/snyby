@@ -18,6 +18,8 @@ import 'download/tool_manager.dart';
 import 'download/upgrade.dart';
 import 'import/sources.dart';
 import 'library/artist_pictures.dart';
+import 'library/device_library.dart';
+import 'library/device_music_library.dart';
 import 'library/musicbrainz.dart';
 import 'player/crossfade.dart';
 import 'player/equalizer.dart';
@@ -114,6 +116,26 @@ final playerStateProvider = StreamProvider<PlayerState>((ref) async* {
   yield player.state;
   yield* player.states;
 });
+
+/// Songs already in the iPhone's own Music library (iPhone only).
+final deviceLibraryProvider = Provider<DeviceLibrary?>(
+    (ref) => ref.watch(servicesProvider).deviceLibrary);
+
+/// "Use songs already on this iPhone" (on unless turned off).
+final useDeviceLibraryProvider = FutureProvider.autoDispose<bool>(
+    (ref) async => await ref.watch(deviceLibraryProvider)?.enabled() ?? false);
+
+/// Whether SnyBy may read the iPhone's Music library.
+final deviceLibraryAccessProvider = FutureProvider.autoDispose<MusicAccess>(
+    (ref) async =>
+        await ref.watch(deviceLibraryProvider)?.access() ??
+        MusicAccess.unavailable);
+
+/// The tracks playing from the iPhone's Music library, not downloaded.
+final deviceLibraryTracksProvider =
+    StreamProvider.autoDispose<List<Track>>((ref) =>
+        ref.watch(deviceLibraryProvider)?.watchMatched() ??
+        Stream.value(const []));
 
 // ------------------------------------------------------------------ sync
 

@@ -11,6 +11,7 @@ import '../data/db/tables.dart';
 import '../data/repo/library_repository.dart';
 import '../data/repo/peer_repository.dart';
 import '../library/content_store.dart';
+import '../library/device_library.dart';
 import 'change_codec.dart';
 import 'clock_repair.dart';
 import 'credentials.dart';
@@ -97,6 +98,7 @@ class SyncService {
     this.debounce = const Duration(seconds: 2),
     this.nudgeGap = kNudgeGap,
     int Function()? nowMillis,
+    DeviceLibrary? deviceLibrary,
   })  : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
         peers = PeerRepository(db, nowMillis: nowMillis),
         manual = ManualPeers(repo),
@@ -104,7 +106,8 @@ class SyncService {
         _store = store {
     clockRepair = ClockRepair(db, clock,
         deviceId: clock.deviceId, nowMillis: nowMillis);
-    files = FileSync(db: db, store: store, optOut: optOut);
+    files = FileSync(
+        db: db, store: store, optOut: optOut, deviceLibrary: deviceLibrary);
     _linkFactory = linkFactory ??
         ((host, port, fp) => PeerClient(
             credentials: credentials,
