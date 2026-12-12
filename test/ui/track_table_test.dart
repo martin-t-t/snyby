@@ -53,4 +53,18 @@ void main() {
     expect(formatAddedDate(DateTime(2026, 3, 7).millisecondsSinceEpoch),
         '7 Mar 2026');
   });
+
+  test('the Tracks order is saved and read back', () {
+    for (final s in [
+      TrackSort.none,
+      const TrackSort(SortKey.added, descending: true),
+      const TrackSort(SortKey.title),
+    ]) {
+      final back = TracksSortPref.decode(TracksSortPref.encode(s))!;
+      expect((back.key, back.descending), (s.key, s.descending));
+    }
+    expect(TracksSortPref.decode(null), isNull);
+    expect(TracksSortPref.decode('nope:asc'), isNull);
+    expect(TracksSortPref.decode('broken'), isNull);
+  });
 }

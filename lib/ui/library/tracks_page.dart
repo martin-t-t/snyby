@@ -19,7 +19,6 @@ class TracksPage extends ConsumerStatefulWidget {
 
 class _TracksPageState extends ConsumerState<TracksPage> {
   String _search = '';
-  TrackSort _sort = TrackSort.none;
   Timer? _debounce;
 
   /// The last list shown: a new search keeps it on screen until its results
@@ -46,7 +45,10 @@ class _TracksPageState extends ConsumerState<TracksPage> {
     final wide = isWide(context);
     final pad = pagePadding(context);
     if (tracks.hasValue) _last = tracks.value;
-    final list = _sort.apply(_last ?? const <Track>[]);
+    final sort = ref.watch(tracksSortProvider);
+    void onSort(TrackSort s) =>
+        unawaited(ref.read(tracksSortProvider.notifier).set(s));
+    final list = sort.apply(_last ?? const <Track>[]);
     final player = ref.read(playerProvider);
     final search = TextField(
       decoration: InputDecoration(
@@ -81,8 +83,7 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                     Expanded(child: search),
                     const SizedBox(width: 8),
                     SortMenuButton(
-                        sort: _sort,
-                        onSort: (s) => setState(() => _sort = s)),
+                        sort: sort, onSort: onSort),
                   ]),
           ),
           if (wide) ...[
@@ -107,8 +108,8 @@ class _TracksPageState extends ConsumerState<TracksPage> {
                 : TrackList(
                     tracks: list,
                     showAdded: true,
-                    sort: _sort,
-                    onSort: (s) => setState(() => _sort = s),
+                    sort: sort,
+                    onSort: onSort,
                     padding: EdgeInsets.fromLTRB(
                         pad.left, 12, pad.right, pad.bottom)),
       ),

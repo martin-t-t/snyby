@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/ui/library/tracks_page.dart';
+import 'package:snyby/ui/widgets/track_table.dart';
 
 import 'test_services.dart';
 
@@ -75,6 +76,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Title · Z to A'));
     await tester.pumpAndSettle();
+    expect(y('Gamma') < y('Beta') && y('Beta') < y('Alpha'), isTrue);
+    await tester.runAsync(() async {
+      expect(await s.repo.pref(TracksSortPref.prefKey), 'title:desc');
+    });
+
+    // Kept: the tab opens again in the same order.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(scoped(
+        s, const MaterialApp(home: Scaffold(body: TracksPage()))));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
     expect(y('Gamma') < y('Beta') && y('Beta') < y('Alpha'), isTrue);
 
     await disposeTestServices(tester, s);
