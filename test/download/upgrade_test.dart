@@ -332,6 +332,27 @@ void main() {
       expect(await service.eligible(quality), isEmpty);
     });
 
+    test("slskd: the peer's file name cannot leave the job folder", () async {
+      // Names Windows cannot create: the fake slskd writes them on Linux.
+      final source = SlskdSource(client,
+          downloadsDir: () => slskd.downloads.path,
+          pollEvery: const Duration(milliseconds: 5));
+      final into = Directory(p.join(tmp.path, 'job'));
+      for (final (remote, local) in [
+        (r'Music\Album\C:x.flac', 'Cx.flac'),
+        (r'Music\Album\x.flac:ads', 'x.flacads'),
+        (r'Music\Album\CON.flac', 'CON_.flac'),
+        (r'Music\Album\y.flac. ', 'y.flac'),
+      ]) {
+        final got = await source.download('alice', _file(remote),
+            into: into, timeout: const Duration(seconds: 2));
+        expect(got, isNotNull, reason: remote);
+        expect(p.equals(p.dirname(got!.path), into.path), isTrue,
+            reason: remote);
+        expect(p.basename(got.path), local, reason: remote);
+      }
+    }, skip: Platform.isWindows);
+
     test('no match: tried again only the next day', () async {
       await downloaded();
       slskd.responses = [

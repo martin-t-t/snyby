@@ -222,6 +222,78 @@ void main() {
     expect(process.killed, isTrue);
   });
 
+  test('an slskd left by a crashed run is stopped before starting', () async {
+    final killed = <int>[];
+    final s = SoulseekService(
+      account: SoulseekAccount(secrets, random: Random(7)),
+      slskd: () async => '/tools/slskd.exe',
+      appDir: Directory(p.join(tmp.path, 'slskd')),
+      launcher: (exe, args, env) async {
+        launches.add([exe, ...args]);
+        fake.username = env['SLSKD_SLSK_USERNAME'];
+        return process = FakeProcess();
+      },
+      loginTimeout: const Duration(milliseconds: 300),
+      pollEvery: const Duration(milliseconds: 20),
+      clientFactory: (_, key) => SlskdClient(
+          Uri.parse('http://127.0.0.1:${fake.server.port}/'), key),
+      killLeftover: (pid) async {
+        killed.add(pid);
+        return true;
+      },
+    );
+    await s.pidFile.parent.create(recursive: true);
+    await s.pidFile.writeAsString('9876');
+
+    await s.start();
+    expect(killed, [9876]);
+    // The new slskd's PID is kept for the next run.
+    expect(s.pidFile.readAsStringSync(), '4242');
+
+    await s.stop();
+    expect(s.pidFile.existsSync(), isFalse);
+    expect(killed, [9876]);
+  });
+
+  test('no PID file: nothing is killed', () async {
+    final killed = <int>[];
+    final s = SoulseekService(
+      account: SoulseekAccount(secrets, random: Random(7)),
+      slskd: () async => '/tools/slskd.exe',
+      appDir: Directory(p.join(tmp.path, 'slskd')),
+      launcher: (exe, args, env) async {
+        fake.username = env['SLSKD_SLSK_USERNAME'];
+        return process = FakeProcess();
+      },
+      loginTimeout: const Duration(milliseconds: 300),
+      pollEvery: const Duration(milliseconds: 20),
+      clientFactory: (_, key) => SlskdClient(
+          Uri.parse('http://127.0.0.1:${fake.server.port}/'), key),
+      killLeftover: (pid) async {
+        killed.add(pid);
+        return true;
+      },
+    );
+    await s.start();
+    expect(killed, isEmpty);
+    await s.stop();
+  });
+
+  test('tasklist output: only slskd with that PID matches', () {
+    const out = '"slskd.exe","9876","Console","1","120,000 K"\r\n';
+    expect(isSlskdTasklistLine(out, 9876), isTrue);
+    expect(isSlskdTasklistLine(out, 987), isFalse);
+    expect(
+        isSlskdTasklistLine(
+            '"notepad.exe","9876","Console","1","10,000 K"', 9876),
+        isFalse);
+    expect(
+        isSlskdTasklistLine(
+            'INFO: No tasks are running which match the specified criteria.',
+            9876),
+        isFalse);
+  });
+
   test('the config shares nothing and keeps the API on localhost', () async {
     await service().start();
     final yml = fake.configFile.readAsStringSync();

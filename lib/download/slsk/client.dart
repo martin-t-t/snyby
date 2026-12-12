@@ -7,9 +7,12 @@ import 'package:crypto/crypto.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/safe_file_name.dart';
 import '../soulseek.dart';
 import '../upgrade.dart';
 import 'protocol.dart';
+
+export '../../core/safe_file_name.dart' show safeLocalName;
 
 final _log = Logger('soulseek');
 
@@ -562,16 +565,3 @@ class _PeerEvent {
 }
 
 Duration _shorter(Duration a, Duration b) => a < b ? a : b;
-
-/// A peer-chosen file name made safe to create in a job folder: control
-/// characters and path or Windows-reserved characters are dropped, and an
-/// empty, `.` or `..` name (a remote path ending with a separator) becomes
-/// [fallback], so the file always lands inside the folder.
-String safeLocalName(String name, {String fallback = 'download'}) {
-  var s = name.replaceAll(RegExp(r'[\x00-\x1f\x7f<>:"/\\|?*]'), '');
-  // Windows ignores trailing dots and spaces.
-  s = s.trim().replaceFirst(RegExp(r'[. ]+$'), '');
-  if (s.length > 200) s = s.substring(s.length - 200);
-  if (s.isEmpty || s == '.' || s == '..') return fallback;
-  return s;
-}

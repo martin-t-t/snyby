@@ -228,6 +228,12 @@ void main() {
         ';FFMETADATA1\ntitle=a\\=b\\;c\\#d\\\\e\\\nf\n');
   });
 
+  test('ffmetadata: carriage returns and control characters', () {
+    expect(ffmetadata({'lyrics': 'one\r\ntwo\rthree\u0000\u001b\tx'}),
+        ';FFMETADATA1\nlyrics=one\\\ntwo\\\nthree\tx\n');
+    expect(ffmetadata({'title': 'a\rb'}), isNot(contains('\r')));
+  });
+
   test('picture block mime types', () {
     final png = flacPictureBlock([0x89, 0x50, 0x4E, 0x47, 0]);
     expect(utf8.decode(png.sublist(8, 17)), 'image/png');

@@ -193,6 +193,37 @@ https://soundcloud.com/someone/sets/my-mix
       expect(t.tracks.single.album, 'Discovery');
     });
 
+    test('a next page off api.deezer.com is never fetched', () async {
+      for (final next in [
+        'https://evil.example/playlist/5/tracks?index=1',
+        'http://api.deezer.com/playlist/5/tracks?index=1',
+        'https://api.deezer.com.evil.example/playlist/5/tracks?index=1',
+        'https://user@api.deezer.com/playlist/5/tracks?index=1',
+      ]) {
+        final g = FakeFetcher({
+          'https://api.deezer.com/playlist/5': '{"title":"Mix"}',
+          'https://api.deezer.com/playlist/5/tracks?limit=100&index=0':
+              jsonEncode({
+            'data': [
+              {
+                'title': 'One',
+                'duration': 100,
+                'artist': {'name': 'A'},
+              },
+            ],
+            'next': next,
+          }),
+        });
+        final l = await DeezerReader(g)
+            .read(link('https://www.deezer.com/playlist/5'));
+        expect(l.tracks.map((t) => t.title), ['One'], reason: next);
+        expect(g.asked,
+            everyElement(startsWith('https://api.deezer.com/')),
+            reason: next);
+        expect(g.asked, hasLength(2), reason: next);
+      }
+    });
+
     test('a private or missing playlist', () async {
       await expectLater(r.read(link('https://www.deezer.com/playlist/1')),
           throwsA(isA<ImportException>().having(
