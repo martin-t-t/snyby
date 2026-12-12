@@ -84,8 +84,12 @@ class DeviceLibraryPlayback {
 
   /// The copy of song [id] (content [hash]), made if needed; one at a time
   /// per song.
-  Future<String?> _copy(String hash, String id) => _copying[id] ??=
-      _copyOnce(hash, id).whenComplete(() => _copying.remove(id));
+  Future<String?> _copy(String hash, String id) =>
+      _copying[id] ??= _copyOnce(hash, id).whenComplete(() {
+        // Not `=> remove(id)`: whenComplete would wait for that future,
+        // itself.
+        _copying.remove(id);
+      });
 
   Future<String?> _copyOnce(String hash, String id) async {
     if (!_cacheName.hasMatch('$id.m4a')) return null;
