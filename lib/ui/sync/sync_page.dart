@@ -27,50 +27,87 @@ final _manualPeersProvider = FutureProvider.autoDispose<List<String>>(
 
 Future<void> _addByIp(BuildContext context, WidgetRef ref) async {
   final sync = ref.read(syncProvider)!;
-  final c = TextEditingController();
-  String? error;
   final added = await showDialog<bool>(
     context: context,
-    builder: (d) => StatefulBuilder(
-      builder: (d, setState) {
-        Future<void> submit() async {
-          final ok = await sync.addManualPeer(c.text);
-          if (!d.mounted) return;
-          if (ok) {
-            Navigator.pop(d, true);
-          } else {
-            setState(() => error = 'Type an address like 192.168.1.20:$kSyncPort');
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Add device by IP'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const MutedText("Use this when your devices can't find each "
-                'other on their own. The other device must already be '
-                'paired: its address is under Sync › This device.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: c,
-              autofocus: true,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                  hintText: '192.168.1.20:$kSyncPort', errorText: error),
-              onSubmitted: (_) => submit(),
-            ),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(d),
-                child: const Text('Cancel')),
-            FilledButton(onPressed: submit, child: const Text('Add')),
-          ],
-        );
-      },
-    ),
+    builder: (_) => _AddByIpDialog(add: sync.addManualPeer),
   );
-  if (added == true) ref.invalidate(_manualPeersProvider);
+  if (added == true && context.mounted) ref.invalidate(_manualPeersProvider);
+}
+
+/// Owns its text field, so the controller is disposed with the dialog,
+/// after its closing animation.
+class _AddByIpDialog extends StatefulWidget {
+  const _AddByIpDialog({required this.add});
+
+  final Future<bool> Function(String address) add;
+
+  @override
+  State<_AddByIpDialog> createState() => _AddByIpDialogState();
+}
+
+class _AddByIpDialogState extends State<_AddByIpDialog> {
+  final _text = TextEditingController();
+  String? _error;
+  var _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      final ok = await widget.add(_text.text);
+      if (!ok) error = 'Type an address like 192.168.1.20:$kSyncPort';
+    } on Object catch (e) {
+      error = 'Could not add this device: $e';
+    }
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add device by IP'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const MutedText("Use this when your devices can't find each "
+            'other on their own. The other device must already be '
+            'paired: its address is under Sync › This device.'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _text,
+          autofocus: true,
+          autocorrect: false,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+              hintText: '192.168.1.20:$kSyncPort', errorText: _error),
+          onSubmitted: (_) => _submit(),
+        ),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        FilledButton(
+            onPressed: _busy ? null : _submit, child: const Text('Add')),
+      ],
+    );
+  }
 }
 
 bool get _isPhone => Platform.isIOS || Platform.isAndroid;

@@ -127,7 +127,8 @@ class Shell extends ConsumerWidget {
                       child: _Sidebar(
                           tabs: tabs,
                           index: _indexIn(tabs, location),
-                          onSelect: go),
+                          onSelect: go,
+                          shell: shell),
                     ),
                     Expanded(
                       child: Column(children: [
@@ -182,11 +183,15 @@ class Shell extends ConsumerWidget {
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar(
-      {required this.tabs, required this.index, required this.onSelect});
+      {required this.tabs,
+      required this.index,
+      required this.onSelect,
+      this.shell});
 
   final List<(String, IconData, IconData, String)> tabs;
   final int index;
   final ValueChanged<int> onSelect;
+  final StatefulNavigationShell? shell;
 
   @override
   Widget build(BuildContext context) {
@@ -214,7 +219,7 @@ class _Sidebar extends StatelessWidget {
             ),
           ),
         const Spacer(),
-        const _SyncFooter(),
+        _SyncFooter(shell: shell),
       ]),
     );
   }
@@ -223,7 +228,9 @@ class _Sidebar extends StatelessWidget {
 /// "Synced · 2 devices" with a status dot, under the sidebar: the sync of
 /// the part shown (after 0.7.9).
 class _SyncFooter extends ConsumerWidget {
-  const _SyncFooter();
+  const _SyncFooter({this.shell});
+
+  final StatefulNavigationShell? shell;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -263,7 +270,8 @@ class _SyncFooter extends ConsumerWidget {
                   );
     return InkWell(
       borderRadius: BorderRadius.circular(Uv.radiusRow),
-      onTap: () => context.go(syncPathOf(domain)),
+      // The Sync section as it was left: a pairing under way stays.
+      onTap: () => goSection(context, syncPathOf(domain), shell: shell),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [

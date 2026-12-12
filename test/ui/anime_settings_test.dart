@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/anime/anilist.dart';
+import 'package:snyby/anime/anime_links.dart' show animeNoticeKey;
 import 'package:snyby/anime/anime_providers.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/providers.dart';
@@ -49,6 +50,52 @@ void main() {
     expect(
         await tester.runAsync(() => AnimeRepository(s.repo).userName()),
         isNull);
+    await disposeTestServices(tester, s);
+  });
+
+  test('a feed address is an http or https link', () {
+    expect(feedAddress('https://example.com/rss'), isNotNull);
+    expect(feedAddress(' http://example.com/rss?q=x '), isNotNull);
+    expect(feedAddress('example.com/rss'), isNull);
+    expect(feedAddress('ftp://example.com/rss'), isNull);
+    expect(feedAddress('not a link'), isNull);
+    expect(feedAddress(''), isNull);
+  });
+
+  testWidgets('Release feeds: a wrong address is said, the dialog stays',
+      (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    await tester.runAsync(() => s.repo.setPref(animeNoticeKey, '1'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(s)],
+      child: const MaterialApp(
+          home: Scaffold(
+              body: SingleChildScrollView(child: AnimeFeedsCard()))),
+    ));
+    await tester.pump();
+
+    Future<void> settle() async {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Add a feed'));
+    await settle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    final url = find.widgetWithText(TextField, 'RSS address (https://…)');
+    await tester.enterText(url, 'not a link');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('Type an address like'), findsOneWidget);
+
+    await tester.enterText(url, 'https://example.com/rss');
+    await tester.tap(find.text('Add'));
+    await settle();
+    await settle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('example.com'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 

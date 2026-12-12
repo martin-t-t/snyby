@@ -68,13 +68,19 @@ class AnimeShowPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final show = ref.watch(animeShowProvider(mediaId)).value;
+    final found = ref.watch(animeShowProvider(mediaId));
+    final show = found.value;
+    void back() => backTo(context, '/anime');
     return Scaffold(
-      body: show == null
-          ? ListView(padding: pagePadding(context), children: [
-              BackLink('Watching', onTap: () => backTo(context, '/anime')),
-            ])
-          : _Show(show: show),
+      body: show != null
+          ? _Show(show: show)
+          // Loaded and not there: an old link, or removed by a sync.
+          : found.hasValue || found.hasError
+              ? NotFoundView('This show isn’t in your list any more.',
+                  back: 'Watching', onBack: back)
+              : ListView(padding: pagePadding(context), children: [
+                  BackLink('Watching', onTap: back),
+                ]),
     );
   }
 }
@@ -98,15 +104,35 @@ class _ShowState extends ConsumerState<_Show> {
   @override
   void initState() {
     super.initState();
-    final id = widget.show.mediaId;
-    final old = _browsers[id];
-    // A new browser when the show changed on AniList (more episodes).
-    _browser = old != null && old.show.aired == widget.show.aired
-        ? old
-        : ReleaseBrowser(show: widget.show, fetch: fetchFeedOverHttp);
-    if (old != null && old != _browser) old.dispose();
-    _browsers[id] = _browser;
+    _browser = _browserFor(widget.show);
     unawaited(_autoSearch());
+  }
+
+  // An AniList refresh while the page is open (more episodes aired): the
+  // releases are looked up again for the new count.
+  @override
+  void didUpdateWidget(_Show old) {
+    super.didUpdateWidget(old);
+    final show = widget.show;
+    if (show.mediaId == old.show.mediaId && show.aired == old.show.aired) {
+      return;
+    }
+    _browser = _browserFor(show);
+    unawaited(_autoSearch());
+  }
+
+  /// The show's kept browser, or a new one when the show changed on
+  /// AniList (more episodes).
+  static ReleaseBrowser _browserFor(AnimeShow show) {
+    final old = _browsers[show.mediaId];
+    if (old != null && old.show.aired == show.aired) return old;
+    final b = ReleaseBrowser(show: show, fetch: fetchFeedOverHttp);
+    _browsers[show.mediaId] = b;
+    // After this frame: the page listens to the old one until rebuilt.
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    return b;
   }
 
   /// Searches by itself once you've accepted the notice and the show has
@@ -117,7 +143,7 @@ class _ShowState extends ConsumerState<_Show> {
         DateTime.now().difference(b.startedAt!) < const Duration(minutes: 30);
     if (b.searching || fresh || (widget.show.aired ?? 0) < 1) return;
     final repo = ref.read(repoProvider);
-    if (await repo.pref(animeNoticeKey) != '1') return;
+    if (await repo.pref(animeNoticeKey) != '1' || !mounted) return;
     await _search();
   }
 

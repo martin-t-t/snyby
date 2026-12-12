@@ -30,9 +30,13 @@ bool looksLikeLink(String text) {
 /// Search YouTube Music; only songs that can be downloaded are shown
 /// (mockups UV-D-Search, UV-M-Search).
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key, this.initialQuery = ''});
+  const SearchPage({super.key, this.initialQuery = '', this.nonce = ''});
 
   final String initialQuery;
+
+  /// Changes on each "Search" from elsewhere (`?n=`), so the same
+  /// [initialQuery] asked again still replaces what was typed.
+  final String nonce;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -46,12 +50,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Timer? _debounce;
 
   // The page stays alive in its section: a new `?q=` (e.g. "Search" on a
-  // song that was not found) replaces what was typed.
+  // song that was not found) replaces what was typed, also when it is the
+  // same query asked again (a new `?n=`).
   @override
   void didUpdateWidget(SearchPage old) {
     super.didUpdateWidget(old);
     final q = widget.initialQuery;
-    if (q != old.initialQuery && q.isNotEmpty) {
+    final asked = q != old.initialQuery || widget.nonce != old.nonce;
+    if (asked && q.isNotEmpty) {
       _debounce?.cancel();
       _text.text = q;
       _query = q.trim();
