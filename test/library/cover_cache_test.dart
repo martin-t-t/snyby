@@ -69,8 +69,10 @@ void main() {
     late List<String> reads;
     late List<String> located;
 
-    CoverCache cache({Map<String, String>? paths}) => CoverCache(
+    CoverCache cache({Map<String, String>? paths, CoverFallback? fallback}) =>
+        CoverCache(
           dir: Directory(p.join(tmp.path, 'cache')),
+          fallback: fallback,
           locate: (hash) async {
             located.add(hash);
             final path = paths == null ? '/music/$hash.mp3' : paths[hash];
@@ -180,6 +182,103 @@ void main() {
       expect(await c.full('a'), [4, 4]);
       expect(await c.full('a'), [4, 4]);
       expect(reads, ['a', 'a']);
+    });
+
+    group('fallback (Music library)', () {
+      late Map<String, Uint8List> art;
+      late List<(String, int)> asked;
+      Future<Uint8List?> fallback(String hash, int size) async {
+        asked.add((hash, size));
+        return art[hash];
+      }
+
+      setUp(() {
+        art = {};
+        asked = [];
+      });
+
+      test('a song not on this device takes its artwork', () async {
+        art['x'] = Uint8List.fromList([6, 6]);
+        final c = cache(paths: {}, fallback: fallback);
+        final f = await c.thumb('x');
+        expect(f!.readAsBytesSync(), [6, 6]);
+        expect(c.fromFallback('x'), isTrue);
+        expect(await c.stored('x'), isTrue);
+        expect(asked, [('x', 256)]);
+        // Full size for the player.
+        expect(await c.full('x'), [6, 6]);
+        expect(asked.last, ('x', kFullCoverSize));
+        // Kept on disk: the next start does not ask again.
+        asked.clear();
+        expect(await cache(paths: {}, fallback: fallback).thumb('x'),
+            isNotNull);
+        expect(asked, isEmpty);
+      });
+
+      test('nothing there: asked once per run', () async {
+        final c = cache(paths: {}, fallback: fallback);
+        expect(await c.thumb('y'), isNull);
+        expect(await c.thumb('y'), isNull);
+        expect(asked, [('y', 256)]);
+        expect(located, ['y', 'y']);
+        // A song just found in the Music library is asked again.
+        art['y'] = Uint8List.fromList([3]);
+        expect(await c.fill(['y']), 1);
+        expect((await c.thumb('y'))!.readAsBytesSync(), [3]);
+      });
+
+      test('the file\'s own cover comes first', () async {
+        pictures['a'] = Uint8List.fromList([1]);
+        art['a'] = Uint8List.fromList([2]);
+        final c = cache(fallback: fallback);
+        expect((await c.thumb('a'))!.readAsBytesSync(), [1]);
+        expect(await c.full('a'), [1]);
+        expect(asked, isEmpty);
+        expect(await c.fill(['a']), 0);
+        expect(asked, isEmpty);
+      });
+
+      test('a file without a cover takes the artwork', () async {
+        expect(await cache().thumb('b'), isNull);
+        art['b'] = Uint8List.fromList([4]);
+        final c = cache(fallback: fallback);
+        expect((await c.thumb('b'))!.readAsBytesSync(), [4]);
+        expect(File(p.join(tmp.path, 'cache', 'b.none')).existsSync(), isFalse);
+      });
+    });
+
+    group('put', () {
+      test('keeps a cover for a song without one, full size too', () async {
+        final c = cache(paths: {});
+        expect(await c.put('x', Uint8List.fromList([8, 8])), isTrue);
+        expect(c.peek('x').$2!.readAsBytesSync(), [8, 8]);
+        expect(await c.full('x'), [8, 8]);
+        // The next start too.
+        expect((await cache(paths: {}).thumb('x'))!.readAsBytesSync(), [8, 8]);
+        // Never over it.
+        expect(await c.put('x', Uint8List.fromList([9])), isFalse);
+        expect((await c.thumb('x'))!.readAsBytesSync(), [8, 8]);
+      });
+
+      test('never over the cover of the song\'s file', () async {
+        pictures['a'] = Uint8List.fromList([1]);
+        final c = cache();
+        expect(await c.put('a', Uint8List.fromList([9])), isFalse);
+        expect((await c.thumb('a'))!.readAsBytesSync(), [1]);
+        expect(await c.full('a'), [1]);
+      });
+
+      test('a file without a cover takes it', () async {
+        final c = cache();
+        expect(await c.thumb('n'), isNull);
+        expect(await c.put('n', Uint8List.fromList([5]), keepFull: false),
+            isTrue);
+        expect((await c.thumb('n'))!.readAsBytesSync(), [5]);
+        // Not kept full size: the player shows the thumbnail.
+        expect(await c.full('n'), [5]);
+        await c.invalidate('n');
+        expect(await c.stored('n'), isFalse);
+      });
     });
   });
 }

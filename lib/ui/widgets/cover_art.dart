@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,12 +12,28 @@ import '../../providers.dart';
 import 'uv_widgets.dart';
 
 /// The library's cover thumbnails (kept under the app's support folder).
+/// iPhone: songs playing from the Music library, or whose file has no
+/// cover, take the Music library's artwork; songs just found there get it
+/// at once.
 final coverCacheProvider = Provider<CoverCache>((ref) {
   final s = ref.watch(servicesProvider);
-  return CoverCache(
+  final device = s.deviceLibrary;
+  final cache = CoverCache(
     dir: Directory(p.join(s.paths.appSupport, 'cover_cache')),
     locate: (hash) => locateCoverSource(s.db, s.store, hash),
+    fallback: device == null
+        ? null
+        : (hash, size) => device.artwork(hash, maxSize: size),
   );
+  if (device != null) {
+    device.onMatched = (hashes) => unawaited(cache.fill(hashes).then((n) {
+          if (n > 0 && ref.mounted) {
+            ref.read(coverEpochProvider.notifier).bump();
+          }
+        }));
+    ref.onDispose(() => device.onMatched = null);
+  }
+  return cache;
 });
 
 /// Bumped when covers were written into files: covers load again.

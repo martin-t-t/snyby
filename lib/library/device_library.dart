@@ -43,6 +43,10 @@ class DeviceLibrary {
   final DeviceMusicLibrary music;
   final int Function() _now;
 
+  /// Told the content hashes of the tracks just found in the Music library
+  /// (their covers come from there: see [artwork]).
+  void Function(List<String> contentHashes)? onMatched;
+
   $DeviceLibraryMatchesTable get _m => db.deviceLibraryMatches;
 
   /// The Music library as last listed, and its [DeviceMusicLibrary.
@@ -143,6 +147,11 @@ class DeviceLibrary {
     if (found.isNotEmpty) {
       await db.batch((b) =>
           b.insertAll(_m, found, mode: InsertMode.insertOrIgnore));
+      try {
+        onMatched?.call([for (final f in found) f.contentHash.value]);
+      } on Object catch (e) {
+        _log.info('covers of matched songs not filled: $e');
+      }
     }
     run.matched = found.length;
     if (run.matched > 0 || run.dropped > 0) _log.info('$run');
@@ -294,6 +303,21 @@ class DeviceLibrary {
       }
     }
     return out;
+  }
+
+  /// The Music library's artwork of the song [contentHash] plays from
+  /// there (JPEG, at most [maxSize] px), or null: not matched, or no
+  /// artwork.
+  Future<Uint8List?> artwork(String contentHash, {int maxSize = 512}) async {
+    try {
+      final id = (await songsFor([contentHash]))[contentHash];
+      if (id == null) return null;
+      final b = await music.artwork(id, maxSize: maxSize);
+      return b == null || b.isEmpty ? null : b;
+    } on Object catch (e) {
+      _log.fine('no Music library artwork for $contentHash: $e');
+      return null;
+    }
   }
 
   /// The song of [contentHash] could not be read (deleted from the Music

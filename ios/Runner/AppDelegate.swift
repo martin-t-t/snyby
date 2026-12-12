@@ -72,6 +72,28 @@ enum MediaLibraryChannel {
         }
         let date = MPMediaLibrary.default().lastModifiedDate
         result(Int64(date.timeIntervalSince1970 * 1000))
+      case "artwork":
+        guard let args = call.arguments as? [String: Any],
+          let id = args["persistentID"] as? String
+        else {
+          result(FlutterError(code: "bad_args", message: "persistentID needed", details: nil))
+          return
+        }
+        let maxSize = (args["maxSize"] as? NSNumber)?.doubleValue ?? 512
+        guard MPMediaLibrary.authorizationStatus() == .authorized else {
+          result(nil)
+          return
+        }
+        DispatchQueue.global(qos: .utility).async {
+          let data = MediaLibraryChannel.artwork(id: id, maxSize: maxSize)
+          DispatchQueue.main.async {
+            if let data = data {
+              result(FlutterStandardTypedData(bytes: data))
+            } else {
+              result(nil)
+            }
+          }
+        }
       case "songs":
         guard MPMediaLibrary.authorizationStatus() == .authorized else {
           result(FlutterError(code: "denied", message: "No access to the Music library", details: nil))
@@ -145,6 +167,37 @@ enum MediaLibraryChannel {
       MPMediaPropertyPredicate(
         value: NSNumber(value: pid), forProperty: MPMediaItemPropertyPersistentID))
     return query.items?.first
+  }
+
+  /// The artwork of the song [id] as JPEG, at most [maxSize] on its longer
+  /// side, or nil when it has none.
+  private static func artwork(id: String, maxSize: Double) -> Data? {
+    guard let item = MediaLibraryChannel.findItem(withID: id),
+      let art = item.artwork
+    else { return nil }
+    let bounds = art.bounds.size
+    var size = CGSize(width: maxSize, height: maxSize)
+    if bounds.width > 0 && bounds.height > 0 {
+      let scale = min(1, maxSize / Double(max(bounds.width, bounds.height)))
+      size = CGSize(width: Double(bounds.width) * scale, height: Double(bounds.height) * scale)
+    }
+    guard let image = art.image(at: size) else { return nil }
+    // Drawn at maxSize pixels (scale 1), aspect fit: image(at:) is in
+    // points and may come back at the screen's scale.
+    let px = CGSize(
+      width: image.size.width * image.scale, height: image.size.height * image.scale)
+    guard px.width > 0 && px.height > 0 else { return nil }
+    let fit = min(1, CGFloat(maxSize) / max(px.width, px.height))
+    let target = CGSize(
+      width: max(1, (px.width * fit).rounded()), height: max(1, (px.height * fit).rounded()))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let renderer = UIGraphicsImageRenderer(size: target, format: format)
+    let resized = renderer.image { _ in
+      image.draw(in: CGRect(origin: .zero, size: target))
+    }
+    return resized.jpegData(compressionQuality: 0.85)
   }
 
   /// Copies the song [id] to [dest] (.m4a): as it is when possible, else
