@@ -89,6 +89,20 @@ void main() {
     await settle(tester);
   }
 
+  /// Taps "Find another cover" once it can be (the song's cover read),
+  /// and lets the sheet slide in.
+  Future<void> openPicker(WidgetTester tester) async {
+    final button = find.byWidgetPredicate((w) =>
+        w is OutlinedButton &&
+        w.onPressed != null &&
+        w.child is Text &&
+        (w.child! as Text).data == 'Find another cover');
+    await settle(tester, button);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   Future<void> setUpServices(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 2000);
     tester.view.devicePixelRatio = 1;
@@ -170,9 +184,7 @@ void main() {
     files[t.contentHash] = Uint8List.fromList([1, 2]);
     await open(tester, t);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await openPicker(tester);
     expect(find.text('Find another cover'), findsNWidgets(2));
     await settle(tester, find.text('YouTube Music'));
     expect(find.text('YouTube Music'), findsOneWidget);
@@ -189,9 +201,7 @@ void main() {
     expect(find.text('Picked by you, on this device'), findsOneWidget);
 
     // The file's cover back.
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await openPicker(tester);
     await settle(tester, find.text("Use the file's cover"));
     await tester.tap(find.text("Use the file's cover"));
     await settle(tester, find.text("The file's cover is back"));
@@ -210,9 +220,7 @@ void main() {
     files[t.contentHash] = Uint8List.fromList([1]);
     await open(tester, t);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Find another cover'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await openPicker(tester);
     await settle(tester, find.text('No other cover found.'));
     expect(find.text('No other cover found.'), findsOneWidget);
     expect(find.text("Use the file's cover"), findsNothing);
