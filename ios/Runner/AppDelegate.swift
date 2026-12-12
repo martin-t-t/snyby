@@ -182,7 +182,22 @@ enum MediaLibraryChannel {
       size = CGSize(width: Double(bounds.width) * scale, height: Double(bounds.height) * scale)
     }
     guard let image = art.image(at: size) else { return nil }
-    return image.jpegData(compressionQuality: 0.85)
+    // Drawn at maxSize pixels (scale 1), aspect fit: image(at:) is in
+    // points and may come back at the screen's scale.
+    let px = CGSize(
+      width: image.size.width * image.scale, height: image.size.height * image.scale)
+    guard px.width > 0 && px.height > 0 else { return nil }
+    let fit = min(1, CGFloat(maxSize) / max(px.width, px.height))
+    let target = CGSize(
+      width: max(1, (px.width * fit).rounded()), height: max(1, (px.height * fit).rounded()))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let renderer = UIGraphicsImageRenderer(size: target, format: format)
+    let resized = renderer.image { _ in
+      image.draw(in: CGRect(origin: .zero, size: target))
+    }
+    return resized.jpegData(compressionQuality: 0.85)
   }
 
   /// Copies the song [id] to [dest] (.m4a): as it is when possible, else
