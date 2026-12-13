@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.10 — 13 December 2026
+- iPhone torrents start downloading. The torrent engine never finished starting on the iPhone: it kept retrying a local-network announce that iOS refuses, so the peers the trackers found never reached it (and the retry loop used battery). SnyBy now ships a patched copy of the engine (third_party/dtorrent_task_v2, changes listed in its NOTICE.md): no local-network discovery or router port mapping on the iPhone, no start step can wait more than 10 s, the torrent ID is computed correctly, and peer discovery without trackers (DHT) works. Peers are handed to the engine as soon as it can take them.
+
 ## 0.8.9 — 12 December 2026
 - iPhone torrents: SnyBy asks the trackers itself (UDP and HTTP, IPv4 first, with timeouts and retries) instead of relying on the torrent engine's own, which could fail without a word. The download row shows how many trackers answered and how many peers they gave, and Settings › Logs has one line per tracker and a status line every 30 s, to see where a download is stuck. The iPhone's refusal of local-network discovery is no longer logged as a serious error.
 
