@@ -112,6 +112,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   );
   MaterialDesktopVideoControlsThemeData? _desktopControls;
   MaterialVideoControlsThemeData? _phoneControls;
+
+  /// The screen's safe area the iPhone controls were built for.
+  EdgeInsets? _phoneSafe;
   final _pointers = <int>{};
 
   /// The settings menu: the gear and the right click open the same one.
@@ -733,6 +736,15 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   Widget build(BuildContext context) {
     final video = _video;
     final desktop = _desktopControls;
+    // The iPhone's controls keep clear of the notch, the rounded corners
+    // and the home bar: media_kit only does it in its own full screen,
+    // which SnyBy doesn't use. Built again only when the safe area changes
+    // (a rotation), so the controls aren't rebuilt for nothing.
+    final safe = MediaQuery.paddingOf(context);
+    if (_phoneControls != null && safe != _phoneSafe) {
+      _phoneSafe = safe;
+      _phoneControls = _touchControls(safe);
+    }
     final phone = _phoneControls;
     return Theme(
       data: _pageTheme,
@@ -991,8 +1003,15 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   /// The iPhone's controls: the same title, settings menu and full
   /// screen, sized for fingers.
-  MaterialVideoControlsThemeData _touchControls() =>
+  MaterialVideoControlsThemeData _touchControls(
+          [EdgeInsets safe = EdgeInsets.zero]) =>
       MaterialVideoControlsThemeData(
+        // Above the home bar, with a little room under the buttons even
+        // where there is none (an iPhone with a Home button).
+        padding: EdgeInsets.fromLTRB(
+            safe.left, safe.top, safe.right, safe.bottom + 12),
+        seekBarMargin: const EdgeInsets.symmetric(horizontal: 16),
+        seekBarHeight: 4,
         seekBarThumbColor: Colors.white,
         seekBarPositionColor: Inks.blue,
         seekBarColor: const Color(0x40FFFFFF),
