@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as paths;
@@ -26,6 +27,8 @@ import '../window_frame.dart';
 import '../../anime/episode_copy.dart';
 import 'player_menu.dart';
 import 'subtitle_look.dart';
+
+final _log = Logger('anime.player');
 
 /// Device prefs keeping your track choices per show.
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
@@ -312,6 +315,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     if (!mounted) return;
     // For the ending's chapter; not needed to start.
     unawaited(_readChapters(player).then((c) => _saver.chapters = c));
+    // Which decoder plays it (d3d11va, videotoolbox… or no: the CPU).
+    unawaited(Future<void>.delayed(const Duration(seconds: 3), () async {
+      if (!mounted || native is! mk.NativePlayer) return;
+      _log.info('hwdec-current: ${await native.getProperty('hwdec-current')}');
+    }).catchError((Object _) {}));
   }
 
   static List<TrackInfo> _subtitleInfos(List<mk.SubtitleTrack> l) => [

@@ -259,8 +259,10 @@ class DragSeeker {
 }
 
 /// libmpv options for episodes, over media_kit's own. media_kit turns off
-/// `hr-seek-framedrop` (mpv's default is on): an exact seek then fully
-/// decodes and shows every frame from the keyframe to the target.
+/// `hr-seek-framedrop` (mpv's default is on): an exact seek then passes
+/// every frame from the keyframe to the target through the whole video
+/// chain; with it on, the decoder skips them (exact seeks ~20 % faster on
+/// a 1080p H.264 file).
 const episodeMpvOptions = <String, String>{
   'hr-seek-framedrop': 'yes',
 };

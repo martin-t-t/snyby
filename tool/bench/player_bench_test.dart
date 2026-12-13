@@ -26,11 +26,11 @@ final variants = <Variant>[
   const Variant('fast drag only', {}, newStart: false, dragFast: true),
   Variant('framedrop only', const {'hr-seek-framedrop': 'yes'},
       newStart: false, dragFast: false),
-  Variant('new + cache-on-disk=no',
+  /*Variant('new + cache-on-disk=no',
       {...episodeMpvOptions, 'cache-on-disk': 'no'},
       newStart: true, dragFast: true),
   Variant('new + cache=no', {...episodeMpvOptions, 'cache': 'no'},
-      newStart: true, dragFast: true),
+      newStart: true, dragFast: true),*/
 ];
 
 void out(String s) => stdout.writeln('BENCH $s');
@@ -169,6 +169,12 @@ Future<Map<String, int>> runOnce(Variant v, String file) async {
   await settle();
   r['seek absolute 700 s'] = await seekTo(const Duration(seconds: 700));
   await settle();
+  r['keyframe seek +85 s'] = await restart.time(() => native.command([
+        'seek',
+        ((at().inMilliseconds + 85000) / 1000).toStringAsFixed(3),
+        'absolute+keyframes'
+      ]));
+  await settle();
 
   // ---- a drag on the seek bar: 25 moves 16 ms apart, then let go
   final drag = DragSeeker(
@@ -196,6 +202,22 @@ Future<Map<String, int>> runOnce(Variant v, String file) async {
               to.inMilliseconds)
           .round()
           .abs();
+  await settle();
+
+  // ---- a slow drag: 12 moves 120 ms apart
+  final before2 = restart.restarts;
+  drag.pointerDown();
+  for (var i = 0; i < 12; i++) {
+    to = Duration(seconds: 150 + i * 40);
+    unawaited(dragSeek(to));
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+  }
+  r['slow drag: pictures shown while dragging (of 12)'] =
+      restart.restarts - before2;
+  r['slow drag: release -> playing at target'] = await restart.time(() async {
+    unawaited(dragSeek(to));
+    drag.pointerUp();
+  });
   await settle();
   for (final e in counts.entries) {
     r['events during seeks: ${e.key}'] = e.value;
