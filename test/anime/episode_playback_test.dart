@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/anime/episode_playback.dart';
 
@@ -156,5 +158,72 @@ void main() {
     expect(resumeAt(300000, 1000000), const Duration(milliseconds: 300000));
     expect(resumeAt(960000, 1000000), Duration.zero);
     expect(resumeAt(5000, 0), Duration.zero);
+  });
+
+  group('DragSeeker', () {
+    late List<String> seeks;
+    late DragSeeker d;
+    setUp(() {
+      seeks = [];
+      d = DragSeeker(
+        fast: (t) async => seeks.add('fast ${t.inSeconds}'),
+        exact: (t) async => seeks.add('exact ${t.inSeconds}'),
+      );
+    });
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+    test('keys and buttons seek exactly, at once', () async {
+      await d.seek(const Duration(seconds: 10));
+      expect(seeks, ['exact 10']);
+    });
+
+    test('a drag seeks to keyframes, the release exactly', () async {
+      d.pointerDown();
+      unawaited(d.seek(const Duration(seconds: 10)));
+      await settle();
+      unawaited(d.seek(const Duration(seconds: 20)));
+      await settle();
+      // The seek bar seeks on release before the page hears the pointer up.
+      unawaited(d.seek(const Duration(seconds: 30)));
+      d.pointerUp();
+      await settle();
+      expect(seeks, ['fast 10', 'fast 20', 'exact 30']);
+    });
+
+    test('a click on the seek bar is one exact seek', () async {
+      d.pointerDown();
+      unawaited(d.seek(const Duration(seconds: 42)));
+      d.pointerUp();
+      await settle();
+      expect(seeks, ['exact 42']);
+    });
+
+    test('moves while a seek runs keep only the latest target', () async {
+      final gate = Completer<void>();
+      final log = <String>[];
+      final slow = DragSeeker(
+        fast: (t) async {
+          log.add('fast ${t.inSeconds}');
+          if (log.length == 1) await gate.future;
+        },
+        exact: (t) async => log.add('exact ${t.inSeconds}'),
+      );
+      slow.pointerDown();
+      unawaited(slow.seek(const Duration(seconds: 1)));
+      await settle();
+      for (var i = 2; i <= 5; i++) {
+        unawaited(slow.seek(Duration(seconds: i)));
+        await settle();
+      }
+      gate.complete();
+      await settle();
+      await settle();
+      expect(log, ['fast 1', 'fast 5']);
+      slow.pointerUp();
+      await settle();
+      await settle();
+      // No seek on release: the last fast one is made exact.
+      expect(log, ['fast 1', 'fast 5', 'exact 5']);
+    });
   });
 }

@@ -217,6 +217,7 @@ void main() {
     }
     MediaKit.ensureInitialized(libmpv: lib);
     // vo=null, ao=null, and video decoded without a VideoController.
+    // ignore: invalid_use_of_visible_for_testing_member
     NativePlayer.test = true;
     final all = <String, Map<String, List<int>>>{};
     // Warm the disk cache first, then alternate the variants.

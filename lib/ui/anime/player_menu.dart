@@ -12,15 +12,22 @@ class PlayerMenuHost extends StatefulWidget {
   const PlayerMenuHost({
     super.key,
     required this.controller,
-    required this.menuChildren,
+    required this.menuBuilder,
     required this.child,
+    this.refresh,
     this.style,
     this.firstItemFocus,
     this.onClose,
   });
 
   final MenuController controller;
-  final List<Widget> menuChildren;
+
+  /// The menu's items, built when it opens and again on [refresh] (so an
+  /// open menu follows the player), never with the page around it.
+  final List<Widget> Function(BuildContext context) menuBuilder;
+
+  /// Tells that what the menu shows changed (tracks, play or pause…).
+  final Listenable? refresh;
   final MenuStyle? style;
 
   /// The first item's focus node: it gets the focus when the menu opens,
@@ -89,15 +96,22 @@ class PlayerMenuHostState extends State<PlayerMenuHost> {
         Positioned.fill(child: widget.child),
         Positioned.fromRect(
           rect: _anchor,
-          child: MenuAnchor(
-            controller: widget.controller,
-            style: widget.style,
-            onClose: widget.onClose,
-            menuChildren: widget.menuChildren,
-            child: const SizedBox.shrink(),
-          ),
+          child: widget.refresh == null
+              ? _anchorMenu(context)
+              : ListenableBuilder(
+                  listenable: widget.refresh!,
+                  builder: (context, _) => _anchorMenu(context),
+                ),
         ),
       ]);
+
+  Widget _anchorMenu(BuildContext context) => MenuAnchor(
+        controller: widget.controller,
+        style: widget.style,
+        onClose: widget.onClose,
+        menuChildren: widget.menuBuilder(context),
+        child: const SizedBox.shrink(),
+      );
 }
 
 /// A button that opens and closes the player's menu (the gear). [builder]
