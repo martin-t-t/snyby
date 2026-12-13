@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.11 — 13 December 2026
+- Episode player: Audio and Subtitles list the episode's tracks again. The menu was built before the tracks were read and never updated, so subtitles could be turned off but not back on, and no language could be picked. Audio lists every audio track, Subtitles has Off and every subtitle track; their settings (subtitle style, font, size, position and delay, audio delay) are in the new Options menu.
+
 ## 0.8.10 — 13 December 2026
 - iPhone torrents start downloading. The torrent engine never finished starting on the iPhone: it kept retrying a local-network announce that iOS refuses, so the peers the trackers found never reached it (and the retry loop used battery). SnyBy now ships a patched copy of the engine (third_party/dtorrent_task_v2, changes listed in its NOTICE.md): no local-network discovery or router port mapping on the iPhone, no start step can wait more than 10 s, the torrent ID is computed correctly, and peer discovery without trackers (DHT) works. Peers are handed to the engine as soon as it can take them.
 
