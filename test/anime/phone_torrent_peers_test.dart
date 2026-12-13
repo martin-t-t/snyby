@@ -86,6 +86,10 @@ class _FakeTask implements TorrentTask {
   @override
   PieceManager? get pieceManager => null;
 
+  /// Set once "_init" is done, before start() returns.
+  @override
+  PeersManager? peersManager;
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       super.noSuchMethod(invocation);
@@ -257,6 +261,30 @@ void main() {
       expect(slow.peers, hasLength(2));
       st = await engine.tellStatus(gid);
       expect(st.note, 'looking for peers · 1 of 2 trackers answered, 2 peers');
+    });
+
+    test('peers go in once the engine has its peer manager, even while '
+        'start() hangs', () async {
+      replies['udp://tracker.example:1337/announce'] = peer;
+      final stuck = _FakeTask()..hold = true;
+      nextTask = () => stuck;
+      final gid = await engine.addTorrent(_batch(), {'dir': tmp.path});
+      await engine.selectFiles(gid, [2]);
+      await engine.unpause(gid);
+      await settle();
+      expect(stuck.priorities, isEmpty);
+      final pm = stuck.peersManager = PeersManager(
+          '-SB0001-123456789012', parseTorrent(_batch()));
+      addTearDown(pm.dispose);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      // Ready: files chosen, trackers asked, peers handed over.
+      expect(stuck.priorities.single[1], FilePriority.normal);
+      expect(asked, hasLength(2));
+      expect(stuck.peers, hasLength(2));
+      final st = await engine.tellStatus(gid);
+      expect(st.status, 'active');
+      expect(st.note, startsWith('looking for peers'));
+      expect(stuck.pending!.isCompleted, isFalse);
     });
 
     test('an engine that fails to start says why', () async {

@@ -166,3 +166,10 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+dependency_overrides:
+  # 0.5.4 with SnyBy's patches (third_party/dtorrent_task_v2/NOTICE.md):
+  # LSD no longer spins on iOS, start() can't hang, true info hashes, DHT
+  # answers read.
+  dtorrent_task_v2:
+    path: third_party/dtorrent_task_v2
