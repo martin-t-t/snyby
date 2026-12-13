@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.12 — 13 December 2026
+- Episode player, faster: an episode opens straight where you stopped and plays as soon as its tracks are chosen, chapters load in the background, and seeks no longer show every frame on the way. Dragging the seek bar shows the picture as you drag (keyframe seeks) and lands exactly on release. The page no longer rebuilds the video for menu changes, and arrow-key seeks save the position once, a second after the last key. The log notes whether the PC decodes video on the graphics card (hwdec-current).
+- iPhone player: the seek bar and the buttons (settings, full screen) sit above the home bar and clear of the rounded corners, and the seek bar is a little thicker.
+
 ## 0.8.11 — 13 December 2026
 - Episode player: Audio and Subtitles list the episode's tracks again. The menu was built before the tracks were read and never updated, so subtitles could be turned off but not back on, and no language could be picked. Audio lists every audio track, Subtitles has Off and every subtitle track; their settings (subtitle style, font, size, position and delay, audio delay) are in the new Options menu.
 
