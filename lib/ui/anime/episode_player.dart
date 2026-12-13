@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart'
     show
         PointerDeviceKind,
         PointerDownEvent,
+        PointerEvent,
         kDoubleTapTimeout,
         kPrimaryMouseButton,
         kSecondaryMouseButton;
@@ -12,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as paths;
@@ -25,6 +27,8 @@ import '../window_frame.dart';
 import '../../anime/episode_copy.dart';
 import 'player_menu.dart';
 import 'subtitle_look.dart';
+
+final _log = Logger('anime.player');
 
 /// Device prefs keeping your track choices per show.
 String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
@@ -45,8 +49,29 @@ class EpisodePlayerPage extends ConsumerStatefulWidget {
   ConsumerState<EpisodePlayerPage> createState() => _EpisodePlayerPageState();
 }
 
+/// The episode's player: a drag on the seek bar seeks to keyframes and
+/// only the release seeks exactly (see [DragSeeker]).
+class _EpisodePlayer extends mk.Player {
+  late final seeker = DragSeeker(fast: _toKeyframe, exact: _exact);
+
+  Future<void> _toKeyframe(Duration to) async {
+    final n = platform;
+    if (n is! mk.NativePlayer) return _exact(to);
+    await n.command([
+      'seek',
+      (to.inMilliseconds / 1000).toStringAsFixed(3),
+      'absolute+keyframes',
+    ]);
+  }
+
+  Future<void> _exact(Duration to) => super.seek(to);
+
+  @override
+  Future<void> seek(Duration duration) => seeker.seek(duration);
+}
+
 class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
-  mk.Player? _player;
+  _EpisodePlayer? _player;
   VideoController? _video;
   late final PositionSaver _saver;
   final _subs = <StreamSubscription<Object?>>[];
@@ -58,13 +83,36 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   /// Settings chosen in the menus.
   SubtitleLook _look = const SubtitleLook();
+  SubtitleViewConfiguration _subtitles = const SubtitleLook().configuration();
   BoxFit _fit = BoxFit.contain;
   double _subDelay = 0;
   double _audioDelay = 0;
   bool _hasNext = false;
   bool _help = false;
-  String? _flash;
   Timer? _osdTimer;
+  Timer? _seekSave;
+
+  /// What only parts of the page show: changing them never rebuilds the
+  /// page, so the video and its controls are left alone.
+  final _flash = ValueNotifier<String?>(null);
+  final _title = ValueNotifier<String>('');
+
+  /// Ticks when what the menu shows changes (tracks, play, speed…).
+  final _menuTick = ValueNotifier<int>(0);
+  void _menuChanged() {
+    if (mounted) _menuTick.value++;
+  }
+
+  /// Built once: new ones on each build made the video and its controls
+  /// rebuild too.
+  final _pageTheme = ThemeData(
+    brightness: Brightness.dark,
+    colorSchemeSeed: Inks.blue,
+    fontFamily: Uv.bodyFont,
+  );
+  MaterialDesktopVideoControlsThemeData? _desktopControls;
+  MaterialVideoControlsThemeData? _phoneControls;
+  final _pointers = <int>{};
 
   /// The settings menu: the gear and the right click open the same one.
   final _menu = MenuController();
@@ -87,6 +135,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       },
     );
     WindowFrame.fullscreen.addListener(_fullscreenChanged);
+    ref.listenManual(
+        animeShowProvider(_id).select((s) => s.value?.title ?? ''),
+        (_, t) => _title.value = t,
+        fireImmediately: true);
     unawaited(_openSafely());
   }
 
@@ -122,7 +174,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   void _fullscreenChanged() {
     _syncImmersive();
     // The menu's Full screen item.
-    if (mounted) setState(() {});
+    _menuChanged();
   }
 
   /// Full screen shows the video alone: no sidebar, bars or players.
@@ -180,29 +232,42 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
     final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
     _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
+    _subtitles = _look.configuration();
     final next = await eps.fileHere(_id, widget.episode + 1);
     // Found the same way as this one, after a folder move too.
     _hasNext = next != null &&
         episodeFileHere(ref.read(servicesProvider).paths.animeRoot, next) !=
             null;
     if (!mounted) return;
-    final player = mk.Player();
+    final player = _EpisodePlayer();
     _player = player;
     final video = VideoController(player);
+    _desktopControls = _controls();
+    _phoneControls = _touchControls();
     setState(() => _video = video);
+    final native = player.platform;
+    if (native is mk.NativePlayer) {
+      for (final o in episodeMpvOptions.entries) {
+        await native.setProperty(o.key, o.value);
+      }
+    }
+    if (!mounted) return;
 
+    // The tracks come with the file's header, before its first picture:
+    // the episode plays once they are chosen.
+    final tracksChosen = Completer<void>();
     _subs
-      // The menu is built in build(): it must follow the tracks mpv finds
-      // and the ones it plays, or it keeps the empty lists it had at first.
-      ..add(player.stream.track.listen((_) {
-        if (mounted) setState(() {});
-      }))
+      // The menu follows the tracks mpv finds and the ones it plays; only
+      // the menu is rebuilt, never the page (and the video in it).
+      ..add(player.stream.track.listen((_) => _menuChanged()))
       ..add(player.stream.tracks.listen((t) {
-        if (mounted) setState(() {});
+        _menuChanged();
         if (_tracksPicked) return;
         final subs = _subtitleInfos(t.subtitle);
         final audio = _audioInfos(t.audio);
-        if (subs.isEmpty && audio.isEmpty) return;
+        if (subs.isEmpty && audio.isEmpty && !t.video.any((v) => _real(v.id))) {
+          return;
+        }
         _tracksPicked = true;
         final s = pickSubtitle(subs, remembered: subChoice);
         final a = pickAudio(audio, remembered: audioChoice);
@@ -213,38 +278,48 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           unawaited(
               player.setAudioTrack(t.audio.firstWhere((x) => x.id == a.id)));
         }
+        if (!tracksChosen.isCompleted) tracksChosen.complete();
       }))
       ..add(player.stream.position.listen((p) {
         final len = player.state.duration;
         _saver.onPosition(p, len);
       }))
       ..add(player.stream.playing.listen((playing) {
-        if (mounted) setState(() {});
+        _menuChanged();
         if (!playing) unawaited(_saver.flush());
       }))
       ..add(player.stream.completed.listen((done) {
         if (done) unawaited(_finish());
       }));
 
+    // Straight where you stopped: mpv starts there (its `start`), rather
+    // than showing the beginning and seeking after.
+    final at = last == null
+        ? Duration.zero
+        : resumeAt(last.positionMs, last.durationMs);
     // After each wait: the page may have been closed, and dispose() has
     // freed the player then.
-    await player.open(mk.Media(path), play: false);
+    await player.open(mk.Media(path, start: at > Duration.zero ? at : null),
+        play: false);
     if (!mounted) return;
-    // Wait for the length, then go back to where you stopped.
-    final len = player.state.duration > Duration.zero
-        ? player.state.duration
-        : await player.stream.duration
-            .firstWhere((d) => d > Duration.zero)
-            .timeout(const Duration(seconds: 15), onTimeout: () => Duration.zero);
-    if (!mounted) return;
-    _saver.chapters = await _readChapters(player);
-    if (!mounted) return;
-    if (last != null) {
-      final at = resumeAt(last.positionMs, last.durationMs);
-      if (at > Duration.zero && at < len) await player.seek(at);
-      if (!mounted) return;
+    await tracksChosen.future
+        .timeout(const Duration(seconds: 5), onTimeout: () {});
+    // A shorter file than the one you watched: from the start.
+    final len = player.state.duration;
+    if (at > Duration.zero && len > Duration.zero && at >= len) {
+      await player.seek(Duration.zero);
     }
+    if (!mounted) return;
+    // The track choices above go first: the player runs them in order.
     await player.play();
+    if (!mounted) return;
+    // For the ending's chapter; not needed to start.
+    unawaited(_readChapters(player).then((c) => _saver.chapters = c));
+    // Which decoder plays it (d3d11va, videotoolbox… or no: the CPU).
+    unawaited(Future<void>.delayed(const Duration(seconds: 3), () async {
+      if (!mounted || native is! mk.NativePlayer) return;
+      _log.info('hwdec-current: ${await native.getProperty('hwdec-current')}');
+    }).catchError((Object _) {}));
   }
 
   static List<TrackInfo> _subtitleInfos(List<mk.SubtitleTrack> l) => [
@@ -265,18 +340,17 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     if (native is! mk.NativePlayer) return const [];
     try {
       final n = int.tryParse(await native.getProperty('chapter-list/count')) ?? 0;
-      return [
+      return await Future.wait([
         for (var i = 0; i < n; i++)
-          Chapter(
-            await native.getProperty('chapter-list/$i/title'),
-            Duration(
-                milliseconds: ((double.tryParse(await native
-                                .getProperty('chapter-list/$i/time')) ??
-                            0) *
-                        1000)
-                    .round()),
-          )
-      ];
+          (
+            native.getProperty('chapter-list/$i/title'),
+            native.getProperty('chapter-list/$i/time'),
+          ).wait.then((c) => Chapter(
+              c.$1,
+              Duration(
+                  milliseconds:
+                      ((double.tryParse(c.$2) ?? 0) * 1000).round()))),
+      ]);
     } on Object {
       return const [];
     }
@@ -323,12 +397,16 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       to = p.state.duration;
     }
     await p.seek(to);
-    await _saver.flush();
+    // Saved once the keys stop (a held arrow repeats), not on every one.
+    _seekSave?.cancel();
+    _seekSave = Timer(const Duration(seconds: 1), () {
+      if (!_closing) unawaited(_saver.flush());
+    });
   }
 
   Future<void> _chooseSubtitle(mk.SubtitleTrack t) async {
     await _player?.setSubtitleTrack(t);
-    if (mounted) setState(() {});
+    _menuChanged();
     final c = t.id == 'no'
         ? const TrackChoice(off: true)
         : TrackChoice(language: t.language, title: t.title);
@@ -337,7 +415,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   Future<void> _chooseAudio(mk.AudioTrack t) async {
     await _player?.setAudioTrack(t);
-    if (mounted) setState(() {});
+    _menuChanged();
     await ref.read(repoProvider).setPref(audioPrefKey(_id),
         TrackChoice(language: t.language, title: t.title).encode());
   }
@@ -385,6 +463,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   @override
   void dispose() {
     _osdTimer?.cancel();
+    _seekSave?.cancel();
+    _flash.dispose();
+    _title.dispose();
+    _menuTick.dispose();
     _firstItemFocus.dispose();
     _pageFocus.dispose();
     WindowFrame.fullscreen.removeListener(_fullscreenChanged);
@@ -410,9 +492,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     // Called after awaits (volume, screenshot): the page may be gone.
     if (!mounted) return;
     _osdTimer?.cancel();
-    setState(() => _flash = text);
+    _flash.value = text;
     _osdTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) setState(() => _flash = null);
+      if (mounted) _flash.value = null;
     });
   }
 
@@ -435,20 +517,26 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       s == 0 ? '0 s' : '${s > 0 ? '+' : '−'}${s.abs().toStringAsFixed(1)} s';
 
   Future<void> _setLook(SubtitleLook look) async {
-    setState(() => _look = look);
+    setState(() {
+      _look = look;
+      _subtitles = look.configuration();
+    });
+    _menuChanged();
     await ref.read(repoProvider).setPref(subtitleLookKey, look.encode());
   }
 
   Future<void> _setSubDelay(double s) async {
     final v = (s * 10).round() / 10;
-    setState(() => _subDelay = v);
+    _subDelay = v;
+    _menuChanged();
     _osd('Subtitle delay ${_seconds(v)}');
     await _native?.setProperty('sub-delay', v.toStringAsFixed(2));
   }
 
   Future<void> _setAudioDelay(double s) async {
     final v = (s * 10).round() / 10;
-    setState(() => _audioDelay = v);
+    _audioDelay = v;
+    _menuChanged();
     _osd('Audio delay ${_seconds(v)}');
     await _native?.setProperty('audio-delay', v.toStringAsFixed(2));
   }
@@ -458,7 +546,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   Future<void> _setSpeed(double r) async {
     _osd('Speed ${_speedLabel(r)}');
     await _player?.setRate(r);
-    if (mounted) setState(() {});
+    if (mounted) _menuChanged();
   }
 
   static String _speedLabel(double r) =>
@@ -525,6 +613,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   void _setFit(BoxFit fit, String label) {
     setState(() => _fit = fit);
+    _menuChanged();
     _osd('Picture: $label');
   }
 
@@ -578,7 +667,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   // ---- The page --------------------------------------------------------
 
-  Map<ShortcutActivator, VoidCallback> _keys(String title) => {
+  Map<ShortcutActivator, VoidCallback> _keys() => {
         const SingleActivator(LogicalKeyboardKey.space): () =>
             unawaited(_player?.playOrPause()),
         const SingleActivator(LogicalKeyboardKey.keyK): () =>
@@ -613,7 +702,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         const SingleActivator(LogicalKeyboardKey.keyN): () =>
             unawaited(_nextEpisode()),
         const SingleActivator(LogicalKeyboardKey.keyS): () =>
-            unawaited(_screenshot(title)),
+            unawaited(_screenshot(_title.value)),
         const CharacterActivator('['): () => unawaited(_stepSpeed(-1)),
         const CharacterActivator(']'): () => unawaited(_stepSpeed(1)),
         const CharacterActivator('='): () => unawaited(_setSpeed(1)),
@@ -622,26 +711,39 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         const CharacterActivator('?'): () => setState(() => _help = !_help),
       };
 
+  /// Mouse or finger down over the video: seek bar drags seek fast.
+  void _pointerDown(PointerDownEvent e) {
+    if (e.buttons != kSecondaryMouseButton && _pointers.add(e.pointer) &&
+        _pointers.length == 1) {
+      _player?.seeker.pointerDown();
+    }
+    _onPointerDown(e);
+  }
+
+  void _pointerUp(PointerEvent e) {
+    if (_pointers.remove(e.pointer) && _pointers.isEmpty) {
+      _player?.seeker.pointerUp();
+    }
+  }
+
+  /// Rebuilt only when the video, the picture fit, the subtitle look or
+  /// the help change: tracks, play/pause, speed, delays and full screen
+  /// rebuild just the menu ([_menuTick]), the note just itself.
   @override
   Widget build(BuildContext context) {
-    final show = ref.watch(animeShowProvider(_id)).value;
-    final title = show?.title ?? '';
     final video = _video;
-    final theme = ThemeData(
-      brightness: Brightness.dark,
-      colorSchemeSeed: Inks.blue,
-      fontFamily: Uv.bodyFont,
-    );
+    final desktop = _desktopControls;
+    final phone = _phoneControls;
     return Theme(
-      data: theme,
+      data: _pageTheme,
       child: Scaffold(
         backgroundColor: Colors.black,
         body: _error != null
             ? _Message(_error!, onBack: _leave)
-            : video == null
+            : video == null || desktop == null || phone == null
                 ? const Center(child: CircularProgressIndicator())
                 : CallbackShortcuts(
-                    bindings: _keys(title),
+                    bindings: _keys(),
                     child: Focus(
                       focusNode: _pageFocus,
                       autofocus: true,
@@ -655,15 +757,18 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                             onClose: () {
                               if (!_closing) _pageFocus.requestFocus();
                             },
-                            menuChildren: _menuItems(title),
+                            refresh: _menuTick,
+                            menuBuilder: (_) => _menuItems(),
                             child: Listener(
-                              onPointerDown: _onPointerDown,
+                              onPointerDown: _pointerDown,
+                              onPointerUp: _pointerUp,
+                              onPointerCancel: _pointerUp,
                               child: MaterialVideoControlsTheme(
-                                normal: _touchControls(title),
-                                fullscreen: _touchControls(title),
+                                normal: phone,
+                                fullscreen: phone,
                                 child: MaterialDesktopVideoControlsTheme(
-                                  normal: _controls(title),
-                                  fullscreen: _controls(title),
+                                  normal: desktop,
+                                  fullscreen: desktop,
                                   child: Video(
                                     controller: video,
                                     fit: _fit,
@@ -671,23 +776,26 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                                     controls: Platform.isIOS
                                         ? MaterialVideoControls
                                         : MaterialDesktopVideoControls,
-                                    subtitleViewConfiguration:
-                                        _look.configuration(),
+                                    subtitleViewConfiguration: _subtitles,
                                   ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                        if (_flash != null)
-                          Positioned(
-                            top: 72,
-                            left: 0,
-                            right: 0,
-                            child: IgnorePointer(
-                              child: Center(child: _Osd(_flash!)),
+                        Positioned(
+                          top: 72,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            child: ValueListenableBuilder(
+                              valueListenable: _flash,
+                              builder: (context, flash, _) => flash == null
+                                  ? const SizedBox.shrink()
+                                  : Center(child: _Osd(flash)),
                             ),
                           ),
+                        ),
                         if (_help)
                           Positioned.fill(
                             child: _KeysHelp(
@@ -712,7 +820,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   /// One menu, for the settings button and the right click (VLC-like); see
   /// [PlayerMenuHost].
-  List<Widget> _menuItems(String title) {
+  List<Widget> _menuItems() {
     final p = _player;
     if (p == null) return const [];
     final on = p.state.track;
@@ -855,7 +963,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
       MenuItemButton(
         leadingIcon: const Icon(Icons.photo_camera_outlined, size: 18),
         shortcut: const SingleActivator(LogicalKeyboardKey.keyS),
-        onPressed: () => unawaited(_screenshot(title)),
+        onPressed: () => unawaited(_screenshot(_title.value)),
         child: const Text('Screenshot'),
       ),
       if (_hasNext)
@@ -883,7 +991,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   /// The iPhone's controls: the same title, settings menu and full
   /// screen, sized for fingers.
-  MaterialVideoControlsThemeData _touchControls(String title) =>
+  MaterialVideoControlsThemeData _touchControls() =>
       MaterialVideoControlsThemeData(
         seekBarThumbColor: Colors.white,
         seekBarPositionColor: Inks.blue,
@@ -904,14 +1012,17 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           ),
           const SizedBox(width: 4),
           Flexible(
-            child: Text(
-              '$title · Episode ${widget.episode}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600),
+            child: ValueListenableBuilder(
+              valueListenable: _title,
+              builder: (context, title, _) => Text(
+                '$title · Episode ${widget.episode}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ],
@@ -944,7 +1055,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         ],
       );
 
-  MaterialDesktopVideoControlsThemeData _controls(String title) =>
+  MaterialDesktopVideoControlsThemeData _controls() =>
       MaterialDesktopVideoControlsThemeData(
         seekBarThumbColor: Colors.white,
         seekBarPositionColor: Inks.blue,
@@ -971,18 +1082,21 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
           ),
           const SizedBox(width: 8),
           Flexible(
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(
-                    text: title,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                TextSpan(
-                    text: '   Episode ${widget.episode}',
-                    style: const TextStyle(color: Color(0xFFC9C5D3))),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
+            child: ValueListenableBuilder(
+              valueListenable: _title,
+              builder: (context, title, _) => Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: title,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TextSpan(
+                      text: '   Episode ${widget.episode}',
+                      style: const TextStyle(color: Color(0xFFC9C5D3))),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+              ),
             ),
           ),
         ],

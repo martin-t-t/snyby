@@ -20,6 +20,11 @@ class _HarnessState extends State<_Harness> {
   final first = FocusNode();
   final page = FocusNode();
   int played = 0;
+  int builds = 0;
+  int menuBuilds = 0;
+
+  /// Subtitle tracks, as the player finds them after the page is built.
+  final subs = ValueNotifier<List<String>>(['English']);
 
   void hideControls() => setState(() => controls = false);
 
@@ -27,11 +32,14 @@ class _HarnessState extends State<_Harness> {
   void dispose() {
     first.dispose();
     page.dispose();
+    subs.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
+  Widget build(BuildContext context) {
+    builds++;
+    return Focus(
         focusNode: page,
         autofocus: true,
         child: PlayerMenuHost(
@@ -39,21 +47,27 @@ class _HarnessState extends State<_Harness> {
           controller: widget.controller,
           firstItemFocus: first,
           onClose: page.requestFocus,
-          menuChildren: [
-            MenuItemButton(
-              focusNode: first,
-              onPressed: () => played++,
-              child: const Text('Play'),
-            ),
-            SubmenuButton(
-              menuChildren: [
-                MenuItemButton(onPressed: () {}, child: const Text('Off')),
-                MenuItemButton(onPressed: () {}, child: const Text('English')),
-              ],
-              child: const Text('Subtitles'),
-            ),
-            MenuItemButton(onPressed: () {}, child: const Text('Screenshot')),
-          ],
+          refresh: subs,
+          menuBuilder: (context) {
+            menuBuilds++;
+            return [
+              MenuItemButton(
+                focusNode: first,
+                onPressed: () => played++,
+                child: const Text('Play'),
+              ),
+              SubmenuButton(
+                menuChildren: [
+                  MenuItemButton(onPressed: () {}, child: const Text('Off')),
+                  for (final s in subs.value)
+                    MenuItemButton(onPressed: () {}, child: Text(s)),
+                ],
+                child: const Text('Subtitles'),
+              ),
+              MenuItemButton(
+                  onPressed: () {}, child: const Text('Screenshot')),
+            ];
+          },
           child: Listener(
             onPointerDown: (e) {
               if (e.buttons == kSecondaryMouseButton) {
@@ -80,6 +94,7 @@ class _HarnessState extends State<_Harness> {
           ),
         ),
       );
+  }
 }
 
 void main() {
@@ -190,5 +205,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Play'), findsNothing);
     expect(h.page.hasFocus, isTrue);
+  });
+
+  testWidgets('an open menu follows the player without rebuilding the page',
+      (tester) async {
+    final h = await pump(tester);
+    final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(300, 200));
+    await mouse.down(const Offset(300, 200));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    final pageBuilds = h.builds;
+    final menuBuilds = h.menuBuilds;
+
+    // The tracks mpv found once the file was read.
+    h.subs.value = ['English', 'Français'];
+    await tester.pumpAndSettle();
+    await mouse.moveTo(tester.getCenter(find.text('Subtitles')));
+    await tester.pumpAndSettle();
+    expect(find.text('Français'), findsOneWidget);
+    expect(h.menuBuilds, greaterThan(menuBuilds));
+    expect(h.builds, pageBuilds);
   });
 }
