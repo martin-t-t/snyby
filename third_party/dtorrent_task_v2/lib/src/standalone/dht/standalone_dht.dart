@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:b_encode_decode/b_encode_decode.dart';
 import 'package:dtorrent_task_v2/src/standalone/dtorrent_common.dart';
@@ -482,11 +483,16 @@ class InRepoStandaloneDHTDriver implements StandaloneDHTDriver {
     final tid = _nextTid();
     _pendingQueries[tid] = pending;
 
+    // SnyBy patch: bencode writes a List<int> that isn't a Uint8List as a
+    // list of integers, so the transaction id, node id, info hash and
+    // token went out as lists and no node could answer. Bytes are bytes.
+    Object? bytes(Object? v) =>
+        v is List<int> && v is! Uint8List ? Uint8List.fromList(v) : v;
     final packet = {
-      't': tid.codeUnits,
+      't': Uint8List.fromList(tid.codeUnits),
       'y': 'q',
       'q': query,
-      'a': args,
+      'a': args.map((k, v) => MapEntry(k, bytes(v))),
       if (_readOnly) 'ro': 1,
     };
 

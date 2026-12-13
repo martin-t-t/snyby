@@ -13,4 +13,6 @@ Every change is marked `SnyBy patch` in the code:
    - `start()` waits at most `TorrentTask.startStepTimeout` (10 s) for LSD and for the DHT bootstrap.
    - An LSD failure no longer fails `start()`.
 3. `lib/src/torrent/torrent_parser.dart`: `_extractInfoDictBytes` now walks the bencode. The original counted every `d`/`e` byte, so every torrent got a wrong info hash.
-4. `lib/src/standalone/dht/standalone_dht.dart`: DHT answers are recognised. `y` decodes to bytes, so the original `message['y'] != 'r'` dropped them all.
+4. `lib/src/standalone/dht/standalone_dht.dart`:
+   - DHT answers are recognised. `y` decodes to bytes, so the original `message['y'] != 'r'` dropped them all.
+   - Queries are sent with byte strings. The transaction id, node id, info hash and token were `List<int>`, which bencode writes as lists of integers, so no node could answer.
