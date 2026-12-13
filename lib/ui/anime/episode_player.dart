@@ -192,7 +192,13 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     setState(() => _video = video);
 
     _subs
+      // The menu is built in build(): it must follow the tracks mpv finds
+      // and the ones it plays, or it keeps the empty lists it had at first.
+      ..add(player.stream.track.listen((_) {
+        if (mounted) setState(() {});
+      }))
       ..add(player.stream.tracks.listen((t) {
+        if (mounted) setState(() {});
         if (_tracksPicked) return;
         final subs = _subtitleInfos(t.subtitle);
         final audio = _audioInfos(t.audio);
@@ -213,6 +219,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         _saver.onPosition(p, len);
       }))
       ..add(player.stream.playing.listen((playing) {
+        if (mounted) setState(() {});
         if (!playing) unawaited(_saver.flush());
       }))
       ..add(player.stream.completed.listen((done) {
@@ -321,6 +328,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   Future<void> _chooseSubtitle(mk.SubtitleTrack t) async {
     await _player?.setSubtitleTrack(t);
+    if (mounted) setState(() {});
     final c = t.id == 'no'
         ? const TrackChoice(off: true)
         : TrackChoice(language: t.language, title: t.title);
@@ -329,6 +337,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
 
   Future<void> _chooseAudio(mk.AudioTrack t) async {
     await _player?.setAudioTrack(t);
+    if (mounted) setState(() {});
     await ref.read(repoProvider).setPref(audioPrefKey(_id),
         TrackChoice(language: t.language, title: t.title).encode());
   }
@@ -766,15 +775,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
               ? null
               : _trackLabel(null, audioNow.language, audioNow.id),
           [
+            if (audio.isEmpty)
+              const MenuItemButton(child: Text('No audio track')),
             for (final x in audio)
               pick(x.id == on.audio.id, _trackLabel(x.title, x.language, x.id),
                   () => unawaited(_chooseAudio(x))),
-            if (audio.isNotEmpty) const Divider(height: 8),
-            keep('Delay earlier', () => unawaited(_setAudioDelay(_audioDelay - 0.1)),
-                hint: _seconds(_audioDelay)),
-            keep('Delay later', () => unawaited(_setAudioDelay(_audioDelay + 0.1))),
-            if (_audioDelay != 0)
-              keep('Reset delay', () => unawaited(_setAudioDelay(0))),
           ]),
       sub(
           Icons.closed_caption_outlined,
@@ -783,43 +788,56 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
               ? 'Off'
               : _trackLabel(null, subNow.language, subNow.id),
           [
-            pick(on.subtitle.id == 'no', 'Off',
+            pick(subNow == null, 'Off',
                 () => unawaited(_chooseSubtitle(mk.SubtitleTrack.no()))),
+            if (subs.isNotEmpty) const Divider(height: 8),
             for (final x in subs)
               pick(x.id == on.subtitle.id, _trackLabel(x.title, x.language, x.id),
                   () => unawaited(_chooseSubtitle(x))),
-            const Divider(height: 8),
-            sub(Icons.format_paint_outlined, 'Style', _look.style.label, [
-              for (final s in SubtitleStyle.values)
-                pick(_look.style == s, s.label,
-                    () => unawaited(_setLook(_look.copyWith(style: s)))),
-            ]),
-            sub(Icons.font_download_outlined, 'Font', _look.font, [
-              for (final f in SubtitleLook.fonts)
-                pick(_look.font == f, f,
-                    () => unawaited(_setLook(_look.copyWith(font: f))),
-                    style: TextStyle(fontFamily: f)),
-            ]),
-            sub(Icons.format_size, 'Size',
-                SubtitleLook.nameOf(SubtitleLook.sizes, _look.size), [
-              for (final (v, name) in SubtitleLook.sizes)
-                pick(_look.size == v, name,
-                    () => unawaited(_setLook(_look.copyWith(size: v)))),
-            ]),
-            sub(Icons.vertical_align_bottom, 'Position',
-                SubtitleLook.nameOf(SubtitleLook.lifts, _look.lift), [
-              for (final (v, name) in SubtitleLook.lifts)
-                pick(_look.lift == v, name,
-                    () => unawaited(_setLook(_look.copyWith(lift: v)))),
-            ]),
-            const Divider(height: 8),
-            keep('Delay earlier', () => unawaited(_setSubDelay(_subDelay - 0.1)),
-                hint: '${_seconds(_subDelay)} · G'),
-            keep('Delay later', () => unawaited(_setSubDelay(_subDelay + 0.1)),
-                hint: 'H'),
-            if (_subDelay != 0)
-              keep('Reset delay', () => unawaited(_setSubDelay(0))),
           ]),
+      sub(Icons.tune, 'Options', null, [
+        sub(Icons.closed_caption_outlined, 'Subtitles', null, [
+          sub(Icons.format_paint_outlined, 'Style', _look.style.label, [
+            for (final s in SubtitleStyle.values)
+              pick(_look.style == s, s.label,
+                  () => unawaited(_setLook(_look.copyWith(style: s)))),
+          ]),
+          sub(Icons.font_download_outlined, 'Font', _look.font, [
+            for (final f in SubtitleLook.fonts)
+              pick(_look.font == f, f,
+                  () => unawaited(_setLook(_look.copyWith(font: f))),
+                  style: TextStyle(fontFamily: f)),
+          ]),
+          sub(Icons.format_size, 'Size',
+              SubtitleLook.nameOf(SubtitleLook.sizes, _look.size), [
+            for (final (v, name) in SubtitleLook.sizes)
+              pick(_look.size == v, name,
+                  () => unawaited(_setLook(_look.copyWith(size: v)))),
+          ]),
+          sub(Icons.vertical_align_bottom, 'Position',
+              SubtitleLook.nameOf(SubtitleLook.lifts, _look.lift), [
+            for (final (v, name) in SubtitleLook.lifts)
+              pick(_look.lift == v, name,
+                  () => unawaited(_setLook(_look.copyWith(lift: v)))),
+          ]),
+          const Divider(height: 8),
+          keep('Delay earlier', () => unawaited(_setSubDelay(_subDelay - 0.1)),
+              hint: '${_seconds(_subDelay)} · G'),
+          keep('Delay later', () => unawaited(_setSubDelay(_subDelay + 0.1)),
+              hint: 'H'),
+          if (_subDelay != 0)
+            keep('Reset delay', () => unawaited(_setSubDelay(0))),
+        ]),
+        sub(Icons.audiotrack_outlined, 'Audio', null, [
+          keep('Delay earlier',
+              () => unawaited(_setAudioDelay(_audioDelay - 0.1)),
+              hint: _seconds(_audioDelay)),
+          keep('Delay later',
+              () => unawaited(_setAudioDelay(_audioDelay + 0.1))),
+          if (_audioDelay != 0)
+            keep('Reset delay', () => unawaited(_setAudioDelay(0))),
+        ]),
+      ]),
       sub(Icons.speed, 'Speed', _speedLabel(rate), [
         for (final r in _speeds)
           pick((rate - r).abs() < 0.01, _speedLabel(r),
