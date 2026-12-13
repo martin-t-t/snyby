@@ -176,3 +176,91 @@ Duration resumeAt(int positionMs, int durationMs) {
   if (positionMs >= durationMs * 0.95) return Duration.zero;
   return Duration(milliseconds: positionMs);
 }
+
+// ---------------------------------------------------------------- seeking
+
+/// Seeks fast while the seek bar is dragged, exactly when it is let go.
+///
+/// The seek bar seeks on every pointer move. An exact seek decodes from the
+/// keyframe before the target, so a drag queued dozens of them and the
+/// picture only caught up long after. While a pointer is down, seeks go to
+/// the nearest keyframe ([fast]), one at a time with only the latest target
+/// kept; the seek made when it is let go (and any seek without a pointer
+/// down: keys, buttons) is exact ([exact]).
+class DragSeeker {
+  DragSeeker({required this.fast, required this.exact});
+
+  final Future<void> Function(Duration to) fast;
+  final Future<void> Function(Duration to) exact;
+
+  bool _down = false;
+  bool _scheduled = false;
+  bool _busy = false;
+  Duration? _pending;
+
+  /// The last fast seek, until an exact one follows it.
+  Duration? _lastFast;
+
+  /// A pointer went down over the video or its controls.
+  void pointerDown() => _down = true;
+
+  /// The pointer is up: a drag that ended on a fast seek gets its exact one.
+  void pointerUp() {
+    _down = false;
+    final last = _lastFast;
+    if (last != null && _pending == null) _queue(last);
+  }
+
+  /// Seeks to [to]: exact at once without a pointer down; else after the
+  /// pointer events being handled now (a release makes it exact).
+  Future<void> seek(Duration to) {
+    if (!_down && !_scheduled && !_busy) {
+      _lastFast = null;
+      return exact(to);
+    }
+    _queue(to);
+    return Future.value();
+  }
+
+  void _queue(Duration to) {
+    _pending = to;
+    if (_scheduled) return;
+    _scheduled = true;
+    // The seek bar seeks on pointer up before the page's listener hears
+    // the release: wait for it.
+    scheduleMicrotask(() {
+      _scheduled = false;
+      if (!_busy) unawaited(_drain());
+    });
+  }
+
+  Future<void> _drain() async {
+    _busy = true;
+    try {
+      while (_pending != null) {
+        final to = _pending!;
+        _pending = null;
+        try {
+          if (_down) {
+            _lastFast = to;
+            await fast(to);
+          } else {
+            _lastFast = null;
+            await exact(to);
+          }
+        } on Object {
+          // The player closed meanwhile: nothing left to seek.
+        }
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
+/// libmpv options for episodes, over media_kit's own. media_kit turns off
+/// `hr-seek-framedrop` (mpv's default is on): an exact seek then fully
+/// decodes and shows every frame from the keyframe to the target.
+const episodeMpvOptions = <String, String>{
+  'hr-seek-framedrop': 'yes',
+};

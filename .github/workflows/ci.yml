@@ -55,6 +55,34 @@ jobs:
           path: |
             SnyBy-windows.zip
             SnyBy-setup-*.exe
+  bench:
+    # TEMPORARY: episode player timings (removed before merge).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Make sure unzip is there
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { channel: stable, cache: true }
+      - name: libmpv (media_kit_libs_windows_video 1.0.11) and Sintel 1080p
+        shell: bash
+        run: |
+          mkdir -p /c/bench && cd /c/bench
+          curl -sSL -o mpv.7z https://github.com/media-kit/libmpv-win32-video-build/releases/download/2023-09-24/mpv-dev-x86_64-20230924-git-652a1dd.7z
+          echo "a832ef24b3a6ff97cd2560b5b9d04cd8  mpv.7z" | md5sum -c
+          7z x -y -ompv mpv.7z > /dev/null
+          ls mpv
+          curl -sSL -o sintel.mkv https://download.blender.org/durian/movies/Sintel.2010.1080p.mkv
+          ls -la sintel.mkv
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - name: Bench
+        shell: bash
+        env:
+          LIBMPV: C:\bench\mpv\libmpv-2.dll
+          BENCH_FILE: C:\bench\sintel.mkv
+        run: flutter test tool/bench/player_bench_test.dart --reporter expanded 2>&1 | grep -v "^\s*$" | tail -n 400
   ios:
     # macOS minutes count 10x on a private repo (~110 of a run's ~130 billed
     # minutes), so PRs and pushes skip this job. Release tags build the IPA in
