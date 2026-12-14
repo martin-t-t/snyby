@@ -20,7 +20,6 @@ import 'sync/sync_format.dart';
 import 'sync/sync_page.dart' show syncPathOf;
 import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
-import 'widgets/cover_art.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
 import 'widgets/volume_control.dart';
