@@ -431,11 +431,55 @@ class _ShuffleUpNext extends ConsumerWidget {
   }
 }
 
-class _QueueList extends ConsumerWidget {
+/// Opens with the playing song at the top (like Spotify or Apple Music),
+/// and follows it there when the next song starts, unless you are
+/// touching the list.
+class _QueueList extends ConsumerStatefulWidget {
   const _QueueList();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_QueueList> createState() => _QueueListState();
+}
+
+class _QueueListState extends ConsumerState<_QueueList> {
+  static const _rowHeight = 56.0;
+
+  ScrollController? _scroll;
+
+  /// The song the list last showed at the top, or null before the first
+  /// build.
+  String? _shown;
+  bool _built = false;
+
+  /// A finger or the mouse is on the list: it is not moved under it.
+  bool _touching = false;
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  /// Brings row [index] to the top (or as near as the list's end allows).
+  void _showCurrent(int index, {required bool animate}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _scroll;
+      if (!mounted || c == null || !c.hasClients || _touching) return;
+      final to = (index * _rowHeight)
+          .clamp(c.position.minScrollExtent, c.position.maxScrollExtent);
+      if ((c.offset - to).abs() < 1) return;
+      if (animate) {
+        unawaited(c.animateTo(to,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic));
+      } else {
+        c.jumpTo(to);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Only the queue, not every position tick: the tracks are looked up
     // again only when the queue changes.
     final q = ref.watch(playerStateProvider.select((s) => s.value?.queue));
@@ -443,6 +487,18 @@ class _QueueList extends ConsumerWidget {
     if (q == null || q.isEmpty) {
       return const Center(child: MutedText('Queue is empty', size: 14));
     }
+    final index = q.index < 0 ? 0 : q.index;
+    final scroll =
+        _scroll ??= ScrollController(initialScrollOffset: index * _rowHeight);
+    if (!_built) {
+      // The offset above may overshoot a short list.
+      _built = true;
+      _showCurrent(index, animate: false);
+    } else if (_shown != q.current) {
+      // Another song plays (not just the list reordered around it).
+      _showCurrent(index, animate: true);
+    }
+    _shown = q.current;
     // A stable key per entry (an id can be queued twice), so a moved row
     // keeps its widget instead of flickering.
     final seen = <String, int>{};
@@ -451,7 +507,12 @@ class _QueueList extends ConsumerWidget {
     ];
     // Every queued track was loaded when it was queued: no database lookups.
     final tracks = [for (final id in q.order) player.queuedTrack(id)];
-    return ReorderableListView.builder(
+    return Listener(
+        onPointerDown: (_) => _touching = true,
+        onPointerUp: (_) => _touching = false,
+        onPointerCancel: (_) => _touching = false,
+        child: ReorderableListView.builder(
+          scrollController: scroll,
           buildDefaultDragHandles: false,
           itemCount: tracks.length,
           onReorderItem: (from, to) => player.move(from, to),
@@ -512,6 +573,6 @@ class _QueueList extends ConsumerWidget {
               ),
             );
           },
-        );
+        ));
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,8 @@ import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../app/part.dart';
 import '../app/theme.dart';
+import '../library/cover_cache.dart';
+import '../player/media_session/audio_service_bridge.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
@@ -24,6 +27,22 @@ import 'window_frame.dart';
 
 /// Adaptive scaffold (Ultraviolet): sidebar + full-width player bar on wide
 /// screens; floating mini player + bottom navigation on narrow ones.
+/// iPhone: the lock screen and Control Center show the playing song's
+/// cover, the same one the app shows (picked, the file's, the Music
+/// library's), full size when there is one.
+final lockScreenCoversProvider = Provider<void>((ref) {
+  if (!Platform.isIOS) return;
+  final cache = ref.watch(coverCacheProvider);
+  AudioServiceBridge.artwork = (t) async {
+    final full = await cache.full(t.contentHash);
+    if (full != null) return full;
+    final thumb = await cache.thumb(t.contentHash,
+        albumKey: CoverCache.albumKey(t.album, t.albumArtist, t.artist));
+    return thumb?.readAsBytes();
+  };
+  ref.onDispose(() => AudioServiceBridge.artwork = null);
+});
+
 class Shell extends ConsumerWidget {
   const Shell({super.key, required this.location, required this.child});
 
@@ -95,6 +114,7 @@ class Shell extends ConsumerWidget {
     final part = ref.watch(partProvider);
     // Songs downloaded without a cover get one.
     ref.watch(downloadCoversProvider);
+    ref.watch(lockScreenCoversProvider);
     // First start: choose a part before anything else.
     if (part == null) return const PartPickerPage();
     final wide = MediaQuery.sizeOf(context).width >= 720;
