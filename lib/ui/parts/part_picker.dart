@@ -352,8 +352,16 @@ class _PartLabel extends StatelessWidget {
 class PartSwitcher extends ConsumerWidget {
   const PartSwitcher({super.key, this.compact = false});
 
-  /// Circles only (the phone's page headers).
+  /// Circles only (the phone, at the top right of every page).
   final bool compact;
+
+  /// The width the phone's pages keep free on their header's right for
+  /// the switcher drawn over them (with its gap).
+  static const phoneSlot = 46.0;
+
+  /// Where the phone's switcher sits, from the top right of the page area:
+  /// lined up with the page padding (20) less its own padding (6).
+  static const phoneTop = 4.0, phoneRight = 14.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -102,6 +102,10 @@ final statsProvider =
         (ref, period) =>
             StatsRepository(ref.watch(servicesProvider).db).watch(period));
 
+/// The music play history, newest first, from every device (0.8.14).
+final playHistoryProvider = StreamProvider.autoDispose<List<RecentPlay>>(
+    (ref) => StatsRepository(ref.watch(servicesProvider).db).watchHistory());
+
 /// This device's name as the user set it (Sync › This device), shown
 /// everywhere; the name from first start until renamed.
 final deviceNameProvider = FutureProvider.autoDispose<String>((ref) async {

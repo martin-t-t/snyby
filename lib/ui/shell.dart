@@ -16,6 +16,7 @@ import '../providers.dart';
 import '../sync/sync_service.dart';
 import 'library/missing_cover_settings.dart' show downloadCoversProvider;
 import 'parts/part_picker.dart';
+import 'play_history.dart';
 import 'sync/sync_format.dart';
 import 'sync/sync_page.dart' show syncPathOf;
 import 'sync/sync_prompts.dart';
@@ -178,7 +179,24 @@ class Shell extends ConsumerWidget {
           bottom: false,
           top: !immersive,
           child: Column(children: [
-            Expanded(child: SyncPrompts(child: child)),
+            Expanded(
+              child: Stack(children: [
+                Positioned.fill(child: SyncPrompts(child: child)),
+                // One place for the part switcher on every page (0.8.14):
+                // the top right, over the page, whatever its header holds.
+                // Not over an episode, which has its own top bar.
+                if (!immersive && !location.startsWith('/anime/play/'))
+                  Positioned(
+                      top: PartSwitcher.phoneTop,
+                      right: PartSwitcher.phoneRight,
+                      // A dark disc keeps it readable over a scrolled page.
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              color: Uv.background.withValues(alpha: .85),
+                              shape: BoxShape.circle),
+                          child: const PartSwitcher(compact: true))),
+              ]),
+            ),
             Visibility(visible: music && !immersive, child: const MiniPlayer()),
           ]),
         ),
@@ -430,6 +448,7 @@ class PlayerBar extends ConsumerWidget {
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             const Flexible(child: VolumeControl()),
             const SizedBox(width: 4),
+            const PlayHistoryButton(color: Uv.muted),
             IconButton(
               tooltip: 'Now playing',
               color: Uv.muted,
