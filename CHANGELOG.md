@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.14 — 15 December 2026
+- Music: a History button next to the queue button (player bar, Now playing on the PC and the iPhone) shows the songs played lately, on this device and your others, newest first. Tap one to play it again.
+- Anime › Downloaded: each episode file plays from there (Play), and on the PC opens in another player or shows in its folder.
+- The Music / Anime / TV switcher stays in the same place on every page: the top of the sidebar on the PC, the top right corner on the iPhone.
+
 ## 0.8.13 — 14 December 2026
 - iPhone: the lock screen and Control Center show the playing song's cover (the one the app shows: picked, the file's or the Music library's).
 - The Queue opens with the playing song at the top, like Spotify or Apple Music, and brings the next song there when it starts (not while you touch the list).
