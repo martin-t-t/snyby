@@ -286,16 +286,29 @@ class StatsRepository {
     ];
   }
 
-  Future<List<RecentPlay>> _recent() async {
+  Future<List<RecentPlay>> _recent() => history(limit: recentCount);
+
+  /// The newest [limit] plays, from every device, newest first: the play
+  /// history (0.8.14). Plays of deleted songs are left out.
+  Future<List<RecentPlay>> history({int limit = 200}) async =>
+      _toRecent(await _historyQuery(limit).get());
+
+  /// [history], again each time a song is played (here or synced).
+  Stream<List<RecentPlay>> watchHistory({int limit = 200}) =>
+      _historyQuery(limit).watch().asyncMap(_toRecent);
+
+  Selectable<QueryRow> _historyQuery(int limit) => db.customSelect(
+      'SELECT t.*, p.played_at AS stat_at, p.device_id AS stat_dev '
+      'FROM plays p JOIN tracks t ON t.id = p.track_id AND t.deleted = 0 '
+      'WHERE p.deleted = 0 ORDER BY p.played_at DESC, p.id LIMIT ?',
+      variables: [Variable.withInt(limit)],
+      readsFrom: {db.plays, db.tracks});
+
+  Future<List<RecentPlay>> _toRecent(List<QueryRow> rows) async {
     final names = {
       for (final d in await db.select(db.trustedDevices).get())
         d.deviceId: d.name,
     };
-    final rows = await db.customSelect(
-        'SELECT t.*, p.played_at AS stat_at, p.device_id AS stat_dev '
-        'FROM plays p JOIN tracks t ON t.id = p.track_id AND t.deleted = 0 '
-        'WHERE p.deleted = 0 ORDER BY p.played_at DESC LIMIT $recentCount',
-        readsFrom: {db.plays, db.tracks}).get();
     return [
       for (final r in rows)
         RecentPlay(await db.tracks.mapFromRow(r), r.read<int>('stat_at'),

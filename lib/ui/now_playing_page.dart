@@ -9,6 +9,7 @@ import '../data/db/database.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
+import 'play_history.dart';
 import 'sound/equalizer_panel.dart';
 import 'widgets/track_list.dart';
 import 'widgets/uv_widgets.dart';
@@ -173,6 +174,7 @@ class _DesktopNowPlaying extends ConsumerWidget {
                   Row(children: [
                     Expanded(child: SectionTitle('Up next')),
                     _ShuffleUpNext(),
+                    PlayHistoryButton(color: Uv.muted),
                   ]),
                   SizedBox(height: 4),
                   Expanded(child: _QueueList()),
@@ -219,6 +221,7 @@ class _PhoneNowPlaying extends StatelessWidget {
             icon: const Icon(Icons.equalizer_rounded),
             onPressed: () => showEqSheet(context),
           ),
+          const PlayHistoryButton(),
           IconButton(
             tooltip: 'Queue',
             icon: const Icon(Icons.queue_music_rounded),

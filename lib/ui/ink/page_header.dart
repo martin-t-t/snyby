@@ -69,13 +69,6 @@ class PageHeader extends StatelessWidget {
             if (figures)
               ExcludeSemantics(
                   child: FigureTrio(width: trioH * 1.6, height: trioH)),
-            // The phone has no sidebar: the part switcher sits here.
-            if (!wide) ...[
-              const SizedBox(width: 8),
-              const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: PartSwitcher(compact: true)),
-            ],
             if (actions.isNotEmpty) ...[
               SizedBox(width: wide ? 24 : 12),
               Padding(
@@ -88,6 +81,10 @@ class PageHeader extends StatelessWidget {
                 ]),
               ),
             ],
+            // The phone has no sidebar: the part switcher stays at the
+            // screen's top right on every page (the shell draws it); the
+            // header leaves its room free.
+            if (!wide) const SizedBox(width: PartSwitcher.phoneSlot),
           ]);
           }),
         ),

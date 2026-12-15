@@ -231,4 +231,35 @@ void main() {
       if (p == StatsPeriod.year) expect(s.plays, greaterThan(40000));
     }
   });
+
+  test('the history keeps every play, newest first, past the page\'s ten',
+      () async {
+    final a = await track('A'), b = await track('B');
+    for (var i = 0; i < 15; i++) {
+      await play(i.isEven ? a : b, now.subtract(Duration(minutes: i)));
+    }
+    final h = await stats.history();
+    expect(h, hasLength(15));
+    expect(h.first.track.title, 'A');
+    expect(h[1].track.title, 'B');
+    for (var i = 1; i < h.length; i++) {
+      expect(h[i - 1].playedAt, greaterThanOrEqualTo(h[i].playedAt));
+    }
+    expect(await stats.history(limit: 4), hasLength(4));
+  });
+
+  test('the history leaves out deleted songs and follows new plays',
+      () async {
+    final a = await track('A'), gone = await track('Gone');
+    await play(a, now.subtract(const Duration(hours: 1)));
+    await play(gone, now.subtract(const Duration(hours: 2)));
+    await repo.deleteTrack(gone.id);
+    expect((await stats.watchHistory().first).map((p) => p.track.title),
+        ['A']);
+    // A new play shows without asking again.
+    final later = expectLater(
+        stats.watchHistory().map((h) => h.length), emitsThrough(2));
+    await play(a, now);
+    await later;
+  });
 }

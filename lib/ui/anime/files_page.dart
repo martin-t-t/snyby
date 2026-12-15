@@ -16,7 +16,8 @@ import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';
 
 /// Anime › Downloaded: the episode files on this device, by show, with
-/// the space they use; each can be deleted from the disk.
+/// the space they use; each plays from here (0.8.14), opens in another
+/// player on the PC, or can be deleted from the disk.
 class AnimeFilesPage extends ConsumerWidget {
   const AnimeFilesPage({super.key});
 
@@ -143,6 +144,35 @@ class _FileRow extends ConsumerWidget {
         const SizedBox(width: 10),
         Text(formatBytes(f.size),
             style: const TextStyle(fontSize: 12, color: Uv.muted)),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Play',
+          visualDensity: VisualDensity.compact,
+          color: Uv.accentText,
+          icon: const Icon(Icons.play_circle_outline_rounded, size: 22),
+          // The player is in the Watching section: go there.
+          onPressed: () => context.go('/anime/play/${f.mediaId}/${f.episode}'),
+        ),
+        if (Platform.isWindows)
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            icon: const Icon(Icons.more_horiz_rounded, size: 20),
+            onSelected: (v) => unawaited(v == 'open'
+                ? openInOtherPlayer(context, f.path)
+                : Process.run('explorer.exe', ['/select,', f.path])),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'open',
+                  child: ListTile(
+                      leading: Icon(Icons.open_in_new_rounded),
+                      title: Text('Open in another player'))),
+              PopupMenuItem(
+                  value: 'folder',
+                  child: ListTile(
+                      leading: Icon(Icons.folder_open_rounded),
+                      title: Text('Show in folder'))),
+            ],
+          ),
         IconButton(
           tooltip: 'Remove',
           visualDensity: VisualDensity.compact,
@@ -153,6 +183,18 @@ class _FileRow extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// Opens the video at [path] in the player Windows uses for it (VLC, the
+/// Films & TV app…). Says so when the file is gone.
+Future<void> openInOtherPlayer(BuildContext context, String path) async {
+  if (!File(path).existsSync()) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('This file is no longer on the disk.')));
+    return;
+  }
+  // explorer.exe opens a file with its default app, without a console.
+  await Process.run('explorer.exe', [path]);
 }
 
 /// Deletes [files] from the disk after asking; [what] names them ("episode
