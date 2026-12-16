@@ -377,7 +377,8 @@ void main() {
     await player.playNow(ids[2]);
     expect(player.state.queue.order, [ids[0], ids[2], ids[1]]);
     expect(engine.index, 1);
-    expect(engine.play_.last, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(player.state.playing, isTrue);
 
     // The playing song again: the queue stays as it is.
     await player.playNow(player.state.queue.current!);
