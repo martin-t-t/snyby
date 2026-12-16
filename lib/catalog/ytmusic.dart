@@ -4,12 +4,15 @@ import 'dart:io';
 
 import 'package:logging/logging.dart';
 
+import 'video_titles.dart';
+
 /// YouTube Music's catalog (search and browse) through its web API
 /// ("InnerTube"), in pure Dart so it runs the same on Windows and iOS.
 ///
 /// Every result is a YouTube Music item, so everything shown can be
-/// downloaded (plan A1). Items YouTube greys out (unavailable here) and
-/// user uploads are left out.
+/// downloaded (plan A1). Items YouTube greys out (unavailable here) are left
+/// out, and so are YouTube uploads among songs: those are offered apart, as
+/// videos and playlists, with tags taken from their titles.
 
 final _log = Logger('catalog');
 
@@ -120,17 +123,84 @@ class CatalogArtist {
   String? cover([int size = 226]) => pickThumbnail(thumbnails, size);
 }
 
+/// Longer than this, a video is likely a whole album in one file.
+const kWholeAlbumMs = 20 * 60 * 1000;
+
+/// A YouTube video (search › Videos): soundtracks often live there.
+class CatalogVideo {
+  const CatalogVideo({
+    required this.song,
+    required this.title,
+    this.channel = '',
+    this.views = '',
+  });
+
+  /// What is downloaded: tags cleaned from the title (see
+  /// [cleanVideoSong]), the video's thumbnail as cover.
+  final CatalogSong song;
+
+  /// The video's own title, as YouTube shows it.
+  final String title;
+  final String channel;
+
+  /// "1M views".
+  final String views;
+
+  String get videoId => song.videoId;
+  int get durationMs => song.durationMs;
+
+  /// A whole album in one file, likely.
+  bool get isLong => durationMs > kWholeAlbumMs;
+
+  String? cover([int size = 226]) => song.cover(size);
+}
+
+/// A YouTube playlist (search › Playlists).
+class CatalogPlaylist {
+  const CatalogPlaylist({
+    required this.browseId,
+    required this.title,
+    this.owner = '',
+    this.views = '',
+    this.thumbnails = const [],
+  });
+
+  /// "VLPL…": what [Catalog.playlist] takes.
+  final String browseId;
+  final String title;
+  final String owner;
+
+  /// "149K views".
+  final String views;
+  final List<Thumbnail> thumbnails;
+
+  /// The id in youtube.com links ("PL…").
+  String get playlistId =>
+      browseId.startsWith('VL') ? browseId.substring(2) : browseId;
+
+  String? cover([int size = 226]) => pickThumbnail(thumbnails, size);
+}
+
 class SearchResults {
   const SearchResults({
     this.songs = const [],
     this.albums = const [],
     this.artists = const [],
+    this.videos = const [],
+    this.playlists = const [],
   });
   final List<CatalogSong> songs;
   final List<CatalogAlbum> albums;
   final List<CatalogArtist> artists;
+  final List<CatalogVideo> videos;
+  final List<CatalogPlaylist> playlists;
 
-  bool get isEmpty => songs.isEmpty && albums.isEmpty && artists.isEmpty;
+  bool get isEmpty =>
+      songs.isEmpty &&
+      albums.isEmpty &&
+      artists.isEmpty &&
+      videos.isEmpty &&
+      playlists.isEmpty;
 }
 
 class AlbumPage {
@@ -168,9 +238,19 @@ abstract interface class Catalog {
 }
 
 class PlaylistPage {
-  const PlaylistPage(this.title, this.tracks);
+  const PlaylistPage(this.title, this.tracks,
+      {this.owner = '', this.views = '', this.thumbnails = const []});
   final String title;
   final List<CatalogSong> tracks;
+
+  /// Who made it ("Carno.39").
+  final String owner;
+
+  /// "149K views".
+  final String views;
+  final List<Thumbnail> thumbnails;
+
+  String? cover([int size = 226]) => pickThumbnail(thumbnails, size);
 }
 
 /// Search filters (`params`) of YouTube Music's search page.
@@ -178,6 +258,8 @@ abstract final class _Filter {
   static const songs = 'EgWKAQIIAWoMEA4QChADEAQQCRAF';
   static const albums = 'EgWKAQIYAWoMEA4QChADEAQQCRAF';
   static const artists = 'EgWKAQIgAWoMEA4QChADEAQQCRAF';
+  static const videos = 'EgWKAQIQAWoMEA4QChADEAQQCRAF';
+  static const playlists = 'EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=';
 }
 
 class YtMusicCatalog implements Catalog {
@@ -246,8 +328,14 @@ class YtMusicCatalog implements Catalog {
   Future<Map<String, dynamic>> _search(String query, String filter) =>
       _post('search', {'query': query, 'params': filter});
 
+  /// Songs, albums and artists, with videos and playlists asked at the same
+  /// time: those two failing only leaves them out.
   @override
   Future<SearchResults> search(String query) async {
+    final videos = _optional(
+        'videos', () async => parseVideoResults(await _search(query, _Filter.videos)));
+    final playlists = _optional('playlists',
+        () async => parsePlaylistResults(await _search(query, _Filter.playlists)));
     final r = await Future.wait([
       _search(query, _Filter.songs),
       _search(query, _Filter.albums),
@@ -257,7 +345,19 @@ class YtMusicCatalog implements Catalog {
       songs: parseSongResults(r[0]),
       albums: parseAlbumResults(r[1]),
       artists: parseArtistResults(r[2]),
+      videos: await videos,
+      playlists: await playlists,
     );
+  }
+
+  static Future<List<T>> _optional<T>(
+      String what, Future<List<T>> Function() search) async {
+    try {
+      return await search();
+    } on Object catch (e) {
+      _log.warning('$what search failed: $e');
+      return <T>[];
+    }
   }
 
   @override
@@ -289,7 +389,9 @@ class YtMusicCatalog implements Catalog {
       tracks.addAll(more.tracks);
       next = more.next;
     }
-    return PlaylistPage(first.page.title, tracks);
+    final p = first.page;
+    return PlaylistPage(p.title, cleanVideoSongs(tracks),
+        owner: p.owner, views: p.views, thumbnails: p.thumbnails);
   }
 }
 
@@ -389,10 +491,22 @@ final _year = RegExp(r'^\d{4}$');
 bool _isArtistRun(_J r) => (_browseId(r) ?? '').startsWith('UC');
 bool _isAlbumRun(_J r) => (_browseId(r) ?? '').startsWith('MPRE');
 
+/// A YouTube channel, not a YouTube Music artist: it has no artist page.
+bool _isUserChannel(_J r) =>
+    _str(r, [
+      'navigationEndpoint',
+      'browseEndpoint',
+      'browseEndpointContextSupportedConfigs',
+      'browseEndpointContextMusicConfig',
+      'pageType',
+    ]) ==
+    'MUSIC_PAGE_TYPE_USER_CHANNEL';
+
 List<ArtistRef> _artistRefs(List<_J> group) => [
       for (final r in group)
         if (_isArtistRun(r) || !const {', ', ' & ', ' and '}.contains(r['text']))
-          ArtistRef((r['text'] as String).trim(), _browseId(r)),
+          ArtistRef((r['text'] as String).trim(),
+              _isUserChannel(r) ? null : _browseId(r)),
     ];
 
 /// Music video types that are real songs: audio tracks and official videos.
@@ -426,21 +540,33 @@ String? _videoId(_J item) =>
       'videoId',
     ]);
 
-/// Greyed out by YouTube Music (not playable here), or not a song.
-bool _unavailable(_J item) {
+/// Never downloadable, even among videos: the user's own uploads to
+/// YouTube Music, podcast episodes.
+const _neverTypes = {
+  'MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK',
+  'MUSIC_VIDEO_TYPE_PODCAST_EPISODE',
+};
+
+/// Greyed out by YouTube Music (not playable here), or not a song. With
+/// [videos], YouTube uploads count (videos, playlists).
+bool _unavailable(_J item, {bool videos = false}) {
   if (item['musicItemRendererDisplayPolicy'] ==
       'MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT') {
     return true;
   }
   final type = _videoType(item);
-  return type != null && !_songTypes.contains(type);
+  if (type == null) return false;
+  return videos ? _neverTypes.contains(type) : !_songTypes.contains(type);
 }
 
 /// Parses one song row. [fallbackArtist] / [album] fill what album pages
-/// leave out.
+/// leave out. [videos]: YouTube uploads too.
 CatalogSong? _songRow(_J item,
-    {String? fallbackArtist, AlbumRef? album, List<Thumbnail>? thumbs}) {
-  if (_unavailable(item)) return null;
+    {String? fallbackArtist,
+    AlbumRef? album,
+    List<Thumbnail>? thumbs,
+    bool videos = false}) {
+  if (_unavailable(item, videos: videos)) return null;
   final videoId = _videoId(item);
   final title = _text(_at(item, [
     'flexColumns',
@@ -752,17 +878,30 @@ ArtistPage parseArtistPage(String browseId, Map<String, dynamic> json) {
             'musicResponsiveHeaderRenderer',
           ]));
   final title = h == null ? '' : _text(h['title']);
+  final owner = h == null
+      ? ''
+      : (_str(h, ['facepile', 'avatarStackViewModel', 'text', 'content']) ??
+              _text(h['straplineTextOne']))
+          .trim();
+  var views = '';
+  for (final g in _groups(_runs(h?['secondSubtitle']))) {
+    final text = g.map((r) => r['text']).join();
+    if (_views.hasMatch(text)) views = text;
+  }
+  final thumbs = _thumbs(h?['thumbnail']);
+  PlaylistPage page(List<CatalogSong> tracks) => PlaylistPage(title, tracks,
+      owner: owner, views: views, thumbnails: thumbs);
   for (final s in _list(two, ['secondaryContents', 'sectionListRenderer', 'contents'])) {
     final shelf = _map(s, ['musicPlaylistShelfRenderer']);
     if (shelf == null) continue;
     final (tracks, next) = _playlistItems(_list(shelf, ['contents']));
     return (
-      page: PlaylistPage(title, tracks),
+      page: page(tracks),
       next: next ??
           _str(shelf, ['continuations', 0, 'nextContinuationData', 'continuation']),
     );
   }
-  return (page: PlaylistPage(title, const []), next: null);
+  return (page: page(const []), next: null);
 }
 
 /// A later page: the songs and the token for the one after.
@@ -793,7 +932,8 @@ ArtistPage parseArtistPage(String browseId, Map<String, dynamic> json) {
   for (final it in items) {
     final row = _map(it, ['musicResponsiveListItemRenderer']);
     if (row != null) {
-      final song = _guard('playlist track', () => _songRow(row));
+      final song =
+          _guard('playlist track', () => _songRow(row, videos: true));
       if (song != null) tracks.add(song);
       continue;
     }
@@ -805,4 +945,121 @@ ArtistPage parseArtistPage(String browseId, Map<String, dynamic> json) {
     ]);
   }
   return (tracks, next);
+}
+
+// ------------------------------------------------------- videos, playlists
+
+final _views = RegExp(r'^[\d.,]+[KMB]? views?$');
+
+/// The channel and the view count of a video or playlist row
+/// ("Carno.39 • 149K views").
+(String, String) _ownerAndViews(_J item) {
+  var owner = '';
+  var views = '';
+  for (final g in _groups(_columnRuns(item, 1))) {
+    final text = g.map((r) => r['text']).join().trim();
+    if (_views.hasMatch(text)) {
+      views = text;
+    } else if (owner.isEmpty &&
+        parseDuration(text) == null &&
+        !const {'Video', 'Playlist', 'Song'}.contains(text)) {
+      owner = text;
+    }
+  }
+  return (owner, views);
+}
+
+CatalogVideo? _videoRow(_J item) {
+  final song = _songRow(item, videos: true);
+  if (song == null) return null;
+  final (channel, views) = _ownerAndViews(item);
+  return CatalogVideo(
+    song: cleanVideoSong(song),
+    title: song.title,
+    channel: channel.isNotEmpty ? channel : song.artist,
+    views: views,
+  );
+}
+
+/// Search › Videos.
+List<CatalogVideo> parseVideoResults(Map<String, dynamic> json) => [
+      for (final it in _searchShelfItems(json))
+        ?_guard('video', () => _videoRow(it)),
+    ];
+
+CatalogPlaylist? _playlistRow(_J item) {
+  final id = _str(item, ['navigationEndpoint', 'browseEndpoint', 'browseId']);
+  final title = _text(_at(item, [
+    'flexColumns',
+    0,
+    'musicResponsiveListItemFlexColumnRenderer',
+    'text',
+  ]));
+  if (id == null || !id.startsWith('VL') || title.isEmpty) return null;
+  final (owner, views) = _ownerAndViews(item);
+  return CatalogPlaylist(
+    browseId: id,
+    title: title,
+    owner: owner,
+    views: views,
+    thumbnails: _thumbs(item['thumbnail']),
+  );
+}
+
+/// Search › Playlists (community playlists).
+List<CatalogPlaylist> parsePlaylistResults(Map<String, dynamic> json) => [
+      for (final it in _searchShelfItems(json))
+        ?_guard('playlist', () => _playlistRow(it)),
+    ];
+
+CatalogSong _retag(CatalogSong s,
+        {String? title, String? artist, String? album}) =>
+    CatalogSong(
+      videoId: s.videoId,
+      title: title ?? s.title,
+      artists: artist == null ? s.artists : [ArtistRef(artist)],
+      artistText: artist ?? s.artistText,
+      album: album == null ? s.album : AlbumRef(album),
+      durationMs: s.durationMs,
+      trackNo: s.trackNo,
+      thumbnails: s.thumbnails,
+    );
+
+/// Has a YouTube Music artist (with a page), not just a channel.
+bool _hasArtist(CatalogSong s) => s.artists.any((a) => a.browseId != null);
+
+/// A video's tags from its title ([cleanVideoTitle]). Songs with an album
+/// are catalog songs: kept as they are.
+CatalogSong cleanVideoSong(CatalogSong s) {
+  if (s.album != null) return s;
+  final c = cleanVideoTitle(s.title);
+  return _retag(s,
+      title: c.title,
+      artist: _hasArtist(s) ? null : c.artist,
+      album: c.album);
+}
+
+/// A YouTube playlist's songs: the prefix most titles share ("SubaHibi OST:
+/// ") is taken off and becomes their album (or artist, see
+/// [TitlePrefix.isAlbum]); the other videos are cleaned one by one.
+List<CatalogSong> cleanVideoSongs(List<CatalogSong> songs) {
+  final videos = [
+    for (final (i, s) in songs.indexed)
+      if (s.album == null) i,
+  ];
+  final prefix = commonTitlePrefix([for (final i in videos) songs[i].title]);
+  final out = [...songs];
+  for (final (n, i) in videos.indexed) {
+    final s = songs[i];
+    final title = prefix?.titles[n];
+    if (prefix == null || title == null) {
+      out[i] = cleanVideoSong(s);
+    } else if (prefix.isAlbum) {
+      out[i] = _retag(s, title: title, album: prefix.name);
+    } else {
+      out[i] = _retag(s,
+          title: title, artist: _hasArtist(s) ? null : prefix.name);
+    }
+  }
+  return out;
 }

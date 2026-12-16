@@ -160,6 +160,7 @@ const _routes = {
   'search': '/search?q=daft%20punk',
   'search_album': '/search/album/MPREb_x',
   'search_artist': '/search/artist/UC_dp',
+  'search_playlist': '/search/playlist/VLPLsuba',
   'import': '/import',
   'import_link': '/import/link',
   'downloads': '/downloads',

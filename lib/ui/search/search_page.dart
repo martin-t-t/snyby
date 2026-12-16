@@ -6,15 +6,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
+import '../../core/ids.dart';
 import '../../data/db/tables.dart';
 import '../../download/downloads.dart';
+import '../../import/import_service.dart';
+import '../../import/sources.dart';
 import '../../providers.dart';
 import '../widgets/h_strip.dart';
 import '../widgets/uv_widgets.dart';
 import 'search_widgets.dart';
 import '../ink/page_header.dart';
 
-enum SearchFilter { all, songs, albums, artists }
+enum SearchFilter { all, songs, videos, playlists, albums, artists }
 
 /// Is [text] a link to import rather than words to search (Task 11)?
 bool looksLikeLink(String text) {
@@ -119,7 +122,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search_rounded),
-            hintText: 'Songs, albums, artists or a link',
+            hintText: 'Songs, videos, albums, artists or a link',
             suffixIcon: value.text.isEmpty
                 ? null
                 : IconButton(
@@ -147,6 +150,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             label: Text(switch (f) {
               SearchFilter.all => 'All',
               SearchFilter.songs => 'Songs',
+              SearchFilter.videos => 'Videos',
+              SearchFilter.playlists => 'Playlists',
               SearchFilter.albums => 'Albums',
               SearchFilter.artists => 'Artists',
             }),
@@ -235,6 +240,7 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final all = filter == SearchFilter.all;
     final songs = all ? results.songs.take(5).toList() : results.songs;
+    final videos = all ? results.videos.take(4).toList() : results.videos;
     final albums = results.albums;
     final artists = all ? results.artists.take(3).toList() : results.artists;
     final top = all ? results.artists.firstOrNull : null;
@@ -256,6 +262,30 @@ class _Results extends StatelessWidget {
           const SizedBox(height: 18),
         ] else if (filter == SearchFilter.songs)
           const _Message('No songs.'),
+      ],
+      if (all || filter == SearchFilter.videos) ...[
+        if (videos.isNotEmpty) ...[
+          SectionHeader('Videos',
+              action: _seeAll(all && results.videos.length > videos.length,
+                  SearchFilter.videos)),
+          const MutedText('YouTube uploads: soundtracks often live here',
+              size: 12),
+          const SizedBox(height: 6),
+          for (final v in videos) VideoRow(video: v),
+          const SizedBox(height: 18),
+        ] else if (filter == SearchFilter.videos)
+          const _Message('No videos.'),
+      ],
+      if (all || filter == SearchFilter.playlists) ...[
+        if (results.playlists.isNotEmpty) ...[
+          PlaylistSection(
+              key: ValueKey(filter),
+              playlists: results.playlists,
+              expanded: filter == SearchFilter.playlists,
+              onSeeAll: () => onFilter(SearchFilter.playlists)),
+          const SizedBox(height: 18),
+        ] else if (filter == SearchFilter.playlists)
+          const _Message('No playlists.'),
       ],
       if (filter == SearchFilter.all || filter == SearchFilter.albums) ...[
         if (albums.isNotEmpty) ...[
@@ -416,6 +446,186 @@ class AlbumStrip extends StatelessWidget {
       gap: _albumGap,
       itemCount: albums.length,
       itemBuilder: (context, i) => _albumTile(context, albums[i], size),
+    );
+  }
+}
+
+// -------------------------------------------------------------- playlists
+
+Widget _playlistTile(BuildContext context, CatalogPlaylist p, double size) =>
+    SizedBox(
+      width: size,
+      child: CoverTile(
+        cover: CatalogCover(url: p.cover(320), seed: p.title, size: size),
+        title: p.title,
+        subtitle: [
+          if (p.owner.isNotEmpty) p.owner,
+          if (p.views.isNotEmpty) p.views,
+        ].join(' · '),
+        onTap: () =>
+            context.push('/search/playlist/${Uri.encodeComponent(p.browseId)}'),
+      ),
+    );
+
+/// YouTube playlists in a grid: one row of them under All ("See all"
+/// switches to the Playlists filter), all of them when [expanded].
+class PlaylistSection extends StatelessWidget {
+  const PlaylistSection(
+      {super.key,
+      required this.playlists,
+      required this.onSeeAll,
+      this.expanded = false});
+
+  final List<CatalogPlaylist> playlists;
+  final VoidCallback onSeeAll;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _albumSize(context);
+    return LayoutBuilder(builder: (context, c) {
+      final width = c.maxWidth;
+      final cols =
+          ((width + _albumGap) / (base + _albumGap)).floor().clamp(1, 99);
+      final size = (width - _albumGap * (cols - 1)) / cols;
+      // Two rows on a phone, where a row holds only two or three.
+      final shown = expanded
+          ? playlists
+          : playlists.take(cols < 4 ? cols * 2 : cols).toList();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionHeader('Playlists',
+            action: shown.length < playlists.length
+                ? TextButton(onPressed: onSeeAll, child: const Text('See all'))
+                : null),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: _albumGap,
+          runSpacing: 20,
+          children: [for (final p in shown) _playlistTile(context, p, size)],
+        ),
+      ]);
+    });
+  }
+}
+
+/// A YouTube playlist from search: download it, or keep it as a SnyBy
+/// playlist that syncs like the others (an import of its link).
+class SearchPlaylistPage extends ConsumerStatefulWidget {
+  const SearchPlaylistPage({super.key, required this.browseId});
+
+  /// "VLPL…".
+  final String browseId;
+
+  @override
+  ConsumerState<SearchPlaylistPage> createState() => _SearchPlaylistPageState();
+}
+
+class _SearchPlaylistPageState extends ConsumerState<SearchPlaylistPage> {
+  var _saving = false;
+
+  String get _listId => widget.browseId.startsWith('VL')
+      ? widget.browseId.substring(2)
+      : widget.browseId;
+
+  /// Through the import of its link: same playlist, and "Update from
+  /// YouTube Music" later.
+  Future<void> _save(PlaylistPage p) async {
+    final d = ref.read(downloadsProvider);
+    if (d == null || p.tracks.isEmpty) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final imports = d.imports;
+      final review = await imports.match(SourceList(
+        site: ImportSite.youtubeMusic,
+        name: p.title.isEmpty ? 'YouTube playlist' : p.title,
+        url: 'https://music.youtube.com/playlist?list=$_listId',
+        tracks: const [],
+        catalogSongs: p.tracks,
+      ));
+      // A big one on the iPhone is left to the PC, as imports are (D6).
+      if (d.mobile && d.canDownload && review.toDownload > kBigImport) {
+        await d.leaveToOtherDevices([
+          for (final i in review.items)
+            if (i.match case final m?) wantedIdForSource(m.sourceKey),
+        ]);
+      }
+      final pl = await imports.confirm(review);
+      if (!mounted) return;
+      messenger?.showSnackBar(SnackBar(
+        content: Text('Saved "${pl.name}" to your playlists'),
+        action: SnackBarAction(
+            label: 'Open',
+            onPressed: () {
+              if (mounted) context.go('/library/playlist/${pl.id}');
+            }),
+      ));
+    } on Object catch (e) {
+      messenger?.showSnackBar(
+          SnackBar(content: Text('Could not save this playlist: $e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.browseId;
+    final page = ref.watch(catalogPlaylistProvider(id));
+    final statuses = ref.watch(songStatusesProvider).value ?? const {};
+    return Scaffold(
+      body: page.when(
+        data: (p) {
+          final have = p.tracks
+              .where((t) => statuses[t.sourceKey] == SongStatus.inLibrary)
+              .length;
+          final title = p.title.isEmpty ? 'YouTube playlist' : p.title;
+          final meta = [
+            if (p.owner.isNotEmpty) p.owner,
+            plural(p.tracks.length, 'song'),
+            if (p.views.isNotEmpty) p.views,
+            if (have > 0) '$have already in your library',
+          ].join(' · ');
+          final cover = p.cover(544) ?? p.tracks.firstOrNull?.cover(544);
+          return ListView(padding: pagePadding(context), children: [
+            BackLink('Search', onTap: () => backTo(context, '/search')),
+            const SizedBox(height: 12),
+            DetailHero(
+              cover: (size) =>
+                  CatalogCover(url: cover, seed: title, size: size),
+              kind: 'YouTube playlist',
+              title: title,
+              meta: meta,
+              actions: [
+                FilledButton.icon(
+                  onPressed: p.tracks.isEmpty
+                      ? null
+                      : () => showAddTo(context, ref, p.tracks, title: title),
+                  icon: const Icon(Icons.download_rounded),
+                  label: const Text('Download playlist'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: p.tracks.isEmpty || _saving ? null : () => _save(p),
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  label: const Text('Save to library'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            if (p.tracks.isEmpty)
+              const _Message('No songs that can be downloaded.'),
+            for (final (i, t) in p.tracks.indexed)
+              CatalogSongRow(
+                  song: t, number: i + 1, showCover: false, pageId: id),
+            const LegalLine(),
+          ]);
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => _Message('Could not open this playlist.',
+            action: OutlinedButton(
+                onPressed: () => ref.invalidate(catalogPlaylistProvider(id)),
+                child: const Text('Try again'))),
+      ),
     );
   }
 }

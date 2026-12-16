@@ -83,6 +83,11 @@ GoRouter buildRouter() => GoRouter(
                   builder: (_, s) =>
                       SearchArtistPage(browseId: s.pathParameters['id']!),
                 ),
+                GoRoute(
+                  path: 'playlist/:id',
+                  builder: (_, s) =>
+                      SearchPlaylistPage(browseId: s.pathParameters['id']!),
+                ),
               ],
             ),
             ]),

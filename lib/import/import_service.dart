@@ -105,6 +105,10 @@ class ImportReview {
 
 // ---------------------------------------------------------------- service
 
+/// From this many songs to download, an import on the iPhone is left to the
+/// PC by default (D6).
+const kBigImport = 25;
+
 /// Import a playlist, album or songs from a link or a CSV file (Task 11).
 class ImportService {
   ImportService({

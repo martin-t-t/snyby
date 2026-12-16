@@ -137,6 +137,108 @@ void main() {
     });
   });
 
+  group('videos and playlists (recorded 2026-12-16, `subarashiki hibi ost`)',
+      () {
+    test('videos: title, channel, views, length, cleaned tags', () {
+      final videos = parseVideoResults(fixture('yt_videos'));
+      expect(videos, hasLength(20));
+      final v = videos.first;
+      expect(v.title, 'SubaHibi OST: Yoru no Himawari');
+      expect(v.videoId, 'dQ5g1Va7CjI');
+      expect(v.channel, 'Cecelia IsAWeeb');
+      expect(v.views, '1M views');
+      expect(v.durationMs, 165000);
+      expect(v.isLong, isFalse);
+      expect(v.cover(), startsWith('https://i.ytimg.com/vi/dQ5g1Va7CjI/'));
+      // What is downloaded.
+      expect(v.song.sourceKey, 'ytm:dQ5g1Va7CjI');
+      expect(v.song.title, 'Yoru no Himawari');
+      expect(v.song.album?.title, 'SubaHibi OST');
+      expect(v.song.album?.browseId, isNull);
+      expect(v.song.artist, 'Cecelia IsAWeeb');
+      // A YouTube channel has no artist page.
+      expect(v.song.artists.single.browseId, isNull);
+
+      final full = videos[1];
+      expect(full.title, 'Subarashiki Hibi - Full OST');
+      expect(full.durationMs, 8763000);
+      expect(full.isLong, isTrue);
+      expect(full.song.title, 'Subarashiki Hibi - Full OST');
+      expect(full.song.album, isNull);
+
+      final tagged = videos[3];
+      expect(tagged.title,
+          '[Visual Novel OSTs] Subarashiki Hibi OST - Yoru no Himawari');
+      expect(tagged.song.title, 'Yoru no Himawari');
+      expect(tagged.song.album?.title, 'Subarashiki Hibi OST');
+      expect(videos[4].song.title, 'Tractatus Logico-philosophicus');
+      expect(videos[4].song.artist, 'Subarashiki Hibi');
+    });
+
+    test('videos are not songs: song search still leaves them out', () {
+      expect(parseSongResults(fixture('yt_videos')), isEmpty);
+    });
+
+    test('playlists: title, owner, views, browse id', () {
+      final lists = parsePlaylistResults(fixture('yt_playlists'));
+      expect(lists, hasLength(20));
+      final p = lists.first;
+      expect(p.title, 'Subahibi OST');
+      expect(p.owner, 'Carno.39');
+      expect(p.views, '149K views');
+      expect(p.browseId, 'VLPLkxF_HGSsNJbJaTi_PYIjJJD_kokUzNiU');
+      expect(p.playlistId, 'PLkxF_HGSsNJbJaTi_PYIjJJD_kokUzNiU');
+      expect(p.cover(), startsWith('https://'));
+      expect(lists[1].title, '[KeroQ] Subarashiki Hibi OST');
+      expect(lists[1].owner, 'Cecelia IsAWeeb');
+      expect(lists[1].views, '705K views');
+    });
+
+    test('playlist page: header, every video, cleaned titles', () {
+      final r = parsePlaylistPage(fixture('yt_playlist'));
+      final page = r.page;
+      expect(page.title, 'Wonderful Everyday ~Diskontinuierliches Dasein~ OST');
+      expect(page.owner, 'throwaway channel');
+      expect(page.views, '54K views');
+      expect(page.cover(), startsWith('https://i.ytimg.com/'));
+      expect(page.tracks, hasLength(50));
+      expect(page.tracks.first.title,
+          'Subarashiki Hibi OST - 1 - Yoru no Himawari');
+      expect(page.tracks.first.durationMs, 165000);
+      expect(page.tracks.first.artist, 'throwaway channel');
+
+      final songs = cleanVideoSongs(page.tracks);
+      expect(songs, hasLength(50));
+      expect(songs.first.title, 'Yoru no Himawari');
+      expect(songs.first.album?.title, 'Subarashiki Hibi OST');
+      expect(songs.first.artist, 'throwaway channel');
+      expect(songs.first.videoId, page.tracks.first.videoId);
+      expect(songs.first.cover(), startsWith('https://i.ytimg.com/vi/'));
+      expect(songs[11].title, 'updowncity');
+      expect(songs[46].title, 'Naze Hi wa Katamuku no ka');
+      // Not like the others: kept whole.
+      expect(songs[47].title, 'Subarashiki Hibi - Full OST');
+      expect(songs[47].album, isNull);
+      expect(songs[47].durationMs, 8763000);
+    });
+
+    test('playlist page: most share the prefix, one other uploader', () {
+      final page = parsePlaylistPage(fixture('yt_playlist_mixed')).page;
+      expect(page.title, 'Subahibi OST');
+      expect(page.owner, 'Carno.39');
+      expect(page.views, '149K views');
+      final songs = cleanVideoSongs(page.tracks);
+      expect(songs, hasLength(9));
+      expect(songs.take(8).map((s) => s.album?.title),
+          everyElement('SubaHibi OST'));
+      expect(songs.first.title, 'Yoru no Himawari');
+      expect(songs.first.artist, 'Cecelia IsAWeeb');
+      expect(songs.last.title, 'Cursed Life/Blessed Life');
+      expect(songs.last.artist, 'Subarashiki Hibi ED');
+      expect(songs.last.album, isNull);
+    });
+  });
+
   test('durations', () {
     expect(parseDuration('5:38'), 338000);
     expect(parseDuration('1:02:03'), 3723000);
@@ -149,23 +251,32 @@ void main() {
     late YtMusicCatalog catalog;
     final requests = <Map<String, dynamic>>[];
     var status = 200;
+    final failing = <String>{};
 
     setUp(() async {
       requests.clear();
       status = 200;
+      failing.clear();
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((req) async {
         final body = jsonDecode(await utf8.decoder.bind(req).join())
             as Map<String, dynamic>;
         requests.add({'path': req.uri.path, ...body});
+        final browseId = body['browseId'] as String? ?? '';
         final name = req.uri.path.endsWith('browse')
-            ? (body['browseId'] as String).startsWith('UC') ? 'artist' : 'album'
+            ? browseId.startsWith('UC')
+                ? 'artist'
+                : browseId.startsWith('VL')
+                    ? 'yt_playlist'
+                    : 'album'
             : switch (body['params']) {
                 'EgWKAQIYAWoMEA4QChADEAQQCRAF' => 'albums',
                 'EgWKAQIgAWoMEA4QChADEAQQCRAF' => 'artists',
+                'EgWKAQIQAWoMEA4QChADEAQQCRAF' => 'yt_videos',
+                'EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=' => 'yt_playlists',
                 _ => 'songs',
               };
-        req.response.statusCode = status;
+        req.response.statusCode = failing.contains(name) ? 500 : status;
         req.response.headers.contentType = ContentType.json;
         req.response.write(
             File('test/fixtures/ytmusic/$name.json').readAsStringSync());
@@ -179,17 +290,44 @@ void main() {
       await server.close(force: true);
     });
 
-    test('search asks for songs, albums and artists', () async {
+    test('search asks for songs, albums, artists, videos and playlists',
+        () async {
       final r = await catalog.search('daft punk');
       expect(r.songs, hasLength(20));
       expect(r.albums, isNotEmpty);
       expect(r.artists.first.name, 'Daft Punk');
-      expect(requests, hasLength(3));
+      expect(r.videos, hasLength(20));
+      expect(r.playlists, hasLength(20));
+      expect(requests, hasLength(5));
       for (final q in requests) {
         expect(q['path'], '/youtubei/v1/search');
         expect(q['query'], 'daft punk');
         expect(q['context']['client']['clientName'], 'WEB_REMIX');
       }
+    });
+
+    test('videos or playlists failing leave the other results', () async {
+      failing.addAll(['yt_videos', 'yt_playlists']);
+      final r = await catalog.search('daft punk');
+      expect(r.songs, hasLength(20));
+      expect(r.artists.first.name, 'Daft Punk');
+      expect(r.videos, isEmpty);
+      expect(r.playlists, isEmpty);
+    });
+
+    test('songs failing still fails the search', () async {
+      failing.add('songs');
+      await expectLater(
+          catalog.search('x'), throwsA(isA<CatalogException>()));
+    });
+
+    test('a YouTube playlist: every video, titles cleaned', () async {
+      final p = await catalog.playlist('PLO-8vCfzPgffhyQS7O9evgufg7gNiriHW');
+      expect(requests.last['browseId'], 'VLPLO-8vCfzPgffhyQS7O9evgufg7gNiriHW');
+      expect(p.tracks, hasLength(50));
+      expect(p.tracks.first.title, 'Yoru no Himawari');
+      expect(p.tracks.first.album?.title, 'Subarashiki Hibi OST');
+      expect(p.owner, 'throwaway channel');
     });
 
     test('album and artist pages', () async {

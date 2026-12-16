@@ -152,6 +152,135 @@ class CatalogSongRow extends ConsumerWidget {
   }
 }
 
+/// "m:ss", or "h:mm:ss" from an hour.
+String videoClock(int ms) {
+  final s = (ms / 1000).round();
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  final sec = (s % 60).toString().padLeft(2, '0');
+  return h == 0 ? '$m:$sec' : '$h:${m.toString().padLeft(2, '0')}:$sec';
+}
+
+/// A video's thumbnail (16:9) with its length in a corner.
+class VideoThumbnail extends StatelessWidget {
+  const VideoThumbnail({super.key, required this.video, required this.width});
+
+  final CatalogVideo video;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = width * 9 / 16;
+    final radius = BorderRadius.circular(Uv.radiusControl);
+    final placeholder = Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(color: Uv.tint, borderRadius: radius),
+        child: const Icon(Icons.smart_display_outlined, color: Uv.muted));
+    final url = video.cover(320);
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Stack(children: [
+        if (url == null || !url.startsWith('https://'))
+          placeholder
+        else
+          ClipRRect(
+            borderRadius: radius,
+            child: Image.network(url,
+                width: width,
+                height: height,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder),
+          ),
+        if (video.durationMs > 0)
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(4)),
+              child: Text(videoClock(video.durationMs),
+                  style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white)),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// One YouTube video: thumbnail, title, "channel · N views", state, and
+/// the download button. A long one is marked: likely a whole album in one
+/// file.
+class VideoRow extends ConsumerWidget {
+  const VideoRow({super.key, required this.video});
+
+  final CatalogVideo video;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = video.song;
+    final status =
+        ref.watch(songStatusesProvider).value?[song.sourceKey] ?? SongStatus.none;
+    final id = wantedIdForSource(song.sourceKey);
+    final active = ref
+        .watch(queueStateProvider)
+        .value
+        ?.active
+        .where((a) => a.song.id == id)
+        .firstOrNull;
+    final label = statusLabel(status, progress: active?.progress?.fraction);
+    final details = [
+      if (video.channel.isNotEmpty) video.channel,
+      if (video.views.isNotEmpty) video.views,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        VideoThumbnail(video: video, width: isWide(context) ? 112 : 96),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(video.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w500)),
+                if (details.isNotEmpty)
+                  Text(details,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _creditStyle),
+                if (video.isLong)
+                  const Text('Whole album in one file',
+                      style: TextStyle(fontSize: 12, color: Uv.warning)),
+              ]),
+        ),
+        if (label != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(label.$1,
+                style: TextStyle(fontSize: 12, color: label.$2)),
+          ),
+        IconButton(
+          tooltip: 'Download',
+          color: status == SongStatus.inLibrary ? Uv.muted : Uv.accentText,
+          icon: const Icon(Icons.download_rounded),
+          onPressed: () => showAddTo(context, ref, [song]),
+        ),
+      ]),
+    );
+  }
+}
+
 /// "Artist · Album" under a song: each artist and the album open their page
 /// in search when YouTube Music gives one.
 class SongCredits extends StatelessWidget {

@@ -31,6 +31,38 @@ const _crush = CatalogSong(
   durationMs: 337000,
 );
 
+const _himawariSong = CatalogSong(
+  videoId: 'vvvvvvvvvv1',
+  title: 'Yoru no Himawari',
+  artists: [ArtistRef('Cecelia IsAWeeb')],
+  album: AlbumRef('SubaHibi OST'),
+  durationMs: 165000,
+);
+const _himawari = CatalogVideo(
+  song: _himawariSong,
+  title: 'SubaHibi OST: Yoru no Himawari',
+  channel: 'Cecelia IsAWeeb',
+  views: '1M views',
+);
+const _fullOst = CatalogVideo(
+  song: CatalogSong(
+    videoId: 'vvvvvvvvvv2',
+    title: 'Subarashiki Hibi - Full OST',
+    artists: [ArtistRef('throwaway channel')],
+    durationMs: 8763000,
+  ),
+  title: 'Subarashiki Hibi - Full OST',
+  channel: 'throwaway channel',
+  views: '2.5K views',
+);
+const _kaikoku = CatalogSong(
+  videoId: 'vvvvvvvvvv3',
+  title: 'Kaikoku',
+  artists: [ArtistRef('Cecelia IsAWeeb')],
+  album: AlbumRef('SubaHibi OST'),
+  durationMs: 135000,
+);
+
 class FakeCatalog implements Catalog {
   final queries = <String>[];
   @override
@@ -42,6 +74,14 @@ class FakeCatalog implements Catalog {
         CatalogAlbum(browseId: 'MPREb_x', title: 'Discovery', year: 2001),
       ],
       artists: [CatalogArtist(browseId: 'UC_dp', name: 'Daft Punk')],
+      videos: [_himawari, _fullOst],
+      playlists: [
+        CatalogPlaylist(
+            browseId: 'VLPLsuba',
+            title: 'Subahibi OST',
+            owner: 'Carno.39',
+            views: '149K views'),
+      ],
     );
   }
 
@@ -53,9 +93,13 @@ class FakeCatalog implements Catalog {
   @override
   Future<ArtistPage> artist(String browseId) async => const ArtistPage(
       artist: CatalogArtist(browseId: 'UC_dp', name: 'Daft Punk'));
+  final playlists = <String>[];
   @override
-  Future<PlaylistPage> playlist(String playlistId) async =>
-      const PlaylistPage('Mix', [_lucky]);
+  Future<PlaylistPage> playlist(String playlistId) async {
+    playlists.add(playlistId);
+    return const PlaylistPage('Subahibi OST', [_himawariSong, _kaikoku],
+        owner: 'Carno.39', views: '149K views');
+  }
 }
 
 Future<void> settle(WidgetTester tester) async {
@@ -289,6 +333,112 @@ void main() {
     expect(find.textContaining('Could not reach YouTube'), findsOneWidget);
     expect(find.text('ERROR: Unable to download webpage: getaddrinfo failed'),
         findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('filters: videos and playlists, after songs under All',
+      (tester) async {
+    await setUpServices(tester);
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: SearchPage())));
+    await tester.enterText(find.byType(TextField), 'subarashiki hibi ost');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+
+    for (final f in ['All', 'Songs', 'Videos', 'Playlists', 'Albums', 'Artists']) {
+      expect(find.widgetWithText(ChoiceChip, f), findsOneWidget, reason: f);
+    }
+    // All: songs, then videos, then playlists.
+    expect(find.text('Videos'), findsNWidgets(2)); // chip and section
+    expect(find.text('YouTube uploads: soundtracks often live here'),
+        findsOneWidget);
+    expect(find.text('SubaHibi OST: Yoru no Himawari'), findsOneWidget);
+    expect(find.text('Cecelia IsAWeeb · 1M views'), findsOneWidget);
+    expect(find.text('Subahibi OST'), findsOneWidget);
+    expect(find.text('Carno.39 · 149K views'), findsOneWidget);
+    final y = tester.getTopLeft;
+    expect(y(find.text('Get Lucky')).dy,
+        lessThan(y(find.text('SubaHibi OST: Yoru no Himawari')).dy));
+    expect(y(find.text('SubaHibi OST: Yoru no Himawari')).dy,
+        lessThan(y(find.text('Subahibi OST')).dy));
+
+    // Videos only: the long one is marked.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Videos'));
+    await tester.pump();
+    expect(find.text('Get Lucky'), findsNothing);
+    expect(find.text('Subahibi OST'), findsNothing);
+    expect(find.text('Subarashiki Hibi - Full OST'), findsOneWidget);
+    expect(find.text('Whole album in one file'), findsOneWidget);
+
+    // Downloaded like a song, with the tags cleaned from its title.
+    await tester.tap(find.byTooltip('Download').first);
+    await settle(tester);
+    await tester.tap(find.text('Library only'));
+    await settle(tester);
+    await settle(tester);
+    final wanted = await tester.runAsync(() => s.repo.watchWanted().first);
+    expect(wanted!.single.sourceKey, 'ytm:vvvvvvvvvv1');
+    expect(wanted.single.title, 'Yoru no Himawari');
+    expect(wanted.single.album, 'SubaHibi OST');
+    expect(wanted.single.artist, 'Cecelia IsAWeeb');
+
+    // Playlists only.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Playlists'));
+    await tester.pump();
+    expect(find.text('Subahibi OST'), findsOneWidget);
+    expect(find.text('SubaHibi OST: Yoru no Himawari'), findsNothing);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a playlist opens its page; "Save to library" makes a playlist',
+      (tester) async {
+    await setUpServices(tester);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const SearchPage(), routes: [
+        GoRoute(
+            path: 'search/playlist/:id',
+            builder: (_, st) =>
+                SearchPlaylistPage(browseId: st.pathParameters['id']!)),
+      ]),
+    ]);
+    await tester.pumpWidget(scoped(s, MaterialApp.router(routerConfig: router)));
+    await tester.enterText(find.byType(TextField), 'subarashiki hibi ost');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    await tester.ensureVisible(find.text('Subahibi OST'));
+    await tester.pump();
+    await tester.tap(find.text('Subahibi OST'));
+    await settle(tester);
+    await settle(tester);
+
+    expect(catalog.playlists, ['VLPLsuba']);
+    expect(find.text('YOUTUBE PLAYLIST'), findsOneWidget);
+    expect(find.text('Carno.39 · 2 songs · 149K views'), findsOneWidget);
+    expect(find.text('Download playlist'), findsOneWidget);
+    expect(find.text('Yoru no Himawari'), findsOneWidget);
+    expect(find.text('Kaikoku'), findsOneWidget);
+
+    await tester.tap(find.text('Save to library'));
+    for (var i = 0;
+        i < 20 && find.textContaining('Saved "').evaluate().isEmpty;
+        i++) {
+      await settle(tester);
+    }
+    final (playlists, wanted) = (await tester.runAsync(() async => (
+          await s.repo.watchPlaylists().first,
+          await s.repo.watchWanted().first,
+        )))!;
+    expect(playlists.single.name, 'Subahibi OST');
+    expect(wanted.map((w) => w.title),
+        unorderedEquals(['Yoru no Himawari', 'Kaikoku']));
+    expect(wanted.map((w) => w.album), everyElement('SubaHibi OST'));
+    final rows = await tester
+        .runAsync(() => s.repo.watchPlaylistRows(playlists.single.id).first);
+    expect(rows, hasLength(2));
+    // Like an import of its link: "Update from YouTube Music" works.
+    final site = await tester
+        .runAsync(() => s.downloads!.imports.sourceOf(playlists.single.id));
+    expect(site?.name, 'youtubeMusic');
+    expect(find.textContaining('Saved "Subahibi OST"'), findsOneWidget);
     await disposeTestServices(tester, s);
   });
 
