@@ -279,7 +279,7 @@ class _Results extends StatelessWidget {
       if (all || filter == SearchFilter.playlists) ...[
         if (results.playlists.isNotEmpty) ...[
           PlaylistSection(
-              key: ValueKey(filter),
+              key: ValueKey(('playlists', filter)),
               playlists: results.playlists,
               expanded: filter == SearchFilter.playlists,
               onSeeAll: () => onFilter(SearchFilter.playlists)),
