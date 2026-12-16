@@ -371,6 +371,24 @@ void main() {
     expect(engine.paths, ['/music/A.mp3', '/music/C.mp3', '/music/B.mp3']);
   });
 
+  test('playNow plays a song after the current one, keeping the queue',
+      () async {
+    await player.playTracks([ids[0], ids[1]]);
+    await player.playNow(ids[2]);
+    expect(player.state.queue.order, [ids[0], ids[2], ids[1]]);
+    expect(engine.index, 1);
+    expect(engine.play_.last, isTrue);
+
+    // The playing song again: the queue stays as it is.
+    await player.playNow(player.state.queue.current!);
+    expect(player.state.queue.order.length, 3);
+  });
+
+  test('playNow with no queue starts one', () async {
+    await player.playNow(ids[1]);
+    expect(player.state.queue.order, [ids[1]]);
+  });
+
   test('volume: set, muted, saved and restored at the next start', () async {
     await player.setVolume(0.4);
     expect(engine.volumes.last, 0.4);

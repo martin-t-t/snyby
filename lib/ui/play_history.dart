@@ -92,8 +92,9 @@ class _HistoryRow extends ConsumerWidget {
     ].join(' · ');
     return InkWell(
       borderRadius: BorderRadius.circular(Uv.radiusRow),
-      onTap: () =>
-          ref.read(playerProvider).playTracks([t.id], shuffle: false),
+      // Into the playing queue, right after the current song: the queue
+      // isn't replaced.
+      onTap: () => ref.read(playerProvider).playNow(t.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
         child: Row(children: [

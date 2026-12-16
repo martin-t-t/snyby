@@ -464,6 +464,22 @@ class PlayerService {
   }
 
   Future<void> playNext(List<String> ids) => _edit(ids, (q, ok) => q.playNext(ok));
+
+  /// Plays [id] now without replacing the queue (a song picked from the
+  /// history): it goes right after the playing song and starts there, and
+  /// the rest of the queue follows it as before. With no queue it starts
+  /// one; the playing song itself just goes on (or resumes).
+  Future<void> playNow(String id) async {
+    final q = _current.queue;
+    if (q.isEmpty) return playTracks([id], shuffle: false);
+    if (q.current == id) return play();
+    await playNext([id]);
+    final after = _current.queue;
+    // Not playable here (no file): nothing was added.
+    if (after.order.length == q.order.length) return;
+    await _jump(after.index + 1);
+    await play();
+  }
   Future<void> append(List<String> ids) => _edit(ids, (q, ok) => q.append(ok));
   Future<void> removeAt(int i) => _reload(_current.queue.removeAt(i));
   Future<void> move(int from, int to) => _reload(_current.queue.move(from, to));
