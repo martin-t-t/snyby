@@ -136,10 +136,12 @@ void main() {
     expect(find.text('Get Lucky'), findsOneWidget);
     expect(find.text('Discovery'), findsOneWidget);
     // The legal line is under the results.
-    await tester.drag(find.byType(ListView).first, const Offset(0, -5000));
-    await tester.pump();
+    final page = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.textContaining('may be illegal'), 300,
+        scrollable: page);
     expect(find.textContaining('may be illegal'), findsOneWidget);
-    await tester.drag(find.byType(ListView).first, const Offset(0, 5000));
+    await tester.scrollUntilVisible(find.text('Top result'), -300,
+        scrollable: page);
     await tester.pump();
 
     await tester.tap(find.byTooltip('Add').first);
