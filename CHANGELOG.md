@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.16 — 16 December 2026
+- Play history: a song you pick plays inside the current queue, right after the playing song, and the queue goes on after it; it no longer replaces the queue. With nothing queued it starts one.
+
 ## 0.8.15 — 16 December 2026
 - Search finds YouTube videos and playlists, for music outside YouTube Music's catalog (game and anime soundtracks). New Videos and Playlists filters; under All, videos and a grid of playlists follow the songs. A video longer than 20 minutes is marked "Whole album in one file".
 - A playlist opens on its own page: Download playlist, or Save to library as a SnyBy playlist that syncs and can be updated from YouTube Music.
