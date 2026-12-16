@@ -257,6 +257,10 @@ final catalogAlbumProvider = FutureProvider.autoDispose
 final catalogArtistProvider = FutureProvider.autoDispose
     .family<ArtistPage, String>((ref, id) => ref.watch(downloadsProvider)!.catalog.artist(id));
 
+/// A YouTube playlist from search ("VLPL…"), its titles cleaned.
+final catalogPlaylistProvider = FutureProvider.autoDispose
+    .family<PlaylistPage, String>((ref, id) => ref.watch(downloadsProvider)!.catalog.playlist(id));
+
 /// Status per catalog source key (search badges).
 final songStatusesProvider =
     StreamProvider.autoDispose<Map<String, SongStatus>>((ref) {

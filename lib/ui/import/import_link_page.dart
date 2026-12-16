@@ -41,7 +41,7 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
   bool? _onThisPhone;
 
   /// Bigger imports download on the PC by default.
-  static const bigImport = 25;
+  static const bigImport = kBigImport;
 
   @override
   void initState() {
