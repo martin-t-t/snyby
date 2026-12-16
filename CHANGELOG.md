@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.8.15 — 16 December 2026
+- Search finds YouTube videos and playlists, for music outside YouTube Music's catalog (game and anime soundtracks). New Videos and Playlists filters; under All, videos and a grid of playlists follow the songs. A video longer than 20 minutes is marked "Whole album in one file".
+- A playlist opens on its own page: Download playlist, or Save to library as a SnyBy playlist that syncs and can be updated from YouTube Music.
+- Titles of uploaded videos are cleaned: "Game OST: Title" gives the title and the album "Game OST", track numbers and [tags] are dropped. Importing a YouTube playlist from a link now keeps uploaded videos too.
+
 ## 0.8.14 — 15 December 2026
 - Music: a History button next to the queue button (player bar, Now playing on the PC and the iPhone) shows the songs played lately, on this device and your others, newest first. Tap one to play it again.
 - Anime › Downloaded: each episode file plays from there (Play), and on the PC opens in another player or shows in its folder.
