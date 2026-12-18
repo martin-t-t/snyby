@@ -1,0 +1,14 @@
+name: scaffold-android
+on: pull_request
+permissions: { contents: read }
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { channel: stable, cache: true }
+      - run: flutter --version
+      - run: flutter create --platforms android --org io.github.snyby --project-name snyby /tmp/x
+      - run: cp /tmp/x/.gitignore /tmp/x/android/root.gitignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: android-template, path: /tmp/x/android, include-hidden-files: true }
