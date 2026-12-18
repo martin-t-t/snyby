@@ -82,8 +82,9 @@ class SecondScreenApp extends StatelessWidget {
       );
 }
 
-/// The whole bottom screen. It is laid out for 480 × 416 (the Thor's
-/// 3.92″ screen in dp) and scaled to whatever display it is on.
+/// The whole bottom screen. It is laid out 480 wide (the Thor's 3.92″
+/// screen in dp is 480 × 416) and as tall as the display's shape asks, so a
+/// display that reports itself upright is filled too, then scaled to it.
 class RemoteScreen extends StatefulWidget {
   const RemoteScreen({super.key, required this.link});
 
@@ -109,8 +110,11 @@ class _RemoteScreenState extends State<RemoteScreen> {
           _at = DateTime.now();
         }));
     // The position moves between two states while playing.
+    // Nothing while SnyBy is in the background (the screen is hidden).
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (_state?.playing ?? false) setState(() {});
+      final shown = WidgetsBinding.instance.lifecycleState !=
+          AppLifecycleState.paused;
+      if (shown && (_state?.playing ?? false)) setState(() {});
     });
     unawaited(widget.link.ready());
   }
@@ -143,14 +147,21 @@ class _RemoteScreenState extends State<RemoteScreen> {
         EpisodePanel(state: s!, position: _position, send: _send),
     };
     return Scaffold(
-      body: Center(
-        child: FittedBox(
-          child: SizedBox.fromSize(
-            size: RemoteScreen.size,
-            child: Padding(padding: const EdgeInsets.all(16), child: body),
+      body: LayoutBuilder(builder: (context, c) {
+        final w = RemoteScreen.size.width;
+        final h = c.hasBoundedHeight && c.maxWidth > 0
+            ? (w * c.maxHeight / c.maxWidth).clamp(360.0, 720.0)
+            : RemoteScreen.size.height;
+        return Center(
+          child: FittedBox(
+            child: SizedBox(
+              width: w,
+              height: h,
+              child: Padding(padding: const EdgeInsets.all(16), child: body),
+            ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 }
