@@ -341,6 +341,12 @@ options › Simulate secondary displays*.
 
 ## Order and milestones
 
+**Changed with the user (2026-12-18): the Thor first.** The order is now
+1 → 2 → 7 → 11–13, with the test APK from CI (`SnyBy-android` artifact,
+debug key), then 3, 4, 5, 6, 8, 9. Done: 1 (#215), 2 and 7 (#216), 11–13
+(the second screen and the buttons). The rest of this section is the
+original order.
+
 1. **0.9.0 "Android":** Tasks 1–10. One PR per task where possible, each green in CI, in this
    order: 1 → 2 → (3, 4, 6 in parallel) → 5 → 7 → 8 → 9 → 10. Release when the user has run the
    phone checklist.

@@ -803,6 +803,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         const CharacterActivator('.'): () => unawaited(_frameStep()),
         const CharacterActivator(','): () => unawaited(_frameStep(back: true)),
         const CharacterActivator('?'): () => setState(() => _help = !_help),
+        // A handheld's buttons (the AYN Thor, 0.9) and game controllers.
+        const SingleActivator(LogicalKeyboardKey.gameButtonA): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonX): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonB): _escape,
+        const SingleActivator(LogicalKeyboardKey.gameButtonLeft1): () =>
+            unawaited(_seekBy(-10)),
+        const SingleActivator(LogicalKeyboardKey.gameButtonRight1): () =>
+            unawaited(_seekBy(10)),
+        const SingleActivator(LogicalKeyboardKey.gameButtonY): _cycleSubtitle,
+        const SingleActivator(LogicalKeyboardKey.gameButtonSelect): _cycleAudio,
+        const SingleActivator(LogicalKeyboardKey.gameButtonStart): () =>
+            unawaited(_nextEpisode()),
       };
 
   /// Mouse or finger down over the video: seek bar drags seek fast.
