@@ -23,6 +23,7 @@ import 'sync/sync_page.dart' show syncPathOf;
 import 'sync/sync_prompts.dart';
 import 'update/update_banner.dart';
 import 'widgets/track_list.dart';
+import 'widgets/focus_ring.dart';
 import 'widgets/uv_widgets.dart';
 import 'widgets/volume_control.dart';
 import 'window_frame.dart';
@@ -155,6 +156,7 @@ class Shell extends ConsumerWidget {
           },
         },
         child: Focus(
+          focusNode: shellFocusNode,
           autofocus: true,
           // A video can fill the window: the sidebar and bars hide, but
           // stay in the tree so the page (and the video) keep their state.
