@@ -133,6 +133,16 @@ class SecondScreen(
         p.dismiss()
     }
 
+    /**
+     * SnyBy went to the background (false) or came back (true): the second
+     * engine stops drawing while its screen is hidden with the app.
+     */
+    fun foreground(on: Boolean) {
+        val e = engine ?: return
+        if (presentation == null) return
+        if (on) e.lifecycleChannel.appIsResumed() else e.lifecycleChannel.appIsPaused()
+    }
+
     fun destroy() {
         hide()
         displays.unregisterDisplayListener(this)

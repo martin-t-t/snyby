@@ -15,6 +15,16 @@ class MainActivity : AudioServiceActivity() {
         secondScreen = SecondScreen(this, flutterEngine)
     }
 
+    override fun onStart() {
+        super.onStart()
+        secondScreen?.foreground(true)
+    }
+
+    override fun onStop() {
+        secondScreen?.foreground(false)
+        super.onStop()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         secondScreen?.destroy()
         secondScreen = null
