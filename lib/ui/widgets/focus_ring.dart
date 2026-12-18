@@ -10,7 +10,7 @@ import '../../app/theme.dart';
 final shellFocusNode =
     FocusNode(debugLabel: 'shell', onKeyEvent: shellIntoThePage);
 
-const _moves = {
+final _moves = {
   LogicalKeyboardKey.arrowUp,
   LogicalKeyboardKey.arrowDown,
   LogicalKeyboardKey.arrowLeft,
