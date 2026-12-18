@@ -13,6 +13,7 @@ import '../core/device_kind.dart';
 import '../core/format_bytes.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
+import '../second_screen/second_screen.dart';
 import 'anime/anime_settings.dart';
 import 'anime/episodes_folder_card.dart';
 import 'downloads/download_settings.dart';
@@ -118,6 +119,18 @@ class SettingsPage extends ConsumerWidget {
               ref.read(animationsSettingProvider.notifier).set(on)),
         ),
       ),
+      // Android with a second display, such as the AYN Thor (0.9).
+      if (ref.watch(secondScreenAvailableProvider).value ?? false)
+        CardRow(
+          label: 'Player on the second screen',
+          sub: 'The bottom screen shows what is playing, with its buttons: '
+              'songs, and episodes while one plays.',
+          trailing: Switch(
+            value: ref.watch(secondScreenSettingProvider),
+            onChanged: (on) => unawaited(
+                ref.read(secondScreenSettingProvider.notifier).set(on)),
+          ),
+        ),
     ]);
     final logs = UvCard(gap: 4, children: [
       const SectionTitle('Logs'),

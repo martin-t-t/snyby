@@ -1,7 +1,22 @@
 package io.github.snyby.snyby
 
 import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
 
 // AudioServiceActivity (audio_service) keeps the Flutter engine shared with
 // the media session, so playback controls outside the app reach the player.
-class MainActivity : AudioServiceActivity()
+class MainActivity : AudioServiceActivity() {
+    private var secondScreen: SecondScreen? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        secondScreen?.destroy()
+        secondScreen = SecondScreen(this, flutterEngine)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        secondScreen?.destroy()
+        secondScreen = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+}

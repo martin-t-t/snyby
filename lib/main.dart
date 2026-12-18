@@ -27,6 +27,7 @@ import 'core/platform_paths.dart';
 import 'data/repo/anime_repository.dart';
 import 'data/repo/episode_repository.dart';
 import 'download/tool_manager.dart';
+import 'second_screen/remote_app.dart';
 import 'ui/setup/database_recovery.dart';
 import 'ui/setup/library_setup.dart';
 import 'ui/window_frame.dart';
@@ -36,6 +37,11 @@ import 'player/media_session/audio_service_bridge.dart';
 import 'player/media_session/media_session_bridge.dart';
 import 'player/media_session/smtc_bridge.dart';
 import 'providers.dart';
+
+/// The second screen's own app (the AYN Thor's bottom screen, 0.9): the
+/// second Flutter engine starts here (`SecondScreen.kt`).
+@pragma('vm:entry-point')
+void secondScreenMain() => runSecondScreen();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

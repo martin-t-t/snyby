@@ -13,6 +13,7 @@ import '../player/media_session/audio_service_bridge.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
+import '../second_screen/second_screen.dart';
 import '../sync/sync_service.dart';
 import 'library/missing_cover_settings.dart' show downloadCoversProvider;
 import 'parts/part_picker.dart';
@@ -116,6 +117,8 @@ class Shell extends ConsumerWidget {
     // Songs downloaded without a cover get one.
     ref.watch(downloadCoversProvider);
     ref.watch(lockScreenCoversProvider);
+    // Android with a second display (the AYN Thor): the player controls.
+    ref.watch(secondScreenProvider);
     // First start: choose a part before anything else.
     if (part == null) return const PartPickerPage();
     final wide = MediaQuery.sizeOf(context).width >= 720;
