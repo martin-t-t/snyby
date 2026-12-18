@@ -82,6 +82,7 @@ void main() {
   test('music: the song, what comes next, its cover', () async {
     bridge.start();
     await player.playTracks(ids);
+    engine.play_.add(true); // the fake engine doesn't start by itself
     await settle();
     final s = sent.last;
     expect(s.mode, RemoteMode.music);
@@ -125,6 +126,7 @@ void main() {
   test('music commands drive the player', () async {
     bridge.start();
     await player.playTracks(ids);
+    engine.play_.add(true);
     await bridge.handle(const RemoteCommand(RemoteAction.next).encode());
     expect(player.state.nowPlaying!.title, 'Beta');
     await bridge.handle(const RemoteCommand(RemoteAction.jump, value: 0).encode());
