@@ -28,11 +28,10 @@ class FocusRing extends StatefulWidget {
   State<FocusRing> createState() => _FocusRingState();
 }
 
-class _FocusRingState extends State<FocusRing>
-    with SingleTickerProviderStateMixin {
+class _FocusRingState extends State<FocusRing> {
   final _key = GlobalKey();
-  late final Ticker _ticker = createTicker((_) => _update());
   bool _keyed = false;
+  bool _watching = false;
   Rect? _rect;
 
   @override
@@ -48,7 +47,7 @@ class _FocusRingState extends State<FocusRing>
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     FocusManager.instance.removeListener(_changed);
-    _ticker.dispose();
+    _watching = false;
     super.dispose();
   }
 
@@ -70,8 +69,11 @@ class _FocusRingState extends State<FocusRing>
     // node that covers everything.
     if (_moves.contains(e.logicalKey) &&
         FocusManager.instance.primaryFocus == shellFocusNode) {
-      shellFocusNode.nextFocus();
-      return true;
+      final first = shellFocusNode.traversalDescendants
+          .where((n) => n.context != null)
+          .firstOrNull;
+      first?.requestFocus();
+      return first != null;
     }
     return false;
   }
@@ -84,20 +86,27 @@ class _FocusRingState extends State<FocusRing>
   }
 
   void _changed() {
+    if (!mounted) return;
     final show = _keyed && FocusManager.instance.primaryFocus != null;
-    if (show && !_ticker.isActive) {
-      // Each frame while shown: the focused control moves when its list
-      // scrolls or the page animates.
-      _ticker.start();
+    if (show && !_watching) {
+      _watching = true;
+      SchedulerBinding.instance
+        ..addPostFrameCallback(_watch)
+        ..ensureVisualUpdate();
     } else if (!show) {
-      if (_ticker.isActive) _ticker.stop();
-      if (_rect != null && mounted) setState(() => _rect = null);
+      _watching = false;
+      if (_rect != null) setState(() => _rect = null);
     }
   }
 
-  void _update() {
+  /// After each frame the app draws anyway (a list scrolls, a page
+  /// animates), the ring follows its control. It never asks for frames by
+  /// itself, only when the control moved.
+  void _watch(Duration _) {
+    if (!mounted || !_watching) return;
     final rect = _focusedRect();
-    if (rect != _rect && mounted) setState(() => _rect = rect);
+    if (rect != _rect) setState(() => _rect = rect);
+    SchedulerBinding.instance.addPostFrameCallback(_watch);
   }
 
   Rect? _focusedRect() {
