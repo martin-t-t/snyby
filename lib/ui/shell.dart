@@ -130,10 +130,11 @@ class Shell extends ConsumerWidget {
     void go(int i) => goSection(context, tabs[i].$1, shell: shell);
     // Music's player shows in Music only: each part is apart (0.7.8).
     final music = part == AppPart.music;
-    if (wide) {
-      void to(AppPart p) => choosePart(context, ref, p);
-      final player = ref.read(playerProvider);
-      return CallbackShortcuts(
+    void to(AppPart p) => choosePart(context, ref, p);
+    final player = ref.read(playerProvider);
+    // The same keys in both layouts: the AYN Thor's screen can be either,
+    // depending on its display density (review, 0.9).
+    Widget keys(Widget body) => CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.digit1, control: true):
               () => to(AppPart.music),
@@ -159,9 +160,13 @@ class Shell extends ConsumerWidget {
           focusNode: shellFocusNode,
           onKeyEvent: shellIntoThePage,
           autofocus: true,
-          // A video can fill the window: the sidebar and bars hide, but
-          // stay in the tree so the page (and the video) keep their state.
-          child: ValueListenableBuilder(
+          child: body,
+        ),
+      );
+    if (wide) {
+      // A video can fill the window: the sidebar and bars hide, but
+      // stay in the tree so the page (and the video) keep their state.
+      return keys(ValueListenableBuilder(
             valueListenable: WindowFrame.immersive,
             builder: (context, immersive, _) => Scaffold(
               backgroundColor: immersive ? Colors.black : null,
@@ -189,11 +194,9 @@ class Shell extends ConsumerWidget {
                     visible: music && !immersive, child: const PlayerBar()),
               ]),
             ),
-          ),
-        ),
-      );
+          ));
     }
-    return ValueListenableBuilder(
+    return keys(ValueListenableBuilder(
       valueListenable: WindowFrame.immersive,
       builder: (context, immersive, _) => Scaffold(
         backgroundColor: immersive ? Colors.black : null,
@@ -240,7 +243,7 @@ class Shell extends ConsumerWidget {
                 ),
               ),
       ),
-    );
+    ));
   }
 }
 

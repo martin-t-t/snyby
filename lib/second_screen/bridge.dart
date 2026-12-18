@@ -30,8 +30,11 @@ class SecondScreenBridge {
     required this.send,
     this.coverPath,
     this.titles,
+    this.onActive,
     this.minGap = const Duration(milliseconds: 250),
-  });
+    this.keepPaused = const Duration(minutes: 2),
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   final PlayerService player;
 
@@ -44,6 +47,14 @@ class SecondScreenBridge {
   /// Titles for queued songs the player has not loaded yet.
   final Future<Map<String, String>> Function(List<String> ids)? titles;
   final Duration minGap;
+
+  /// The second screen is wanted (true) or not (false): only while
+  /// something plays, an episode is open, or for [keepPaused] after a
+  /// pause. The rest of the time the bottom screen stays the user's (the
+  /// AYN launcher, another app).
+  final void Function(bool active)? onActive;
+  final Duration keepPaused;
+  final DateTime Function() _now;
 
   static const upNextCount = 5;
 
@@ -60,6 +71,9 @@ class SecondScreenBridge {
   DateTime? _lastSent;
   String? _lastState;
   bool _closed = false;
+  bool? _active;
+  DateTime? _pausedAt;
+  Timer? _idleTimer;
 
   void start() {
     current = this;
@@ -106,6 +120,11 @@ class SecondScreenBridge {
     if (_closed) return;
     _lastSent = DateTime.now();
     final s = state;
+    final active = _isActive(s);
+    if (active != _active) {
+      _active = active;
+      onActive?.call(active);
+    }
     final encoded = s.encode();
     if (encoded == _lastState) return;
     _lastState = encoded;
@@ -114,6 +133,29 @@ class SecondScreenBridge {
     } on Object catch (e) {
       _log.fine('second screen did not take the state: $e');
     }
+  }
+
+  /// Whether the second screen is wanted with [s] on it.
+  bool _isActive(RemoteState s) {
+    if (s.mode == RemoteMode.idle) {
+      _pausedAt = null;
+      return false;
+    }
+    if (s.mode == RemoteMode.episode || s.playing) {
+      _pausedAt = null;
+      _idleTimer?.cancel();
+      _idleTimer = null;
+      return true;
+    }
+    final now = _now();
+    final since = _pausedAt ??= now;
+    final left = keepPaused - now.difference(since);
+    if (left <= Duration.zero) return false;
+    _idleTimer ??= Timer(left, () {
+      _idleTimer = null;
+      changed();
+    });
+    return true;
   }
 
   /// What the second screen shows now.
@@ -228,6 +270,7 @@ class SecondScreenBridge {
   Future<void> dispose() async {
     _closed = true;
     _timer?.cancel();
+    _idleTimer?.cancel();
     player.volume.removeListener(changed);
     await _episodeSub?.cancel();
     for (final s in _subs) {
