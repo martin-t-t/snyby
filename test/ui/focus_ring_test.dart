@@ -46,6 +46,7 @@ void main() {
     await tester.pumpWidget(app(Scaffold(
       body: Focus(
         focusNode: shellFocusNode,
+        onKeyEvent: shellIntoThePage,
         autofocus: true,
         child: Column(children: [
           TextButton(onPressed: () {}, child: const Text('First')),

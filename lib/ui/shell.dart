@@ -157,6 +157,7 @@ class Shell extends ConsumerWidget {
         },
         child: Focus(
           focusNode: shellFocusNode,
+          onKeyEvent: shellIntoThePage,
           autofocus: true,
           // A video can fill the window: the sidebar and bars hide, but
           // stay in the tree so the page (and the video) keep their state.

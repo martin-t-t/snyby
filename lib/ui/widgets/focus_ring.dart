@@ -7,7 +7,31 @@ import '../../app/theme.dart';
 
 /// The shell's own focus, which holds the app-wide shortcuts. It covers the
 /// whole window, so a D-pad press there moves into the page (0.9).
-final shellFocusNode = FocusNode(debugLabel: 'shell');
+final shellFocusNode =
+    FocusNode(debugLabel: 'shell', onKeyEvent: shellIntoThePage);
+
+const _moves = {
+  LogicalKeyboardKey.arrowUp,
+  LogicalKeyboardKey.arrowDown,
+  LogicalKeyboardKey.arrowLeft,
+  LogicalKeyboardKey.arrowRight,
+};
+
+/// The shell itself has the focus (nothing in the page has it yet): an
+/// arrow goes to the first control, as there is no "next in a direction"
+/// from a node that covers everything.
+KeyEventResult shellIntoThePage(FocusNode node, KeyEvent e) {
+  if (e is! KeyDownEvent ||
+      !_moves.contains(e.logicalKey) ||
+      FocusManager.instance.primaryFocus != node) {
+    return KeyEventResult.ignored;
+  }
+  final first =
+      node.traversalDescendants.where((n) => n.context != null).firstOrNull;
+  if (first == null) return KeyEventResult.ignored;
+  first.requestFocus();
+  return KeyEventResult.handled;
+}
 
 /// Shows where the focus is while the app is driven with keys: a D-pad and
 /// buttons (the AYN Thor, a game controller) or a keyboard (0.9).
@@ -51,29 +75,11 @@ class _FocusRingState extends State<FocusRing> {
     super.dispose();
   }
 
-  static final _moves = {
-    LogicalKeyboardKey.arrowUp,
-    LogicalKeyboardKey.arrowDown,
-    LogicalKeyboardKey.arrowLeft,
-    LogicalKeyboardKey.arrowRight,
-  };
-
   bool _onKey(KeyEvent e) {
     if (e is! KeyDownEvent) return false;
     if (!_keyed) {
       _keyed = true;
       _changed();
-    }
-    // From the shell itself (nothing in the page has the focus yet), the
-    // D-pad goes into the page: there is no "next" in a direction from a
-    // node that covers everything.
-    if (_moves.contains(e.logicalKey) &&
-        FocusManager.instance.primaryFocus == shellFocusNode) {
-      final first = shellFocusNode.traversalDescendants
-          .where((n) => n.context != null)
-          .firstOrNull;
-      first?.requestFocus();
-      return first != null;
     }
     return false;
   }
