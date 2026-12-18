@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../providers.dart';
 import '../../sync/pairing.dart';
 import '../../sync/sync_service.dart';
@@ -19,7 +19,7 @@ final _log = Logger('sync.pairing');
 
 enum PairMode { show, enter, scan }
 
-bool get _canScan => Platform.isIOS || Platform.isAndroid;
+bool get _canScan => DeviceKind.isPhone;
 
 /// Pairing (spec §4.4, decision D4). One device shows a QR code and a typed
 /// code; the other scans or types it. Both then show the same 6-digit

@@ -8,6 +8,7 @@ import 'package:dtorrent_task_v2/dtorrent_task_v2.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/device_kind.dart';
 import 'aria2.dart';
 import 'tracker_announce.dart';
 
@@ -296,7 +297,7 @@ Uint8List infoDictOf(Uint8List b) {
 
 /// Shown on a download row when no peer answers on this iPhone.
 const noPeersNote =
-    'no peers found on this iPhone network yet — let your PC download it';
+    'no peers found on this network yet — let your PC download it';
 
 /// The trackers to ask besides the torrent's own [announces] (which the
 /// engine asks by itself): the magnet's, then the public ones, each once.
@@ -526,7 +527,7 @@ class _TorrentJob extends _Job {
           _announcer?.stop();
           _log.info('${model.name}: the engine did not start in '
               '${startTimeout.inSeconds} s');
-          _error ??= 'The torrent did not start on this iPhone within '
+          _error ??= 'The torrent did not start on ${DeviceKind.here} within '
               '${startTimeout.inSeconds} s. Try again, or let your PC '
               'download it.';
         })
@@ -717,7 +718,7 @@ class _TorrentJob extends _Job {
     final known = task.allPeersNumber;
     return known == 0
         ? '$noPeersNote · $asked'
-        : '$known peers found but none answers on this iPhone network — '
+        : '$known peers found but none answers on this network — '
             'let your PC download it · $asked';
   }
 

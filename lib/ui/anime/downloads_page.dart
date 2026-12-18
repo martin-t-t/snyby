@@ -8,6 +8,7 @@ import '../../anime/anime_downloads.dart';
 import '../../anime/anime_links.dart';
 import '../../anime/anime_providers.dart';
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../core/format_bytes.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
@@ -70,10 +71,10 @@ class AnimeDownloadsPage extends ConsumerWidget {
                 child: MutedText(torrents == null
                     ? 'Your PC downloads these when SnyBy runs there; '
                         'episodes stay on the PC.'
-                    : 'Episodes you ask for here download on this iPhone '
-                        'while SnyBy is open (Settings › Anime). The phone '
-                        'and computer buttons move one between the iPhone '
-                        'and your PC.'),
+                    : 'Episodes you ask for here download on '
+                        '${DeviceKind.here} while SnyBy is open (Settings › '
+                        'Anime). The phone and computer buttons move one '
+                        'between the ${DeviceKind.noun} and your PC.'),
               ),
             if (requests.isEmpty)
               const MutedText('Add a link, or click Download on an episode '
@@ -148,7 +149,7 @@ class _RequestRow extends ConsumerWidget {
       RequestState.waiting => Platform.isWindows
           ? 'waiting for a free slot'
           : mine
-              ? 'waiting to start on this iPhone'
+              ? 'waiting to start on ${DeviceKind.here}'
               : 'waiting for your PC',
       RequestState.downloading => [
           if (l?.seeding ?? false)
@@ -165,7 +166,7 @@ class _RequestRow extends ConsumerWidget {
             '${l.status.connections} peers',
           ],
           if (!Platform.isWindows && r.runBy != null && !mine) 'on your PC',
-          if (phone && mine) 'on this iPhone',
+          if (phone && mine) 'on ${DeviceKind.here}',
         ].join(' · '),
       RequestState.done => 'done',
       RequestState.failed => 'failed · ${r.error ?? 'unknown error'}',

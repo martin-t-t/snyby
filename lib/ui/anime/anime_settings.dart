@@ -11,6 +11,7 @@ import '../../anime/anime_providers.dart';
 import '../../anime/aria2.dart';
 import '../../anime/anime_service.dart';
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
@@ -63,10 +64,11 @@ class AnimeSettingsCard extends ConsumerWidget {
                 'anilist.co', '/user/${Uri.encodeComponent(user)}/animelist'))),
           ),
       ],
-      if (Platform.isIOS && ref.watch(animeTorrentsProvider) != null)
+      if (DeviceKind.isPhone && ref.watch(animeTorrentsProvider) != null)
         CardRow(
-          label: 'Download on this iPhone',
-          sub: 'On: the episodes you ask for here download on the iPhone, '
+          label: 'Download on ${DeviceKind.here}',
+          sub: 'On: the episodes you ask for here download on the '
+              '${DeviceKind.noun}, '
               'while SnyBy is open, and it shares parts of them with other '
               'people as it downloads. Off: your PC downloads them.',
           trailing: Switch(

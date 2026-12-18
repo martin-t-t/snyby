@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
+import '../../core/device_kind.dart';
 import '../../core/format_bytes.dart';
 import '../../core/ids.dart';
 import '../../download/downloads.dart';
@@ -384,7 +385,7 @@ Future<void> showAddTo(
   final where = !d.canDownload
       ? 'Your PC downloads it next time it is on, in its own quality.'
       : d.mobile
-          ? 'Downloads on this iPhone while SnyBy is open. Songs it cannot '
+          ? 'Downloads on ${DeviceKind.here} while SnyBy is open. Songs it cannot '
               'get, or does not keep, are left to your PC.'
           : 'Downloads on this PC in $q.';
   final heading = title ??

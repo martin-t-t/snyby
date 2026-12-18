@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../app/theme.dart';
+import '../core/device_kind.dart';
 
 final _log = Logger('window');
 
@@ -46,8 +46,8 @@ class WindowFrame extends StatelessWidget {
 
   static Future<void> _setFullscreen(bool on) async {
     if (fullscreen.value == on) return;
-    // The iPhone: landscape, without the status bar (0.7.8).
-    if (Platform.isIOS) {
+    // Phones: landscape, without the status bar (0.7.8).
+    if (DeviceKind.isPhone) {
       await SystemChrome.setEnabledSystemUIMode(
           on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(on

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../catalog/ytmusic.dart';
+import '../core/device_kind.dart';
 import '../core/hlc.dart';
 import '../core/logging.dart';
 import '../core/platform_paths.dart';
@@ -144,7 +145,7 @@ class AppServices {
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
     // iPhone: songs the Music library has play from there, not downloaded.
-    final deviceLibrary = Platform.isIOS
+    final deviceLibrary = DeviceKind.isApple
         ? DeviceLibrary(db: db, repo: repo, music: IosMusicLibrary())
         : null;
     final playback = deviceLibrary == null
@@ -183,7 +184,8 @@ class AppServices {
     final downloads = Platform.isWindows
         ? Downloads.windows(
             repo: repo, importer: importer, appSupport: paths.appSupport)
-        : Platform.isIOS
+        // Phones (iPhone, Android) download by themselves (Android: 0.9).
+        : DeviceKind.isPhone
             ? Downloads.iphone(
                 repo: repo,
                 importer: importer,

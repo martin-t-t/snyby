@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 
+import '../../core/device_kind.dart';
 import '../../core/ids.dart';
 import '../db/database.dart';
 
@@ -31,7 +32,13 @@ class DeviceIdentity {
     var name = await get('device_name');
     if (name == null) {
       await put('device_name',
-          defaultName ?? (Platform.isIOS ? 'iPhone' : Platform.localHostname));
+          defaultName ??
+              (DeviceKind.isApple
+                  ? 'iPhone'
+                  // Android's host name is "localhost".
+                  : DeviceKind.isAndroid
+                      ? 'Android'
+                      : Platform.localHostname));
       name = (await get('device_name'))!;
     }
     return DeviceIdentity(id, name);
