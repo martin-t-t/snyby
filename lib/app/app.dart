@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,8 +34,17 @@ class _SnyByAppState extends State<SnyByApp> {
       routerConfig: _router,
       // SnyBy's own title bar on Windows (nothing elsewhere), and the
       // focus ring for D-pads and keyboards (0.9).
-      builder: (context, child) =>
-          WindowFrame(child: FocusRing(child: child!)),
+      builder: (context, child) => WindowFrame(
+          child: FocusRing(
+              child: CallbackShortcuts(bindings: {
+        // A handheld's B (the AYN Thor, a game controller) goes back, as
+        // Android's back does: Flutter keeps the key, so Android never
+        // turns it into "back" itself. Nothing at a part's first page: B
+        // does not quit SnyBy. A page's own B (the episode player) wins.
+        const SingleActivator(LogicalKeyboardKey.gameButtonB): () {
+          if (_router.canPop()) unawaited(_router.routerDelegate.popRoute());
+        },
+      }, child: child!))),
     );
   }
 }

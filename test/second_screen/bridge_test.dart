@@ -93,6 +93,35 @@ void main() {
     expect(s.coverPath, '/covers/Alpha.img');
   });
 
+  test('the bottom screen is used only while something plays', () async {
+    final active = <bool>[];
+    var now = DateTime(2026, 12, 18, 20);
+    final b = SecondScreenBridge(
+      player: player,
+      send: (s) async {},
+      onActive: active.add,
+      minGap: Duration.zero,
+      keepPaused: const Duration(milliseconds: 40),
+      now: () => now,
+    )..start();
+    await settle();
+    expect(active, [false]); // nothing loaded: the screen stays the user's
+    await player.playTracks(ids);
+    engine.play_.add(true);
+    await settle();
+    expect(active, [false, true]);
+    engine.play_.add(false); // paused: kept a while
+    await settle();
+    expect(active, [false, true]);
+    now = now.add(const Duration(minutes: 1));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(active, [false, true, false]);
+    engine.play_.add(true); // playing again: back
+    await settle();
+    expect(active, [false, true, false, true]);
+    await b.dispose();
+  });
+
   test('the same state is sent once', () async {
     bridge.start();
     await player.playTracks(ids);

@@ -66,10 +66,30 @@ class SecondScreen(
         displays.registerDisplayListener(this, handler)
     }
 
-    /** The first display that is not the main screen and takes a presentation. */
-    private fun target(): Display? =
-        displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+    /** The display SnyBy itself is on (the AYN menu can move it to the bottom screen). */
+    @Suppress("DEPRECATION")
+    private fun ownDisplay(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.display?.displayId ?: Display.DEFAULT_DISPLAY
+        } else {
+            activity.windowManager.defaultDisplay.displayId
+        }
+
+    /**
+     * A display that takes a presentation, is on, is not private, and is not
+     * the one SnyBy is on: the controls never cover SnyBy itself.
+     */
+    private fun target(): Display? {
+        val own = ownDisplay()
+        return displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { usable(it, own) }
+    }
+
+    private fun usable(d: Display, own: Int): Boolean =
+        d.isValid &&
+            d.displayId != own &&
+            d.state == Display.STATE_ON &&
+            d.flags and Display.FLAG_PRIVATE == 0
 
     private fun secondEngine(): FlutterEngine {
         engine?.let { return it }
@@ -133,7 +153,17 @@ class SecondScreen(
         channel.invokeMethod("displays", null)
     }
 
-    override fun onDisplayChanged(displayId: Int) {}
+    /**
+     * A display changed: turned off, its mode changed in the AYN menu, or
+     * SnyBy moved. Android dismisses a presentation whose display changes
+     * size; the controls go where they may, and come back once they can.
+     */
+    override fun onDisplayChanged(displayId: Int) {
+        val shown = presentation?.display
+        if (shown != null && !usable(shown, ownDisplay())) hide()
+        if (wanted && presentation == null) show()
+        channel.invokeMethod("displays", null)
+    }
 }
 
 /** The second engine's view, full screen on the second display. */

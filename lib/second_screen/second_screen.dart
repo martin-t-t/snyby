@@ -114,7 +114,12 @@ final secondScreenProvider = Provider<void>((ref) {
     unawaited(SecondScreenChannel.hide());
     return;
   }
-  if (ref.watch(secondScreenAvailableProvider).value != true) return;
+  // The value only: a display change re-asks, and the controls must not
+  // blink while it does.
+  if (ref.watch(secondScreenAvailableProvider.select((a) => a.value)) !=
+      true) {
+    return;
+  }
   final player = ref.watch(playerProvider);
   final repo = ref.watch(repoProvider);
   final cache = ref.watch(coverCacheProvider);
@@ -134,6 +139,9 @@ final secondScreenProvider = Provider<void>((ref) {
           albumKey: CoverCache.albumKey(t.album, t.albumArtist, t.artist));
       return thumb?.path;
     },
+    // On the bottom screen only while something plays (review, 0.9).
+    onActive: (on) =>
+        unawaited(on ? SecondScreenChannel.show() : SecondScreenChannel.hide()),
     titles: (ids) async => {
       for (final e in (await repo.tracksByIds(ids)).entries)
         e.key: e.value.title,
@@ -142,7 +150,6 @@ final secondScreenProvider = Provider<void>((ref) {
   SecondScreenChannel.onCommand = bridge.handle;
   SecondScreenChannel.onReady = bridge.resend;
   bridge.start();
-  unawaited(SecondScreenChannel.show());
   ref.onDispose(() {
     SecondScreenChannel.onCommand = null;
     SecondScreenChannel.onReady = null;
