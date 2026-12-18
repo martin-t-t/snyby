@@ -3,6 +3,12 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.0 — 18 December 2026
+- SnyBy on Android: phones and the AYN Thor. It works like the iPhone: your library syncs from the PC, songs and episodes download to the device, torrents run while the app is open, and the notification controls the music.
+- AYN Thor: the bottom screen shows the player (cover, position, previous / play / next, volume, shuffle, repeat, up next; for an episode, ±10 s, audio, subtitles and next episode) while something plays, and leaves the screen to you otherwise. Settings › Appearance › Player on the second screen turns it off.
+- Buttons and D-pad: the D-pad moves through the app with a pink focus ring (a tap hides it), A opens, B goes back. In Music, X plays or pauses, L1 / R1 change song, Y and Start open Now playing. In an episode, A or X plays or pauses, L1 / R1 seek 10 s, Y changes subtitles, Select the audio, Start goes to the next episode. Arrow keys and Enter work the same with a keyboard on the PC.
+- Android updates from the app: each release has a signed APK; SnyBy downloads it, checks it, and Android asks you to install it.
+
 ## 0.8.16 — 16 December 2026
 - Play history: a song you pick plays inside the current queue, right after the playing song, and the queue goes on after it; it no longer replaces the queue. With nothing queued it starts one.
 
