@@ -1,5 +1,7 @@
 package io.github.snyby.snyby
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 
-class MainActivity : FlutterActivity()
+// AudioServiceActivity (audio_service) keeps the Flutter engine shared with
+// the media session, so playback controls outside the app reach the player.
+class MainActivity : AudioServiceActivity()
