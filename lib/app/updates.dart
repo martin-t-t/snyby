@@ -78,6 +78,26 @@ class UpdateException implements Exception {
   String toString() => message;
 }
 
+/// What an update installs on this device.
+enum UpdatePackage {
+  /// Windows: `SnyBy-setup-<version>.exe`, run silently.
+  windowsSetup(r'^SnyBy-setup-[\w.+-]+\.exe$'),
+
+  /// Android (0.9): `SnyBy-<version>-android.apk`, handed to Android's
+  /// installer, which asks the user to confirm.
+  androidApk(r'^SnyBy-[\w.+-]+-android\.apk$');
+
+  const UpdatePackage(this.pattern);
+
+  /// The release asset's name.
+  final String pattern;
+
+  bool matches(String name) => RegExp(pattern).hasMatch(name);
+}
+
+/// Hands a downloaded, checked APK to Android's installer.
+typedef PackageInstaller = Future<void> Function(String path);
+
 /// Starts a program and does not wait for it.
 typedef Launcher = Future<void> Function(String exe, List<String> args);
 
@@ -98,6 +118,8 @@ class UpdateService {
     String current = appVersion,
     Uri? api,
     this.launch = _launchDetached,
+    this.package = UpdatePackage.windowsSetup,
+    this.installPackage,
     DateTime Function()? now,
   })  : current = AppVersion.tryParse(current) ?? const AppVersion(0, 0, 0),
         api = api ?? Uri.https('api.github.com', '/repos/martin-t-t/snyby/releases/latest'),
@@ -116,6 +138,13 @@ class UpdateService {
   final AppVersion current;
   final Uri api;
   final Launcher launch;
+
+  /// The asset this device installs.
+  final UpdatePackage package;
+
+  /// Android: gives the APK to the system installer ([package] is
+  /// [UpdatePackage.androidApk]).
+  final PackageInstaller? installPackage;
   final DateTime Function() _now;
 
   static const autoKey = 'update_check_auto';
@@ -225,7 +254,7 @@ class UpdateService {
         .toList();
     Map<String, dynamic>? asset(bool Function(String) test) =>
         assets.where((a) => test(a['name'] as String? ?? '')).firstOrNull;
-    final setup = asset((n) => RegExp(r'^SnyBy-setup-[\w.+-]+\.exe$').hasMatch(n));
+    final setup = asset(package.matches);
     final sums = asset((n) => n == 'SHA256SUMS.txt');
     Uri? url(Map<String, dynamic>? a) => a == null
         ? null
@@ -309,6 +338,16 @@ class UpdateService {
       if (expected != hash) {
         throw const UpdateException(
             'The download does not match the release checksum.');
+      }
+      if (package == UpdatePackage.androidApk) {
+        // Android's installer asks, then replaces this SnyBy (and stops
+        // it): nothing to quit here. The APK stays until the next start.
+        final installer = installPackage;
+        if (installer == null) {
+          throw const UpdateException('This copy of SnyBy updates by download.');
+        }
+        await installer(setup.path);
+        return;
       }
       // The setup waits for this SnyBy to have quit (/WAITPID) before it
       // replaces files: SnyBy still closing held them, and a silent setup

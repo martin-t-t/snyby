@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../app/updates.dart';
+import '../../core/device_kind.dart';
 import '../../core/version.dart';
 import '../../providers.dart';
 import '../whats_new.dart';
@@ -114,9 +115,13 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                 MutedText(
                     p == null
                         ? canInstall
-                            ? 'You have $appVersion. Installing takes a few '
-                                'seconds, then SnyBy restarts with your queue '
-                                'as it was.'
+                            ? DeviceKind.isAndroid
+                                ? 'You have $appVersion. Android asks you to '
+                                    'confirm, then the new SnyBy replaces '
+                                    'this one.'
+                                : 'You have $appVersion. Installing takes a '
+                                    'few seconds, then SnyBy restarts with '
+                                    'your queue as it was.'
                             : 'You have $appVersion. Download the new version '
                                 'from its release page.'
                         : p.$2 == null

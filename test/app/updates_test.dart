@@ -31,6 +31,11 @@ Map<String, Object> release(String tag,
               'https://github.com/martin-t-t/snyby/releases/download/$tag/SnyBy-setup-0.5.1.exe',
         },
         {
+          'name': 'SnyBy-0.5.1-android.apk',
+          'browser_download_url':
+              'https://github.com/martin-t-t/snyby/releases/download/$tag/SnyBy-0.5.1-android.apk',
+        },
+        {
           'name': 'SHA256SUMS.txt',
           'browser_download_url':
               'https://github.com/martin-t-t/snyby/releases/download/$tag/SHA256SUMS.txt',
@@ -41,7 +46,8 @@ Map<String, Object> release(String tag,
 /// GitHub as the update check sees it.
 class FakeGitHub implements Fetcher {
   FakeGitHub(this.latest)
-      : sums = '$_setupSha  SnyBy-setup-0.5.1.exe\n${'a' * 64}  SnyBy.ipa\n';
+      : sums = '$_setupSha  SnyBy-setup-0.5.1.exe\n${'a' * 64}  SnyBy.ipa\n'
+            '$_setupSha  SnyBy-0.5.1-android.apk\n';
   Map<String, Object> latest;
   String sums;
   bool offline = false;
@@ -242,6 +248,72 @@ void main() {
     final r = release('v0.5.1')..['html_url'] = 'file:///C:/x.exe';
     github.latest = r;
     expect((await service().check())!.pageUrl.toString(), fallback);
+  });
+
+  group('Android (0.9)', () {
+    late List<String> handed;
+
+    UpdateService android({PackageInstaller? installer}) => UpdateService(
+          repo: repo,
+          fetcher: github,
+          tempRoot: tmp,
+          installed: true,
+          current: '0.5.0+6',
+          now: () => now,
+          launch: (exe, args) async => launched.add((exe, args)),
+          quit: () async => quits++,
+          package: UpdatePackage.androidApk,
+          installPackage: installer ?? (path) async => handed.add(path),
+        );
+
+    setUp(() => handed = []);
+
+    test('the APK is the update, not the Windows setup', () async {
+      final u = (await android().check())!;
+      expect(u.setupName, 'SnyBy-0.5.1-android.apk');
+      expect(u.installable, isTrue);
+      final w = (await service().check())!;
+      expect(w.setupName, 'SnyBy-setup-0.5.1.exe');
+    });
+
+    test('install: checked, handed to Android, nothing quits or launches',
+        () async {
+      final s = android();
+      final u = (await s.check())!;
+      await s.install(u);
+      expect(handed.single, endsWith('SnyBy-0.5.1-android.apk'));
+      expect(File(handed.single).readAsBytesSync(), _setupBytes);
+      expect(launched, isEmpty);
+      expect(quits, 0);
+    });
+
+    test('a wrong checksum is refused before Android sees it', () async {
+      github.sums = '${'b' * 64}  SnyBy-0.5.1-android.apk\n';
+      final s = android();
+      final u = (await s.check())!;
+      await expectLater(s.install(u), throwsA(isA<UpdateException>()));
+      expect(handed, isEmpty);
+    });
+
+    test('Android asking for the permission first: an error, nothing left',
+        () async {
+      final s = android(
+          installer: (_) async =>
+              throw const UpdateException('Allow SnyBy to install apps'));
+      final u = (await s.check())!;
+      await expectLater(s.install(u), throwsA(isA<UpdateException>()));
+      expect(tmp.listSync(), isEmpty);
+    });
+
+    test('a release without an APK: nothing to install here', () async {
+      github.latest = release('v0.5.1')
+        ..['assets'] = [
+          for (final a in release('v0.5.1')['assets']! as List)
+            if (!(a as Map)['name'].toString().endsWith('.apk')) a,
+        ];
+      final u = (await android().check())!;
+      expect(u.installable, isFalse);
+    });
   });
 
   test('install: checked against SHA256SUMS, started silently, then quits',

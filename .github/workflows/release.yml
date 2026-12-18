@@ -74,8 +74,57 @@ jobs:
           zip -qry SnyBy.ipa Payload
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: SnyBy-ios, path: SnyBy.ipa }
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The release key, from the repository's secrets. Without it the
+      # release has no APK: a debug-signed one could never update an
+      # installed SnyBy (Android refuses another key).
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No Android signing key in the repository secrets: this release has no APK"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > android/snyby-release.jks
+          printf 'storeFile=snyby-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.signed == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - if: steps.key.outputs.signed == 'true'
+        name: Build the signed APK
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          dart run build_runner build --delete-conflicting-outputs
+          # arm64 only: the AYN Thor and current phones.
+          flutter build apk --release --target-platform android-arm64
+          version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          cp build/app/outputs/flutter-apk/app-release.apk "SnyBy-$version-android.apk"
+          # Signed with the release key, not the debug one.
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "SnyBy-$version-android.apk" \
+            | tee certs.txt
+          if grep -q "CN=Android Debug" certs.txt; then
+            echo "::error::The APK is signed with the debug key"
+            exit 1
+          fi
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: SnyBy-android, path: 'SnyBy-*-android.apk' }
   publish:
-    needs: [windows, ios]
+    needs: [windows, ios, android]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -106,7 +155,8 @@ jobs:
             --download-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/SnyBy.ipa" \
             --notes notes.md $( [ -f previous.json ] && echo --previous previous.json ) \
             --out apps.json
-      - run: sha256sum SnyBy-windows.zip SnyBy-setup-*.exe SnyBy.ipa > SHA256SUMS.txt
+      # The APK only when the release key was there (see the android job).
+      - run: sha256sum SnyBy-windows.zip SnyBy-setup-*.exe SnyBy.ipa $(ls SnyBy-*-android.apk 2>/dev/null) > SHA256SUMS.txt
       # Only the highest version is "latest": a hotfix tagged on an older
       # line (v0.8.2 after v0.9.0) must not become the release the app's
       # update check and SideStore (releases/latest) offer.
@@ -130,5 +180,6 @@ jobs:
             SnyBy-windows.zip
             SnyBy-setup-*.exe
             SnyBy.ipa
+            SnyBy-*-android.apk
             apps.json
             SHA256SUMS.txt
