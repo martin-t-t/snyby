@@ -24,6 +24,8 @@ import '../../app/theme.dart';
 import '../../core/device_kind.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
+import '../../second_screen/bridge.dart';
+import '../../second_screen/remote_state.dart';
 import '../window_frame.dart';
 import '../../anime/episode_copy.dart';
 import 'player_menu.dart';
@@ -71,7 +73,8 @@ class _EpisodePlayer extends mk.Player {
   Future<void> seek(Duration duration) => seeker.seek(duration);
 }
 
-class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
+class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
+    implements EpisodeRemote {
   _EpisodePlayer? _player;
   VideoController? _video;
   late final PositionSaver _saver;
@@ -102,6 +105,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   final _menuTick = ValueNotifier<int>(0);
   void _menuChanged() {
     if (mounted) _menuTick.value++;
+    _remoteChanged();
   }
 
   /// Built once: new ones on each build made the video and its controls
@@ -141,7 +145,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     WindowFrame.fullscreen.addListener(_fullscreenChanged);
     ref.listenManual(
         animeShowProvider(_id).select((s) => s.value?.title ?? ''),
-        (_, t) => _title.value = t,
+        (_, t) {
+          _title.value = t;
+          _remoteChanged();
+        },
         fireImmediately: true);
     unawaited(_openSafely());
   }
@@ -259,6 +266,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     // The tracks come with the file's header, before its first picture:
     // the episode plays once they are chosen.
     final tracksChosen = Completer<void>();
+    // The AYN Thor's bottom screen shows this episode's controls.
+    SecondScreenBridge.current?.episode = this;
     _subs
       // The menu follows the tracks mpv finds and the ones it plays; only
       // the menu is rebuilt, never the page (and the video in it).
@@ -284,6 +293,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         if (!tracksChosen.isCompleted) tracksChosen.complete();
       }))
       ..add(player.stream.position.listen((p) {
+        _remoteChanged();
         final len = player.state.duration;
         _saver.onPosition(p, len);
       }))
@@ -291,6 +301,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         _menuChanged();
         if (!playing) unawaited(_saver.flush());
       }))
+      ..add(player.stream.duration.listen((_) => _remoteChanged()))
       ..add(player.stream.completed.listen((done) {
         if (done) unawaited(_finish());
       }));
@@ -468,6 +479,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     _osdTimer?.cancel();
     _seekSave?.cancel();
     _flash.dispose();
+    final bridge = SecondScreenBridge.current;
+    if (bridge != null && identical(bridge.episode, this)) bridge.episode = null;
+    unawaited(_remoteChanges.close());
     _title.dispose();
     _menuTick.dispose();
     _firstItemFocus.dispose();
@@ -670,6 +684,81 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     }
   }
 
+  // ---- The second screen (the AYN Thor's bottom screen, 0.9) ----------
+
+  final _remoteChanges = StreamController<void>.broadcast();
+
+  void _remoteChanged() {
+    if (!_remoteChanges.isClosed) _remoteChanges.add(null);
+  }
+
+  @override
+  Stream<void> get remoteChanges => _remoteChanges.stream;
+
+  @override
+  RemoteState get remoteState {
+    final s = _player?.state;
+    return RemoteState(
+      mode: RemoteMode.episode,
+      title: 'Episode ${widget.episode}',
+      subtitle: _title.value,
+      position: s?.position ?? Duration.zero,
+      duration: s?.duration ?? Duration.zero,
+      playing: s?.playing ?? false,
+      audio: [
+        if (s != null)
+          for (final t in s.tracks.audio)
+            if (_real(t.id))
+              RemoteOption(t.id, _trackLabel(t.title, t.language, t.id),
+                  selected: s.track.audio.id == t.id),
+      ],
+      subtitles: [
+        RemoteOption('no', 'Off', selected: s?.track.subtitle.id == 'no'),
+        if (s != null)
+          for (final t in s.tracks.subtitle)
+            if (_real(t.id))
+              RemoteOption(t.id, _trackLabel(t.title, t.language, t.id),
+                  selected: s.track.subtitle.id == t.id),
+      ],
+      hasNext: _hasNext,
+    );
+  }
+
+  @override
+  Future<void> remoteCommand(RemoteCommand c) async {
+    final p = _player;
+    if (p == null || _closing) return;
+    switch (c.action) {
+      case RemoteAction.playPause:
+        await p.playOrPause();
+      case RemoteAction.seek:
+        final ms = c.value;
+        if (ms != null) await p.seek(Duration(milliseconds: ms.toInt()));
+      case RemoteAction.seekBy:
+        await _seekBy(c.value?.toInt() ?? 0);
+      case RemoteAction.audio:
+        final t =
+            p.state.tracks.audio.where((x) => x.id == c.option).firstOrNull;
+        if (t != null) await _chooseAudio(t);
+      case RemoteAction.subtitle:
+        final t = c.option == 'no'
+            ? mk.SubtitleTrack.no()
+            : p.state.tracks.subtitle
+                .where((x) => x.id == c.option)
+                .firstOrNull;
+        if (t != null) await _chooseSubtitle(t);
+      case RemoteAction.nextEpisode:
+        await _nextEpisode();
+      case RemoteAction.previous:
+      case RemoteAction.next:
+      case RemoteAction.jump:
+      case RemoteAction.volume:
+      case RemoteAction.shuffle:
+      case RemoteAction.repeat:
+        return; // music only
+    }
+  }
+
   // ---- The page --------------------------------------------------------
 
   Map<ShortcutActivator, VoidCallback> _keys() => {
@@ -714,6 +803,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         const CharacterActivator('.'): () => unawaited(_frameStep()),
         const CharacterActivator(','): () => unawaited(_frameStep(back: true)),
         const CharacterActivator('?'): () => setState(() => _help = !_help),
+        // A handheld's buttons (the AYN Thor, 0.9) and game controllers.
+        const SingleActivator(LogicalKeyboardKey.gameButtonA): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonX): () =>
+            unawaited(_player?.playOrPause()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonB): _escape,
+        const SingleActivator(LogicalKeyboardKey.gameButtonLeft1): () =>
+            unawaited(_seekBy(-10)),
+        const SingleActivator(LogicalKeyboardKey.gameButtonRight1): () =>
+            unawaited(_seekBy(10)),
+        const SingleActivator(LogicalKeyboardKey.gameButtonY): _cycleSubtitle,
+        const SingleActivator(LogicalKeyboardKey.gameButtonSelect): _cycleAudio,
+        const SingleActivator(LogicalKeyboardKey.gameButtonStart): () =>
+            unawaited(_nextEpisode()),
       };
 
   /// Mouse or finger down over the video: seek bar drags seek fast.

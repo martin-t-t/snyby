@@ -13,6 +13,7 @@ import '../player/media_session/audio_service_bridge.dart';
 import '../player/play_queue.dart';
 import '../player/player_service.dart';
 import '../providers.dart';
+import '../second_screen/second_screen.dart';
 import '../sync/sync_service.dart';
 import 'library/missing_cover_settings.dart' show downloadCoversProvider;
 import 'parts/part_picker.dart';
@@ -116,6 +117,8 @@ class Shell extends ConsumerWidget {
     // Songs downloaded without a cover get one.
     ref.watch(downloadCoversProvider);
     ref.watch(lockScreenCoversProvider);
+    // Android with a second display (the AYN Thor): the player controls.
+    ref.watch(secondScreenProvider);
     // First start: choose a part before anything else.
     if (part == null) return const PartPickerPage();
     final wide = MediaQuery.sizeOf(context).width >= 720;
@@ -128,12 +131,28 @@ class Shell extends ConsumerWidget {
     final music = part == AppPart.music;
     if (wide) {
       void to(AppPart p) => choosePart(context, ref, p);
+      final player = ref.read(playerProvider);
       return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.digit1, control: true):
               () => to(AppPart.music),
           const SingleActivator(LogicalKeyboardKey.digit2, control: true):
               () => to(AppPart.anime),
+          // A handheld's buttons (the AYN Thor, 0.9) and any game
+          // controller: the D-pad moves the focus and A activates, as
+          // Flutter does by itself; these drive the music.
+          if (music) ...{
+            const SingleActivator(LogicalKeyboardKey.gameButtonX): () =>
+                unawaited(player.togglePlay()),
+            const SingleActivator(LogicalKeyboardKey.gameButtonLeft1): () =>
+                unawaited(player.previous()),
+            const SingleActivator(LogicalKeyboardKey.gameButtonRight1): () =>
+                unawaited(player.next()),
+            const SingleActivator(LogicalKeyboardKey.gameButtonY): () =>
+                context.push('/now-playing'),
+            const SingleActivator(LogicalKeyboardKey.gameButtonStart): () =>
+                context.push('/now-playing'),
+          },
         },
         child: Focus(
           autofocus: true,
