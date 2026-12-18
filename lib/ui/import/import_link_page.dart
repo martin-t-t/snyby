@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
+import '../../core/device_kind.dart';
 import '../../core/ids.dart';
 import '../../import/import_service.dart';
 import '../../import/sources.dart';
@@ -273,7 +274,7 @@ class _ImportLinkPageState extends ConsumerState<ImportLinkPage> {
         if (d.canDownload && d.mobile) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Download on this iPhone'),
+            title: Text('Download on ${DeviceKind.here}'),
             value: _downloadHere(r),
             onChanged: (v) => setState(() => _onThisPhone = v),
           ),

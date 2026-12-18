@@ -9,6 +9,7 @@ import '../../anime/anime_providers.dart';
 import '../../anime/episode_copy.dart' show episodeFileName;
 import '../../anime/episode_files.dart';
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../core/format_bytes.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
@@ -22,7 +23,7 @@ class AnimeFilesPage extends ConsumerWidget {
   const AnimeFilesPage({super.key});
 
   /// "on this PC", "on this iPhone".
-  static String get _here => Platform.isIOS ? 'this iPhone' : 'this PC';
+  static String get _here => DeviceKind.here;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,7 +42,7 @@ class AnimeFilesPage extends ConsumerWidget {
         Expanded(
           child: ListView(padding: pagePadding(context), children: [
             if (shows.isEmpty)
-              MutedText(Platform.isIOS
+              MutedText(DeviceKind.isPhone
                   ? 'Episodes you copy from your PC show here.'
                   : 'Episodes you download, add from a link or find in '
                       'your folders show here.'),

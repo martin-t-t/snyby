@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/device_kind.dart';
 import 'library_location.dart';
 
 /// Where SnyBy keeps its files on the current platform.
@@ -42,7 +43,7 @@ class PlatformPaths {
     // is there (an unplugged drive must not get an empty library on
     // whatever drive takes its letter).
     if (chosen == null) await Directory(root).create(recursive: true);
-    if (Platform.isIOS) {
+    if (DeviceKind.isPhone) {
       await Directory(p.join(root, 'Inbox')).create(recursive: true);
     }
     return PlatformPaths(libraryRoot: root, appSupport: support);

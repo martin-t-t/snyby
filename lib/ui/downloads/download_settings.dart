@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../app/tray.dart';
+import '../../core/device_kind.dart';
 import '../../download/downloads.dart';
 import '../../download/soulseek.dart';
 import '../../download/tool_manager.dart';
@@ -23,7 +24,7 @@ class DownloadSettingsCard extends ConsumerWidget {
     final quality = ref.watch(upgradeQualityProvider).value;
     final forOthers =
         ref.watch(downloadForOthersProvider).value ?? !downloads.mobile;
-    final device = downloads.mobile ? 'this iPhone' : 'this PC';
+    final device = downloads.mobile ? DeviceKind.here : 'this PC';
     final soulseek = downloads.soulseek;
     final smallPill = OutlinedButton.styleFrom(
         minimumSize: const Size(0, 36),
@@ -86,9 +87,9 @@ class DownloadSettingsCard extends ConsumerWidget {
         CardRow(
           label: 'Download songs added on other devices',
           sub: downloads.mobile
-              ? 'Off: this iPhone downloads only the songs added on it, '
+              ? 'Off: ${DeviceKind.here} downloads only the songs added on it, '
                   'and only those it keeps. Your PC does the rest.'
-              : "When your iPhone can't download a song, this PC does.",
+              : "When your phone can't download a song, this PC does.",
           trailing: Switch(
             value: forOthers,
             onChanged: (v) async {

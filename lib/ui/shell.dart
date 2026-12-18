@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +7,7 @@ import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../app/part.dart';
 import '../app/theme.dart';
+import '../core/device_kind.dart';
 import '../library/cover_cache.dart';
 import '../player/media_session/audio_service_bridge.dart';
 import '../player/play_queue.dart';
@@ -32,7 +32,7 @@ import 'window_frame.dart';
 /// cover, the same one the app shows (picked, the file's, the Music
 /// library's), full size when there is one.
 final lockScreenCoversProvider = Provider<void>((ref) {
-  if (!Platform.isIOS) return;
+  if (!DeviceKind.isPhone) return;
   final cache = ref.watch(coverCacheProvider);
   AudioServiceBridge.artwork = (t) async {
     final full = await cache.full(t.contentHash);

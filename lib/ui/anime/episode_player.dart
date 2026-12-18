@@ -21,6 +21,7 @@ import 'package:path/path.dart' as paths;
 import '../../anime/anime_providers.dart';
 import '../../anime/episode_playback.dart';
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 import '../window_frame.dart';
@@ -210,8 +211,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
   }
 
   Future<void> _open() async {
-    if (!Platform.isWindows && !Platform.isIOS) {
-      setState(() => _error = 'Episodes play on your PC and iPhone.');
+    if (!Platform.isWindows && !DeviceKind.isPhone) {
+      setState(() => _error = 'Episodes play on your PC and phone.');
       return;
     }
     final eps = ref.read(episodeRepoProvider);
@@ -221,9 +222,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         : episodeFileHere(ref.read(servicesProvider).paths.animeRoot, row);
     if (!mounted) return;
     if (path == null) {
-      setState(() => _error = Platform.isIOS
-          ? 'This episode isn’t on this iPhone any more.'
-          : 'This episode isn’t on this PC any more.');
+      setState(() =>
+          _error = 'This episode isn’t on ${DeviceKind.here} any more.');
       return;
     }
     // Starting an episode pauses the music (spec §6).
@@ -634,7 +634,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
     try {
       final bytes = await p.screenshot(format: 'image/png');
       if (bytes == null) throw StateError('no picture');
-      final dir = Directory(Platform.isIOS
+      final dir = Directory(DeviceKind.isPhone
           ? paths.join(
               ref.read(servicesProvider).paths.libraryRoot, 'Screenshots')
           : paths.join(
@@ -650,8 +650,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
         file = File(paths.join(dir.path, '$name ($n).png'));
       }
       await file.writeAsBytes(bytes);
-      _osd(Platform.isIOS
+      _osd(DeviceKind.isApple
           ? 'Screenshot saved in Files › SnyBy › Screenshots'
+          : DeviceKind.isAndroid
+          ? 'Screenshot saved in SnyBy › Screenshots'
           : 'Screenshot saved to Pictures\\SnyBy');
     } on Object {
       _osd('The screenshot couldn’t be saved');
@@ -785,7 +787,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage> {
                                     controller: video,
                                     fit: _fit,
                                     // The iPhone gets touch controls.
-                                    controls: Platform.isIOS
+                                    controls: DeviceKind.isPhone
                                         ? MaterialVideoControls
                                         : MaterialDesktopVideoControls,
                                     subtitleViewConfiguration: _subtitles,

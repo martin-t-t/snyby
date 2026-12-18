@@ -21,6 +21,7 @@ import 'app/app.dart';
 import 'app/font_licenses.dart';
 import 'app/services.dart';
 import 'app/tray.dart';
+import 'core/device_kind.dart';
 import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'data/repo/anime_repository.dart';
@@ -82,7 +83,8 @@ Future<void> main() async {
     if (Platform.isWindows) {
       await SMTCWindows.initialize();
       session = SmtcBridge();
-    } else if (Platform.isIOS) {
+    } else if (DeviceKind.isPhone) {
+      // Lock screen and notification, headset buttons (Android: 0.9).
       session = AudioServiceBridge();
     }
     await session.init(services.player);
@@ -175,7 +177,7 @@ Future<void> main() async {
         showTitle: (id) async => (await anime.watchShow(id).first)?.title,
       )..start(),
     );
-  } else if (Platform.isIOS) {
+  } else if (DeviceKind.isPhone) {
     // The iPhone downloads the episodes meant for it itself (0.7.10),
     // while SnyBy is open; the PC still takes the others.
     final phone = PhoneTorrents(

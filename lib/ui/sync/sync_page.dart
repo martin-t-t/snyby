@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../../sync/merger.dart';
@@ -111,7 +111,7 @@ class _AddByIpDialogState extends State<_AddByIpDialog> {
   }
 }
 
-bool get _isPhone => Platform.isIOS || Platform.isAndroid;
+bool get _isPhone => DeviceKind.isPhone;
 
 /// Where a part's Sync page lives: Music's at /sync, Anime's at /anime/sync.
 String syncPathOf(SyncDomain domain) =>
@@ -573,7 +573,7 @@ class _ThisDeviceCard extends ConsumerWidget {
     final size = ref.watch(librarySizeProvider).value;
     final manual = ref.watch(_manualPeersProvider).value ?? const <String>[];
     return UvCard(gap: 4, children: [
-      SectionTitle(_isPhone ? 'On this iPhone' : 'This device'),
+      SectionTitle(_isPhone ? 'On ${DeviceKind.here}' : 'This device'),
       const SizedBox(height: 6),
       CardRow(
         label: 'Device name',

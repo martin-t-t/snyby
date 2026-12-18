@@ -12,6 +12,7 @@ import '../../anime/episode_views.dart';
 import '../../anime/feeds.dart';
 import '../../anime/release_search.dart';
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../../core/format_bytes.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
@@ -356,7 +357,7 @@ class EpisodeRow extends ConsumerWidget {
     final v = view;
     final windows = Platform.isWindows;
     // The iPhone plays the episodes it has, copied from the PC (0.7.8).
-    final plays = windows || Platform.isIOS;
+    final plays = windows || DeviceKind.isPhone;
     final watched = v.watchedOnAniList || v.watchedHere;
     final (IconData icon, Color color) = watched
         ? (Icons.check_circle_rounded, Uv.muted)
@@ -390,9 +391,9 @@ class EpisodeRow extends ConsumerWidget {
               onPressed: () =>
                   context.push('/anime/play/${show.mediaId}/${v.episode}'),
             ),
-            if (Platform.isIOS)
+            if (DeviceKind.isPhone)
               IconButton(
-                tooltip: 'Remove from this iPhone',
+                tooltip: 'Remove from ${DeviceKind.here}',
                 icon: const Icon(Icons.delete_outline_rounded, size: 20),
                 onPressed: () => unawaited(_removeCopy(context, ref, v)),
               ),
@@ -462,7 +463,7 @@ class EpisodeRow extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Remove episode ${v.episode} from this iPhone?'),
+        title: Text('Remove episode ${v.episode} from ${DeviceKind.here}?'),
         content: Text('This frees ${formatBytes(here.size)}. It stays on '
             'your PC, and you can copy it again.'),
         actions: [
@@ -752,7 +753,7 @@ class _CopyHere extends ConsumerWidget {
             style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact),
             icon: const Icon(Icons.download_rounded, size: 18),
-            label: Text('Copy to iPhone · ${formatBytes(from.size)}'),
+            label: Text('Copy to ${DeviceKind.noun} · ${formatBytes(from.size)}'),
             onPressed: () => unawaited(copier.copy(from)),
           );
         }

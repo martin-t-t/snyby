@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app/part.dart';
 import '../app/services.dart';
 import '../app/theme.dart';
+import '../core/device_kind.dart';
 import '../core/format_bytes.dart';
 import '../core/library_location.dart';
 import '../providers.dart';
@@ -67,8 +68,7 @@ class SettingsPage extends ConsumerWidget {
           label: 'Size',
           sub: switch (size) {
             final z? when z.onDevice != z.library =>
-              '${formatBytes(z.onDevice)} on this '
-                  '${Platform.isIOS ? 'iPhone' : 'PC'}',
+              '${formatBytes(z.onDevice)} on ${DeviceKind.here}',
             _ => null,
           },
           trailing: MutedText(
@@ -110,7 +110,7 @@ class SettingsPage extends ConsumerWidget {
       CardRow(
         label: 'Animations',
         sub: 'Slow ink shapes in headers, Now playing and empty pages. '
-            'Also off when ${Platform.isIOS ? 'iOS' : 'Windows'} asks for '
+            'Also off when ${DeviceKind.system} asks for '
             'less motion.',
         trailing: Switch(
           value: ref.watch(animationsSettingProvider),

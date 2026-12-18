@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../catalog/ytmusic.dart';
+import '../core/device_kind.dart';
 import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
@@ -437,11 +438,14 @@ class Downloads {
       };
 }
 
-/// iOS: Wi-Fi is `en0` (mobile data is `pdp_ip…`). Elsewhere: true.
+/// iOS: Wi-Fi is `en0` (mobile data is `pdp_ip…`). Android: `wlan…`
+/// (mobile data is `rmnet…`/`ccmni…`). Elsewhere: true.
 Future<bool> isOnWifi() async {
-  if (!Platform.isIOS) return true;
+  if (!DeviceKind.isPhone) return true;
   final ifs = await NetworkInterface.list();
-  return ifs.any((i) => i.name == 'en0' && i.addresses.isNotEmpty);
+  return ifs.any((i) =>
+      (DeviceKind.isApple ? i.name == 'en0' : i.name.startsWith('wlan')) &&
+      i.addresses.isNotEmpty);
 }
 
 String? _https(String? url) =>
