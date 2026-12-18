@@ -175,7 +175,8 @@ class _Message extends StatelessWidget {
       );
 }
 
-typedef _Send = void Function(RemoteCommand c);
+/// Sends a command to the main app.
+typedef RemoteSend = void Function(RemoteCommand c);
 
 /// Music: the cover and what comes next, the song, the seek bar, the
 /// buttons and the volume.
@@ -188,7 +189,7 @@ class MusicPanel extends StatelessWidget {
 
   final RemoteState state;
   final Duration position;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +270,7 @@ class _UpNext extends StatelessWidget {
   const _UpNext(this.titles, this.send);
 
   final List<String> titles;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   Widget build(BuildContext context) =>
@@ -330,7 +331,7 @@ class _Seek extends StatefulWidget {
 
   final RemoteState state;
   final Duration position;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   State<_Seek> createState() => _SeekState();
@@ -423,7 +424,7 @@ class _PlayButton extends StatelessWidget {
   const _PlayButton({required this.playing, required this.send});
 
   final bool playing;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -451,7 +452,7 @@ class _Volume extends StatefulWidget {
   const _Volume(this.volume, this.send);
 
   final double volume;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   State<_Volume> createState() => _VolumeState();
@@ -507,7 +508,7 @@ class EpisodePanel extends StatelessWidget {
 
   final RemoteState state;
   final Duration position;
-  final _Send send;
+  final RemoteSend send;
 
   @override
   Widget build(BuildContext context) =>
