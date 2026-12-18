@@ -3,7 +3,7 @@ ships, with no dependency beyond the Python standard library.
 
     python tool/icon/render_icon.py
 
-Writes the iOS AppIcon set, windows/runner/resources/app_icon.ico (also the
+Writes the iOS AppIcon set, the Android launcher icons, windows/runner/resources/app_icon.ico (also the
 installer's icon) and assets/tray/tray_icon.ico. The same drawing is in
 lib/ui/widgets/app_logo.dart for the logo inside the app.
 """
@@ -129,6 +129,11 @@ def main():
             # iOS wants a full, opaque square: it rounds the corners itself.
             done[size] = png(render(size, rounded=False), size, alpha=False)
         write(f'{iconset}/{name}', done[size])
+    # Android: the rounded icon itself (no adaptive layers), one per density.
+    for density, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96),
+                          ('xxhdpi', 144), ('xxxhdpi', 192)]:
+        write(f'android/app/src/main/res/mipmap-{density}/ic_launcher.png',
+              png(render(size), size))
     write('windows/runner/resources/app_icon.ico',
           ico([16, 20, 24, 32, 40, 48, 64, 128, 256]))
     # The tray is tiny: no grain, so the three colours stay clean.

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Uv.background (lib/app/theme.dart): no white flash at start. -->
+    <color name="snyby_background">#FF0C0B10</color>
+</resources>
