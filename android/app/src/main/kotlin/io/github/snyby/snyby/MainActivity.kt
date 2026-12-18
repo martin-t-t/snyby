@@ -10,6 +10,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        Updates.register(this, flutterEngine)
         secondScreen?.destroy()
         secondScreen = SecondScreen(this, flutterEngine)
     }

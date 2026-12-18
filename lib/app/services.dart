@@ -30,6 +30,7 @@ import '../player/system_volume.dart';
 import '../sync/credentials.dart';
 import '../sync/discovery.dart';
 import '../sync/sync_service.dart';
+import 'android_installer.dart';
 import 'updates.dart';
 
 final _log = Logger('services');
@@ -208,7 +209,19 @@ class AppServices {
               exit(0);
             },
           )
-        : null;
+        : DeviceKind.isAndroid
+            // Android (0.9): the signed APK of each release, through
+            // Android's installer; the cache folder is what it may read.
+            ? UpdateService(
+                repo: repo,
+                fetcher: IoFetcher(),
+                tempRoot: await getTemporaryDirectory(),
+                installed: true,
+                package: UpdatePackage.androidApk,
+                installPackage: AndroidInstaller.install,
+                quit: () async {},
+              )
+            : null;
     return services = AppServices(
       paths: paths,
       db: db,
