@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Episode player showing OP1</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#000}
+button{font-family:Inter,sans-serif;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1280px; height: 720px; position: relative; background: #000; color: #F1EDE6; font-family: Inter, sans-serif; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(ellipse at 35% 40%, #5A2A3A 0%, #1A1838 55%, #000 100%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); font-size: 13px; letter-spacing: .3em; color: rgba(241,237,230,.35); text-transform: uppercase">Opening video · AnimeThemes</div>
+  <div style="position: absolute; left: 0; right: 0; top: 0; padding: 18px 24px; display: flex; align-items: center; gap: 16px; background: linear-gradient(#000c, transparent)">
+    <a href="MusicPC.dc.html" aria-label="Close" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #F1EDE6">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <span style="font-size: 16px; font-weight: 600">Demon Slayer · OP1 · Gurenge</span>
+      <span style="font-size: 13px; color: #9C97A6">LiSA · no credits · 1080p</span>
+    </div>
+  </div>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 24px 22px; display: flex; flex-direction: column; gap: 12px; background: linear-gradient(transparent, #000d)">
+    <div style="display: flex; align-items: center; gap: 12px; font-size: 13px; color: #C9C4D1">
+      <span>0:41</span>
+      <div style="flex: 1; height: 4px; border-radius: 2px; background: rgba(241,237,230,.2); position: relative">
+        <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 46%; background: #EC9CC6; border-radius: 2px"></div>
+        <div style="position: absolute; left: 46%; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #EC9CC6; transform: translate(-50%, -50%)"></div>
+      </div>
+      <span>1:30</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px">
+      <button type="button" aria-label="Back 10 seconds" style="width: 44px; height: 44px; border: 0; background: transparent; color: #F1EDE6; font-size: 12px">−10</button>
+      <button type="button" onClick="{{ toggle }}" aria-label="{{ playLabel }}" style="width: 52px; height: 52px; border-radius: 50%; border: 0; background: #F1EDE6; color: #0C0B10; display: flex; align-items: center; justify-content: center">
+        <sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        </sc-if>
+        <sc-if value="{{ paused }}" hint-placeholder-val="{{ false }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>
+        </sc-if>
+      </button>
+      <button type="button" aria-label="Forward 10 seconds" style="width: 44px; height: 44px; border: 0; background: transparent; color: #F1EDE6; font-size: 12px">+10</button>
+      <span style="flex: 1"></span>
+      <span style="font-size: 12px; color: #9C97A6">No next episode, no subtitles to pick, nothing saved to your progress</span>
+      <button type="button" aria-label="Full screen" style="width: 44px; height: 44px; border: 0; background: transparent; color: #F1EDE6; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const playing = !(this.state && this.state.paused);
+    return { playing, paused: !playing, playLabel: playing ? 'Pause' : 'Play', toggle: () => this.setState({ paused: playing }) };
+  }
+}
+</script>
+</body>
+</html>

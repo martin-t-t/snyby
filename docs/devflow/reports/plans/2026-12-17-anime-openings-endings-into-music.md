@@ -1,102 +1,113 @@
-# Plan — Anime openings & endings into Music
+# Plan — An anime's Music page: openings, endings, soundtrack
 
-**Goal.** On an anime's page (Anime › a show), an **Openings & endings** section lists the
-show's theme songs (OP1, OP2, ED1…). One click, **Add all to Music**, finds them on YouTube
-Music and adds them to the music library, in a playlist named after the show. Each row also has
-its own **+**.
+*Revised 2026-12-21. This replaces the 2026-12-17 version, which put an "Openings & endings"
+section on the show page.*
 
-**Decisions taken with the user (2026-12-17).**
-- One click adds every song found, straight away, with no review list. Each row also has its own
-  add button. Clicking again later (a new season, new themes) adds only the songs missing from
-  that playlist and never creates a second playlist.
-- No wrong songs: a theme that the existing strict matcher (`matchScore`) does not accept is
-  shown as **Not found**. Its **Search** button opens the music search prefilled with
-  "artist title". The app never takes a best guess.
+**Goal.**
+1. An anime's page (Anime › a show) gets a **Music** button. It opens the show's own **Music**
+   page.
+2. That page lists the openings and endings (OP1, OP2, ED1…).
+   - Each song can be **added to Music**: it is downloaded into the library, in a playlist named
+     after the show. **Add all to Music** does every song at once.
+   - When the opening or ending has a **video**, **Watch** plays it in the **same player as
+     episodes**.
+3. A **Soundtrack** section lists the show's OST albums found on YouTube Music. One click opens
+   the album page that already exists, where it can be added.
 
-**Out of scope.** TV & Movies; downloading the OP/ED video clips; a "TV size" version; bulk
-action over all shows; a version bump or release (done separately when the user asks).
+**Decisions.**
+- *From 2026-12-17, with the user:*
+  - **Add all.** One click adds every song found, without a review list. Each row also has its
+    own add button. Clicking again later adds only the missing songs and never creates a second
+    playlist.
+  - **No wrong songs.** A theme the strict matcher (`matchScore`) refuses shows **Not found**,
+    with **Search**, which opens the music search prefilled.
+- *2026-12-21, from the user:*
+  - A dedicated button and page.
+  - Videos can be watched.
+  - Videos play in the episode player.
+  - Soundtrack ("maybe OST").
+- *Confirmed with the user, 2026-12-21:*
+  - **Soundtrack included**, as YouTube Music albums.
+  - Videos are **streamed** from AnimeThemes, never downloaded.
+  - The button and the page are called **Music** (correct English, rather than "Musics").
+
+**Out of scope.**
+- TV & Movies.
+- Downloading theme videos.
+- Videos for soundtrack tracks.
+- A bulk action over every show.
+- A version bump or release.
 
 ---
 
 ## Architecture
 
 ```
-AnimeShowPage ─ _ThemesSection (new, lib/ui/anime/anime_themes_section.dart)
-    │ watches animeThemesProvider(mediaId)       → AnimeThemesReader.themes(...)
-    │ on Add                                     → AnimeMusic.addAll / addOne
-    │ statuses                                   → Downloads.statuses() (by sourceKey)
-    ▼
-AnimeThemesReader (lib/anime/anime_themes.dart)   Jikan first, AnimeThemes as the fallback
-AnimeMusic        (lib/anime/anime_music.dart)    match via ImportService.match, add via Downloads.add
+AnimeShowPage ── "Music" button ──► AnimeMusicPage  /anime/show/:id/music   (new)
+                                     ├─ Openings & endings: animeThemesProvider ─► AnimeThemesReader
+                                     │     Add / Add all ─► AnimeMusic ─► ImportService.match + Downloads.add
+                                     │     Watch ─► /anime/play/:id/theme/:key ─► EpisodePlayerPage (ThemeVideo)
+                                     └─ Soundtrack: animeSoundtrackProvider ─► Catalog.search ─► /search/album/:id
 ```
 
 Reused as is:
-- `ImportService.match`, which does a YouTube Music search per song, paced, and checks each
-  result with `bestMatch`/`matchScore`.
-- `Downloads.add(song, playlistId:)`. A song already downloaded goes straight in; any other is
-  a "wanted" item that the PC or iPhone downloads and that then resolves in the playlist.
-- `LibraryRepository.createPlaylist`, `watchPlaylists`, `watchPlaylistRows`, `pref`/`setPref`.
+- `ImportService.match`, which does a paced YouTube Music search and a strict `bestMatch`.
+- `Downloads.add(song, playlistId:)`.
+- `LibraryRepository` playlists and prefs.
+- `songStatusesProvider`.
+- The `/search/album/:id` page.
+- `EpisodePlayerPage` and its mpv options, after a small refactor (Task 6).
 
-### Theme sources
+### Theme sources (changed: both are read, AnimeThemes leads)
 
-1. **Jikan** (public MyAnimeList API, no key), used when the show has `idMal`. The request is
-   `GET https://api.jikan.moe/v4/anime/{idMal}/themes`. It answers
-   `{"data":{"openings":[String],"endings":[String]}}`, and each string looks like one of:
-   - `1: "Gurenge (紅蓮華)" by LiSA (eps 1-19)`
-   - `"Homura (炎)" by LiSA`
-   - `#2: "Akeboshi (明け星)" by LiSA (eps 20-26)`
-   - `3: "Shirogane" by LiSA (eps 1, 3-8)`
-   - `1: "Kimi no Na wa" by Character (CV: Someone) (eps 1-12)`
+1. **AnimeThemes** (public API, no key) is the **only source of videos**, so it is always asked.
+   The request is
+   `GET https://api.animethemes.moe/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]={mediaId}&include=animethemes.song.artists,animethemes.animethemeentries.videos`.
+   It answers
+   `{"anime":[{"animethemes":[{"type":"OP"|"ED"|…,"sequence":1|null,"song":{"title":…,"artists":[{"name":…}]}|null,"animethemeentries":[{"version":1|null,"episodes":"1-26"|null,"videos":[{"link":"https://v.animethemes.moe/X-OP1.webm","resolution":1080,"nc":true|false,"source":"BD"|…}]}]}]}]}`.
+2. **Jikan** (public MyAnimeList API, no key), when the show has `idMal`. The request is
+   `GET https://api.jikan.moe/v4/anime/{idMal}/themes` and it answers
+   `{"data":{"openings":[String],"endings":[String]}}`, with lines such as
+   `1: "Gurenge (紅蓮華)" by LiSA (eps 1-19)`. It brings the themes AnimeThemes lacks (it covers
+   more shows) and the Japanese title, which gives YouTube Music a second chance.
 
-   It is chosen first because MyAnimeList covers far more shows than AnimeThemes. Its Japanese
-   title in brackets also gives the matcher a second chance on YouTube Music, which often lists
-   Japanese songs under their Japanese title.
-2. **AnimeThemes** (public API, no key). It is the fallback when there is no `idMal`, or when
-   Jikan fails or lists nothing. The request is
-   `GET https://api.animethemes.moe/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]={mediaId}&include=animethemes.song.artists,animethemes.animethemeentries`.
-   It answers `{"anime":[{"animethemes":[{"type":"OP"|"ED"|…,"sequence":1|null,"song":{"title":…,"artists":[{"name":…}]}|null,"animethemeentries":[{"episodes":"1-26"|null}]}]}]}`.
-
-Neither API could be reached from the planning machine: AnimeThemes answered 503 and Jikan did
-not connect. **Fixtures are therefore hand-written from the documented shapes above.** Task 7
-includes a live check in the real app.
+Neither API answered from the planning machine (AnimeThemes 503, Jikan unreachable). The fixtures
+are hand-written from these documented shapes, and Task 9 checks them on real answers.
 
 ---
 
-## Task 1 — `ImportSite.anime` and a public `sourceKeysIn`
+## Task 1 — `ImportSite.anime` and a public `sourceKeysIn` (unchanged)
 
 Files: `lib/import/sources.dart`, `lib/import/import_service.dart`.
-
-1. Add `anime('anime themes')` to `enum ImportSite`, after `csv`.
-2. In `ImportService.readLink`'s exhaustive switch, change `case ImportSite.csv:` to
-   `case ImportSite.csv || ImportSite.anime:`, still throwing `ImportException('Not a link')`.
-3. Rename the private `_sourceKeysIn(String playlistId)` to the public
-   `sourceKeysIn(String playlistId)`, add the doc comment "The source keys of every live item in
-   [playlistId], resolved or pending.", and update its one caller in `update`.
-4. `grep -rn "ImportSite\." lib test` and check that no other exhaustive `switch` over
-   `ImportSite` breaks (the UI shows `site.label` only). Run `flutter analyze --no-pub`.
+1. Add `anime('anime themes')` to `enum ImportSite`.
+2. In `readLink`'s exhaustive switch, use `case ImportSite.csv || ImportSite.anime:`, still
+   throwing `ImportException('Not a link')`.
+3. Rename `_sourceKeysIn` to a public `sourceKeysIn` (doc: "The source keys of every live item in
+   [playlistId], resolved or pending.") and update its one caller in `update`.
+4. `readLink` is the only exhaustive switch over `ImportSite` (checked).
 
 ## Task 2 — `AnimeThemesReader` (`lib/anime/anime_themes.dart`)
 
 ```dart
 enum ThemeKind { opening, ending }
 
-/// One theme song of a show, as Jikan or AnimeThemes lists it.
 class AnimeTheme {
-  const AnimeTheme({required this.kind, required this.sequence,
-      required this.title, required this.artist, this.altTitle, this.episodes});
+  const AnimeTheme({required this.kind, required this.sequence, required this.title,
+      required this.artist, this.altTitle, this.episodes, this.video});
   final ThemeKind kind;
-  final int sequence;          // 1-based; the list position when the source has none
-  final String title;          // romaji / Latin title
-  final String? altTitle;      // the Japanese title Jikan gives in brackets, if any
-  final String artist;         // names joined with ", "
-  final String? episodes;      // "1-19", "1, 3-8"
+  final int sequence;
+  final String title;        // romaji / Latin
+  final String? altTitle;    // Japanese title from Jikan, if any
+  final String artist;       // names joined with ", "
+  final String? episodes;    // "1-19"
+  final Uri? video;          // AnimeThemes .webm, validated (see below); null: no Watch
   String get label => '${kind == ThemeKind.opening ? 'OP' : 'ED'}$sequence';
+  /// Stable id of a theme within a show: routes and caches use it, never a list position.
+  String get key => '$label|${title.toLowerCase()}|${artist.toLowerCase()}';
   SourceTrack get source => SourceTrack(title: title, artist: artist);
-  SourceTrack? get altSource =>
-      altTitle == null ? null : SourceTrack(title: altTitle!, artist: artist);
+  SourceTrack? get altSource => altTitle == null ? null : SourceTrack(title: altTitle!, artist: artist);
 }
 
-/// Neither source answered (offline, down, changed). Shown with Retry.
 class ThemesUnavailable implements Exception { … reason … }
 
 class AnimeThemesReader {
@@ -105,309 +116,506 @@ class AnimeThemesReader {
 }
 ```
 
-Rules:
-- **Order of sources.** Use Jikan when `idMal != null`. If Jikan throws (`FetchException`, a
-  JSON error or an unexpected shape) or returns no themes, try AnimeThemes. Throw
-  `ThemesUnavailable` when **every** source tried threw, **and also when one source threw and
-  the others answered empty** (QA-6). An empty list is cached for the run, so it must mean
-  "really nothing listed". Return `[]` only when every source tried answered and none listed a
-  theme.
-- **Reading a source.** Read the JSON with `is` checks, never bare `as` casts. Treat any
-  `FetchException`, `FormatException` or `TypeError` from one source as "that source failed"
-  (SEC-4).
-- Call `fetcher.getText(uri, maxBytes: 2 << 20)`. Build each `Uri` with `queryParameters`; the
-  brackets in the keys are encoded by `Uri`.
-- **Jikan line parser**, a pure top-level function `AnimeTheme? parseJikanTheme(String line,
-  ThemeKind kind, int index)`:
-  - A line longer than 512 characters returns `null` before any regex runs (SEC-1). Dart's
-    regexes backtrack.
-  - Use the regex `^\s*#?(\d+)?:?\s*"(.+?)"\s+by\s+(.+?)(?:\s+\((eps?\.?\s*[^)]*)\))?\s*$`,
-    case-insensitive.
-  - The sequence is `int.tryParse(group 1) ?? index + 1`. A number too big for an int never
-    throws (SEC-3).
-  - The title is group 2. If it ends with a bracketed part that contains a character outside
-    Latin script (`\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}`),
-    that part becomes `altTitle` and the rest, trimmed, becomes `title`.
-  - The artist is group 3, with every `(CV: …)` / `(cv. …)` part removed and trimmed.
-  - The episodes come from group 4, without its `eps`/`ep` prefix.
-  - A line that does not match returns `null` and is skipped.
-- **AnimeThemes parser.**
-  - Read `anime[0].animethemes`. Keep only `type` `OP` or `ED`, and skip a theme whose `song`
-    is null or whose title is empty.
-  - The sequence is `sequence ?? (count of that kind so far + 1)`.
-  - The artist is every `artists[].name`, joined with ", ".
-  - The episodes are those of the first entry that has a non-null `episodes`.
-  - An empty `anime` list returns `[]`.
-- **Dedup and order**, for both sources. Drop a theme whose
-  `normalizedWords(title)+normalizedWords(artist)` was already seen. An AnimeThemes song can be
-  both OP and ED, and a dub group repeats a song. Return openings by sequence, then endings by
-  sequence.
-- **Limits** (SEC-2): keep at most 100 themes after dedup, and cut the title, alt title and
-  artist to 200 characters each.
+**Reading.**
+- Ask AnimeThemes, and Jikan when `idMal != null`, **in parallel** (`Future.wait`, each wrapped so
+  that one failure doesn't cancel the other).
+- Call `fetcher.getText(uri, maxBytes: 2 << 20)` and build each `Uri` with `queryParameters`.
+- Read the JSON with `is` checks, never bare `as`. A `FetchException`, `FormatException` or
+  `TypeError` from a source means that source failed (SEC-4).
 
-## Task 3 — `AnimeMusic` (`lib/anime/anime_music.dart`)
+**Failure rules (QA-6).**
+- Throw `ThemesUnavailable` when every source asked failed, or when one failed and the others
+  answered empty.
+- Return `[]` only when every source asked answered and none listed a theme.
+
+**Dedupe within AnimeThemes first (QA-2a/b).** The key is
+`kind + normalizedWords(title) + normalizedWords(artist)`. The same song as an OP **and** an ED
+stays twice, because the kinds differ.
+- When two themes share a key, keep the one that has a video.
+- If both have one, or neither does, keep the one with the lower sequence, a null sequence counting as larger than any explicit one (QA-16).
+- The copy that is dropped gives up its sequence number: the numbering for `sequence: null` is
+  counted after dedupe, over the themes kept.
+
+**Merge.** AnimeThemes leads. For each Jikan theme, in Jikan order, find **one** AnimeThemes
+theme of the same `kind` that is not taken yet (QA-2c):
+1. First, by title: the normalized words of the Jikan `title`, or of its `altTitle`, are equal
+   to those of the AnimeThemes title, **and are not empty** (QA-11). A title made only of
+   symbols never matches by title.
+2. Else, by sequence: the same `sequence` **and** at least one normalized title word in common.
+   A sequence alone never matches, because a different song at the same number is a different
+   theme.
+
+What happens next:
+- If a theme matches, it is marked taken. It keeps its own title, artist, sequence and video,
+  and takes Jikan's `altTitle` when it has none.
+- If none matches, the Jikan theme is added as it is (without a video). If its `sequence`
+  collides with a kept theme of the same kind, it keeps the number anyway: the label shows it
+  twice, and the `key` still differs by title.
+
+Then run the same `kind+title+artist` dedupe once more over the **final** list (QA-12): two
+identical Jikan lines would otherwise give two rows with the same `key`. Then sort: openings
+by sequence, then endings by sequence. When two have the same sequence, AnimeThemes comes
+first.
+
+**Limits.** Keep at most 100 themes, and cut the title, alt title and artist to 200 characters
+each (SEC-2). The `key` is built from the cut values.
+
+**Jikan line parser**, `AnimeTheme? parseJikanTheme(String line, ThemeKind kind, int index)`.
+These rules are unchanged:
+- A line over 512 characters gives `null` (SEC-1).
+- The regex is `^\s*#?(\d+)?:?\s*"(.+?)"\s+by\s+(.+?)(?:\s+\((eps?\.?\s*[^)]*)\))?\s*$`,
+  case-insensitive.
+- The sequence is `int.tryParse(g1) ?? index + 1` (SEC-3).
+- A bracketed CJK tail of the title becomes `altTitle`. It is CJK when it contains
+  `\p{Script=Han}`, `\p{Script=Hiragana}`, `\p{Script=Katakana}` or `\p{Script=Hangul}`.
+- `(CV: …)` is removed from the artist.
+- The episodes come without their `eps` prefix.
+- A line that doesn't match gives `null`.
+
+**AnimeThemes parser.**
+- Read `anime[0].animethemes` and keep `OP`/`ED` only. Skip a theme whose `song` is null or whose
+  title is empty.
+- A null `sequence` takes the smallest number, from 1 up, that no theme of that kind kept so far
+  uses and that no explicit `sequence` of that kind in the answer uses (QA-13). It is computed
+  after the dedupe above.
+- The artist is every `artists[].name`, joined with ", ".
+- The episodes are those of the first entry with `episodes`.
+- `{"anime":[]}` gives `[]`.
+
+**Video**, a pure `Uri? pickThemeVideo(List<Object?> entries)`.
+- Take the first entry whose `version` is null or 1 and that has videos, else any entry with
+  videos.
+- Among its videos, pick:
+  1. `nc == true` (no credits) first,
+  2. then the largest `resolution` up to 1080,
+  3. else the smallest above 1080.
+- Accept the `link` **only** if it parses as a `Uri` with:
+  - the scheme `https`;
+  - the host exactly `v.animethemes.moe` (an exact string compare, not a suffix);
+  - no userinfo, no port other than 443, no query and no fragment;
+  - a path ending in `.webm`.
+
+  Otherwise return `null`, so no Watch button (SEC-7).
+- **The theme player's mpv options** (Task 6) add `ytdl=no` and
+  `load-unsafe-playlists=no` to `episodeMpvOptions`.
+  - Also add `demuxer-lavf-o=protocol_whitelist=[tcp,tls,https]`.
+    - The page already sets each option with `native.setProperty` before `open`
+      (episode_player.dart ≈258).
+    - Set after create, this replaces media_kit's own list, which also allows `file`, `data`,
+      `http`, `udp` and `crypto`.
+    - A new player is made per page, so episodes are not affected.
+  - The trust root is animethemes.moe in every case (SEC-7).
+
+## Task 3 — `AnimeMusic` (`lib/anime/anime_music.dart`) (unchanged)
+
+`ThemeMatch(theme, song)`, `AnimeAddResult(playlist, added, already, notFound)`.
 
 ```dart
-/// A theme and what YouTube Music has for it (null: not found).
-class ThemeMatch { const ThemeMatch(this.theme, this.song); final AnimeTheme theme; final CatalogSong? song; }
-
 class AnimeMusic {
   AnimeMusic({required this.imports, required this.repo, required this.add});
-  final ImportService imports;
-  final LibraryRepository repo;
-  final Future<void> Function(CatalogSong song, {String? playlistId}) add; // Downloads.add
-
   static String playlistKey(int mediaId) => 'anime_themes_playlist:$mediaId';
-
   Future<List<ThemeMatch>> match(String showTitle, List<AnimeTheme> themes);
   Future<AnimeAddResult> addAll(AnimeShow show, List<ThemeMatch> matches);
   Future<AnimeAddResult> addOne(AnimeShow show, ThemeMatch m);
 }
-
-class AnimeAddResult { final Playlist playlist; final int added; final int already; final int notFound; }
 ```
 
-- **`match`.**
-  1. Call `imports.match(SourceList(site: ImportSite.anime, name: showTitle,
-     tracks: [for (t in themes) t.source]))`.
-  2. For each item without a match whose theme has an `altSource`, run a second
-     `imports.match` over those alt sources only, and fill in what it finds. Map the results back
-     by index into that filtered list of themes, not by the themes' positions (R2-5).
-  3. Return the matches in theme order.
-  4. A `CatalogException` is already caught per song inside `ImportService.match`, so a failure
-     shows as not found.
-- **The playlist, `_playlistFor(AnimeShow show)`.**
-  1. Use the playlist whose id is in `pref(playlistKey(mediaId))`, if it is still live (in
-     `watchPlaylists().first`).
-  2. Otherwise use a live playlist whose name equals `show.title`, ignoring case. Prefs are local
-     to each device (`devicePrefs`), so this is how the iPhone finds the playlist the PC made.
-  3. Otherwise call `repo.createPlaylist(show.title)`.
-  4. Store the id with `setPref` in every case.
+**`match`.**
+1. Call `imports.match(SourceList(site: ImportSite.anime, name: showTitle, tracks: [for t in
+   themes: t.source]))`.
+2. Run a second pass over the alt sources of the themes still unmatched. Map its results back by
+   index into that filtered list (R2-5).
 
-  The name fallback (step 2) is intended: the user's own playlist named after the show is
-  adopted. When several qualify, sort them by `createdAt` and take the oldest (`watchPlaylists` orders by name) so that every device picks the
-  same one (QA-7).
-- **One run at a time per show (QA-2).** `AnimeMusic` keeps a
-  `final _runs = <int, Future<void>>{}` keyed by `mediaId`. `addAll` and `addOne` chain onto
-  the previous future of that show (`_serial(mediaId, () async {...})`), so two callers never
-  both miss the pref and both create a playlist. A failed run never carries over to the next
-  one: `final next = (_runs[id] ?? Future<void>.value()).catchError((_) {}).then((_) => body());
-  _runs[id] = next.then((_) {}, onError: (_) {}); return next;` (R2-3). The widget's busy flag is only for display.
-  The service lives in a provider for the app's life, so the lock outlives the page.
-- **`addAll`** (inside `_serial`).
-  - **First**, if no match has a song, throw `StateError('nothing found')` before touching any
-    playlist (QA-1/ARCH-7).
-  - Then take the playlist, then `have = imports.sourceKeysIn(playlist.id)`.
-  - For each match with a song: if `have` already contains its `sourceKey`, count it as
-    `already`. Otherwise `await add(song, playlistId: playlist.id)`, add the key to `have` and
-    count `added`. Matches without a song count as `notFound`.
-  - The UI never calls `addAll` when nothing was found: the button then shows the "none found"
-    message instead.
-- **`addOne`** (inside `_serial`). The same, for a single match. It asserts `m.song != null`
-  and throws `ArgumentError` otherwise, before any playlist is taken.
+**The playlist, `_playlistFor`.**
+1. The pref's playlist, if it is still live.
+2. Else a live playlist named `show.title` (case ignored). If several, the oldest by
+   `createdAt`, then by `id` (QA-7, N3).
+3. Else `createPlaylist(show.title)`.
+4. Always store the id in the pref.
 
-## Task 4 — Providers (`lib/anime/anime_providers.dart`)
+**`_serial(mediaId, body)`** chains the runs per show, and an error never carries over to the
+next run (QA-2, R2-3):
 
 ```dart
-final animeThemesReaderProvider = Provider<AnimeThemesReader?>((ref) {
-  final d = ref.watch(downloadsProvider);
-  return d == null ? null : AnimeThemesReader(d.fetcher);
-});
-
-/// A show's theme songs, read once per run (kept while SnyBy runs).
-final animeThemesProvider = FutureProvider.family<List<AnimeTheme>, (int, int?)>(
-    retry: (_, _) => null, // Riverpod 3 retries by itself: one request per show per run (ARCH-3)
-    (ref, k) async {
-  final r = ref.watch(animeThemesReaderProvider);
-  if (r == null) return const [];
-  return r.themes(mediaId: k.$1, idMal: k.$2);
-});
-
-final animeMusicProvider = Provider<AnimeMusic?>((ref) {
-  final d = ref.watch(downloadsProvider);
-  return d == null ? null : AnimeMusic(imports: d.imports, repo: d.repo, add: d.add);
-});
+final next = (_runs[id] ?? Future<void>.value()).catchError((_) {}).then((_) => body());
+_runs[id] = next.then((_) {}, onError: (_) {});
+return next;
 ```
 
-The family is not autoDispose, so the list is kept for the run: one request per show per run.
-An error is not cached forever: Retry calls `ref.invalidate(animeThemesProvider(key))`. `Downloads.repo`
-is public (`downloads.dart:74`).
+**`addAll`** (inside `_serial`).
+1. If no match has a song, throw `StateError('nothing found')` before taking any playlist (QA-1).
+2. Take the playlist, and `have = imports.sourceKeysIn(id)`.
+3. Count each match: `already` when its key is in `have`, `added` after `add(...)`, `notFound`
+   when it has no song.
 
-## Task 5 — The section (`lib/ui/anime/anime_themes_section.dart`), on the show page
+**`addOne`** (inside `_serial`) throws `ArgumentError` when `m.song == null`, before taking any
+playlist.
 
-`class AnimeThemesSection extends ConsumerStatefulWidget { const AnimeThemesSection({required this.show}); }`
+## Task 4 — Soundtrack lookup (`lib/anime/anime_soundtrack.dart`)
 
-- **Hidden** (`SizedBox.shrink()`) when `animeMusicProvider` is null, because nothing could be
-  added without downloads.
-- **Header.** A `Wrap` with `SectionTitle('Openings & endings')` and a
-  `FilledButton.tonalIcon(icon: Icons.library_add_rounded, label: 'Add all to Music')`. While
-  it works, the label reads "Finding songs…" and then "Adding…", and the button is disabled.
-- **Body**, from `animeThemesProvider((show.mediaId, show.idMal))`:
-  - Loading: `MutedText('Looking for the openings and endings…')`.
-  - Error: `MutedText("Couldn't reach MyAnimeList or AnimeThemes.")` and a `TextButton('Retry')`
-    that invalidates the provider.
-  - Empty: `MutedText('No openings or endings are listed for this show.')`, with the button
-    hidden.
-- **One row per theme.**
-  - A fixed-width label (`OP1`) in `Uv.muted`, the title (one line, ellipsis) and, below, the
-    artist · `eps 1–19`.
-  - On the right, by state:
-    - Not matched yet: an `IconButton` **+** (tooltip "Add to Music") that matches this theme
-      alone. If that finds a song, it calls `addOne`. If not, it adds the key to `_missing` and
-      never calls `addOne` (R2-2).
-    - Matched with no song: "Not found" and a `TextButton('Search')` that calls `context.go`
-      with `Uri(path: '/search', queryParameters: {'q': '$artist $title', 'n': now})`, the same
-      pattern as `downloads_page.dart:152`.
-    - Matched with a song: the status from the existing `songStatusesProvider`
-      (`lib/providers.dart`), keyed by `song.sourceKey`. In your
-      music shows a check and "In your music". Downloading and waiting show "Downloading" or
-      "Waiting for your PC", as the search page writes them; reuse its status widget if one is
-      exported. For a download that failed, `SongStatus.notFound`, show the downloads page's wording
-      "No downloadable version found" with Search (ARCH-6).
-- **Matches stay for the run.** They live in a top-level
-  `final _matches = <int, Map<String, ThemeMatch>>{}`, keyed by `mediaId` and then by
-  `'${label}|${title}|${artist}'`, never by position (QA-4/ARCH-5). Rows look themselves up by
-  that key. This works like `_browsers` in `show_page.dart`: reopening the page shows the
-  statuses again without new searches.
-  - **Only matches with a song are cached** (QA-3). `ImportService.match` turns a failed search
-    into null, so a theme not found is searched again on the next Add all or row **+**.
-  - **Themes searched and not found** go in the widget state's own `Set<String> _missing`, with
-    the same keys (R2-1). It is empty again on a new page. A row whose key is in `_missing` shows
-    the Not found + Search state. A row in neither shows **+**.
-  - **Add all** always matches every theme that has no cached song, including those in
-    `_missing`, then refreshes `_missing` from the result.
-  - The cache is written whether or not the page is still mounted. Only `setState` and the
-    SnackBar check `mounted` (QA-5).
-  - Read `animeMusicProvider`, and the `ScaffoldMessenger`/router, before the first `await`:
-    `ref` can't be used after unmount (ARCH-8).
-- **"Add all".**
-  1. `match` every theme without a cached song (see above).
-  2. Then `addAll`.
-  3. Show a `SnackBar`, for example: "12 songs added to the “Demon Slayer” playlist · 2 not
-     found". When `added == 0 && already > 0` it says "Already in the “…” playlist". Its
-     `SnackBarAction('Open')` calls `context.go('/library/playlist/${pl.id}')`.
-  4. When nothing was found: "None of these songs were found on YouTube Music." and no playlist
-     is created.
-  5. Errors (`ImportException`, `StateError`) become a SnackBar with the message, and the
-     button is enabled again.
-- **Concurrency.** A busy flag in the state ignores a second click while a run is going. Run
-  `match`/`add` with the page's `mounted` checks before each `setState`.
-- **On the show page** (`lib/ui/anime/show_page.dart`), insert
-  `AnimeThemesSection(show: show)` between the Episodes `ListenableBuilder` and the "Getting
-  episodes" card, wrapped as `const SizedBox(height: 20), AnimeThemesSection(show: show),`. The
-  section adds no space of its own when hidden.
+```dart
+/// The show's soundtrack albums on YouTube Music, best first, at most 6.
+Future<List<CatalogAlbum>> findSoundtracks(Catalog catalog, AnimeShow show);
+/// Pure, tested: keeps the albums that are a soundtrack of this show.
+List<CatalogAlbum> soundtrackAlbums(List<CatalogAlbum> albums, List<String> showTitles);
+```
 
-## Task 6 — Tests (CI runs them; do not run locally)
+- **Search.** Query `"${show.titleRomaji} original soundtrack"`. When `titleEnglish` differs, a
+  second query is `"${show.titleEnglish} soundtrack"`. Both go through `catalog.search(q)`, and
+  only `.albums` is used. A `CatalogException` on one query is ignored; when both fail, throw
+  `CatalogException`.
+- **Show titles** passed to the filter: `titleRomaji`, `titleEnglish` and `titleNative`, when
+  each is set (QA-7).
+- **`soundtrackAlbums`.** Keep an album when both are true:
+  - **It is a soundtrack.** Its normalized words contain the whole word `soundtrack`, `ost`,
+    `score` or `bgm`, or its raw title contains `サウンドトラック` or `オリジナル`. These are
+    whole words, so "Ghost" doesn't count.
+  - **It is this show's.** One of these holds:
+    - It shares a significant word with a show title. A significant word is normalized, at least
+      3 characters, and not `the`, `no`, `and`, `season` or `part`. A CJK run counts as one word,
+      so `鬼滅の刃` matches through `titleNative`.
+    - Or, for short titles ("K", "86"), the album's normalized title starts with the whole
+      normalized show title, followed by a word break.
+  - A loose word match ("Re:Zero" → "zero") can let in another show's OST. That is accepted: it
+    is only a link, and nothing is added without a click.
+
+  Then dedupe by `browseId`, keep the order (YouTube's ranking), and take 6.
+- **Provider** (Task 5): `animeSoundtrackProvider`, a `FutureProvider.family<List<CatalogAlbum>,
+  int>` keyed by `mediaId`, with `retry: (_, _) => null` and not autoDispose. It gets the show
+  with `await ref.watch(animeShowProvider(id).future)` (ARCH-7). That provider is autoDispose, so
+  `watch` keeps it alive while waiting. This costs one search pair per show per run.
+
+## Task 5 — Providers (`lib/anime/anime_providers.dart`)
+
+- `animeThemesReaderProvider`, `animeThemesProvider` (family `(mediaId, idMal)`,
+  `retry: (_, _) => null`, kept for the run; Retry calls `ref.invalidate`) and
+  `animeMusicProvider`, as in the previous plan (ARCH-3 of 2026-12-17).
+- `animeSoundtrackProvider` (Task 4). When `downloadsProvider` is null it returns `[]`.
+- **`themeVideoProvider`**, a `FutureProvider.autoDispose.family<AnimeTheme?, (int, String)>`
+  for `(mediaId, key)` (ARCH-7, QA-5). The player keeps it alive while it waits: it holds a
+  `ref.listenManual(themeVideoProvider(k), (_, _) {})` subscription from `initState` until
+  `dispose`, then awaits `.future` (QA-10).
+  1. `final show = await ref.watch(animeShowProvider(id).future);`. The show is awaited, so
+     `idMal` is never read before the show is known, and no second themes key is created.
+  2. A null show gives `null`.
+  3. Then `await ref.watch(animeThemesProvider((id, show.idMal)).future)`, and the theme whose
+     `key` is equal, else `null`.
+  4. Errors propagate, and the player shows them.
+
+  The Music page reads the **same** `animeThemesProvider` key, so a route opened from the page
+  resolves from the cached list without a new request.
+- **Keys across runs (QA-4).** A Watch route only lives while the app runs, and it is never
+  saved. A cold start or Retry that refetches can change the list, for example when AnimeThemes
+  is down and the list comes from Jikan alone. The player then shows "This video isn't available
+  right now." with a Back button, never a wrong video.
+
+## Task 6 — The same player for theme videos (`lib/ui/anime/episode_player.dart`)
+
+**What plays.** It is a sealed type, in a new file `lib/anime/player_item.dart`:
+
+```dart
+sealed class PlayerItem {
+  const PlayerItem(this.mediaId);
+  final int mediaId;
+  String get route;   // the encoded location, as context.push takes it
+  String get backTo;  // where leaving goes when nothing can be popped
+}
+final class EpisodeItem extends PlayerItem {
+  const EpisodeItem(super.mediaId, this.episode);
+  final int episode;
+  @override String get route => '/anime/play/$mediaId/$episode';
+  @override String get backTo => '/anime/show/$mediaId';
+}
+final class ThemeVideoItem extends PlayerItem {
+  const ThemeVideoItem(super.mediaId, this.key);
+  final String key;   // AnimeTheme.key, raw (never decoded by us)
+  @override String get route => '/anime/play/$mediaId/theme/${Uri.encodeComponent(key)}';
+  @override String get backTo => '/anime/show/$mediaId/music';
+}
+```
+
+**The router** (`lib/app/router.dart`). Under `/anime`, add `play/:id/theme/:key`. The builder
+is `EpisodePlayerPage(item: ThemeVideoItem(id, s.pathParameters['key']!))`.
+- go_router **already decodes** path parameters (go_router 18.1.5 `match.dart:207`), so the key
+  is used as it comes. It is **never** decoded a second time. A second decode would throw on a
+  title with "100%" or change the key (SEC-6, QA-1, ARCH-2).
+- The existing `play/:id/:ep` builder becomes `EpisodePlayerPage(item: EpisodeItem(id, ep))`.
+- The order is harmless, because `:ep` matches exactly three segments (ARCH-8). The router test
+  still checks it.
+- **No URL ever goes into a route or into `extra`.** The player looks the video up again from
+  the key (SEC-8).
+
+**The page.** `EpisodePlayerPage({required PlayerItem item})` replaces `mediaId`/`episode`.
+- The two router builders are the only call sites. Every `widget.episode` and `widget.mediaId`
+  becomes `item`/`item.mediaId`, so the compiler lists every place to decide on.
+- **The label** is page state, because `PlayerItem` is const (ARCH-10). Add
+  `final _label = ValueNotifier<String>(…)`:
+  - `Episode $episode` for an episode;
+  - for a theme, the label from the key (`OP1`) at first, then `OP1 · Gurenge` once the theme
+    has loaded.
+
+  The title line (≈1142, 1217) and the remote state title (≈703) use it (ARCH-3, QA-6). The
+  screenshot name (≈659) keeps `E$episode` for episodes, unchanged, and uses `OP1` for a theme.
+  The next labels are hidden for a theme (`_hasNext` is false). `_title` stays the show title,
+  set by the existing `listenManual`. The title line reads `_label` through a
+  `ValueListenableBuilder`, a `_label` listener re-sends the remote and second-screen state, and
+  `dispose` disposes it (QA-14).
+- **`_saver`** is built in `initState` (≈137-144) per item type: the existing closure for an
+  episode, and a no-op save for a theme (ARCH-12, ARCH-5).
+- **`_routeChanged`** compares `Uri.parse(item.route).path` with
+  `GoRouter.of(context).state.uri.path` (ARCH-9).
+  - Pages are opened with `push`, and for a pushed page `routerDelegate.currentConfiguration.uri`
+    and `routeInformationProvider.value.uri` both give the page **underneath**
+    (`optionURLReflectsImperativeAPIs` is false). `GoRouter.state` gives the pushed match's own
+    `uri` (go_router `match.dart:513-520`).
+  - Both paths are encoded, so neither side is decoded and nothing can throw (SEC-6).
+  - This applies to both item types. It also fixes today's episode player, which reads
+    `currentConfiguration`, so after leaving the Anime part and coming back, `_away` is never
+    cleared. That is a real but minor fix to existing episode behaviour, called out in the PR.
+  - A router test covers it (Task 8).
+- **`_leave`** (≈388) still pops when it can. Otherwise it goes to `item.backTo`, instead of the
+  hard-coded show path. `_close`, Esc and `_finish` all go through it (ARCH-1, QA-3).
+- **`_open`** branches on `item`.
+  - **EpisodeItem**: unchanged, line for line.
+  - **ThemeVideoItem**: the same platform guard (with the message "Videos play on your PC and
+    phone."), the same "pause the music", `_EpisodePlayer` and the same controls and full
+    screen. The mpv options are `episodeMpvOptions` plus the theme-only options of Task 2
+    (SEC-7). In detail:
+    - It awaits `ref.read(themeVideoProvider((id, key)).future)`. When it gives null or no
+      `video`, the error is "This video isn't available right now."
+    - `player.open(mk.Media(video.toString()), play: false)`, then `play()`, with no start
+      position.
+    - **`PositionSaver`** for a theme is created with a no-op save. `_saver` stays `late final`,
+      and its flush calls are left as they are (ARCH-5).
+    - **Tracks.** `_tracksPicked = true` from the start, so mpv's default is kept and no pref is
+      read. **`_chooseSubtitle` and `_chooseAudio` write their `setPref` only when
+      `item is EpisodeItem`** (ARCH-4). On a theme, the choice applies to this video only. That
+      covers the menu and the second screen, since both call these two.
+    - There are no chapters, and `_hasNext = false`, which hides next on the page and on the
+      remote.
+  - **`_finish`**: `savePosition` and every watched or progress write run only for
+    `EpisodeItem`. Then it calls `_leave`.
+  - **Errors.** `_openSafely`'s catch-all reads "This video couldn't be played." for a theme
+    (with the message), and keeps "This episode couldn't be played." for an episode.
+- **The AYN Thor bridge** stays. `lib/second_screen/bridge.dart` writes nothing about watched
+  episodes (checked). Its title comes from `_label`.
+- **The part switcher over the player (ARCH-11).** The shell gets `state.uri.path` of the
+  branch, which for a pushed player is the page underneath. So
+  `location.startsWith('/anime/play/')` (shell.dart ≈213) does not hide the switcher over a
+  pushed player, for episodes today as for themes.
+  - This change does not alter that.
+  - Task 9 checks whether the switcher shows over the player. If it does, that is a separate
+    fix: pass `GoRouter.of(context).state.uri.path` to `Shell`.
+
+## Task 7 — The Music page (`lib/ui/anime/anime_music_page.dart`) and its button
+
+**Button.** On the show page, `DetailHero.actions` gains, after `AnimeStateChip`:
+
+```dart
+OutlinedButton.icon(onPressed: () => context.push('/anime/show/$id/music'),
+    icon: const Icon(Icons.music_note_rounded, size: 18), label: const Text('Music')),
+```
+
+It is always shown; the page says what it can't do. `push` keeps the show page underneath, as
+the show page's other links do (`show_page.dart:392`).
+
+**Route.** `music` is a child of `show/:id`: `GoRoute(path: 'music', builder: (_, s) =>
+AnimeMusicPage(mediaId: …))`.
+
+**The page** is `AnimeMusicPage(mediaId)`, a `ConsumerStatefulWidget`, `ListView(padding:
+pagePadding(context))`:
+- **The top.**
+  - `BackLink(show.title)` goes to `/anime/show/$id`.
+  - The title is `PageTitle('Music')`, with the meta line `show.title`.
+  - A missing show gets the same `NotFoundView` as the show page.
+- **"Openings & endings"**: everything the previous plan's section did (Task 5 of 2026-12-17).
+  - The states: loading, error + Retry, and empty.
+  - **Add all to Music**, with the busy label, the SnackBar + Open, and "none found".
+  - The row states: **+** / In your music / Downloading / Waiting for your PC / Not found +
+    Search / "No downloadable version found".
+  - `_matches` holds only matches with a song, keyed by `theme.key`. `_missing` is in the state.
+    The cache is written even after unmount. `ref`, the messenger and the router are read before
+    the first `await`.
+  - **New:** a row whose `theme.video != null` has a **Watch** `IconButton`.
+    - It uses `Icons.play_circle_outline_rounded`, in the accent colour, with the tooltip
+      "Watch".
+    - It sits before the add or status control.
+    - It calls `context.push(ThemeVideoItem(id, theme.key).route)` (ARCH-1). Closing the player
+      pops back to this page.
+    - It is shown on Windows and phones, the same guard as episodes
+      (`Platform.isWindows || DeviceKind.isPhone`).
+  - Without downloads (`animeMusicProvider` null), the add controls and Add all are hidden, and
+    Watch still works.
+- **"Soundtrack"**, from `animeSoundtrackProvider(id)`.
+  - Loading: `MutedText('Looking for the soundtrack…')`.
+  - Error: a muted line and Retry (invalidate).
+  - Empty: `MutedText('No soundtrack album found on YouTube Music.')`.
+  - Each album is a row with its cover (`album.cover(120)`, 48 px, radius 6), its title, and
+    `kind · artist · year`.
+  - A tap opens `/search/album/${Uri.encodeComponent(a.browseId)}`. Check that this route uses
+    its `pathParameters` without a second decode, like the fix in Task 6.
+  - Hidden when there are no downloads, because the album page needs the catalog.
+- **Links into Music** (an album, Search, the SnackBar's Open) switch the app to its Music part
+  first, with `ref.read(partProvider.notifier).choose(AppPart.music)`, then call `context.go`.
+  That way the Music tabs, the player bar and the mini player show (ARCH-6).
+- **The show page** loses nothing else. The 2026-12-17 section is **not** added there.
+
+## Task 8 — Tests (CI runs them; do not run locally)
 
 **Fixtures** go in `test/fixtures/anime_themes/`:
-- `jikan_kny.json`: openings
-  `["1: \"Gurenge (紅蓮華)\" by LiSA (eps 1-19)", "2: \"Akeboshi\" by LiSA (eps 20-26)", "garbage"]`
-  and endings `["1: \"from the edge\" by FictionJunction feat. LiSA (eps 1-26)"]`.
-- `animethemes_kny.json`: anime with OP1 "Gurenge" by LiSA (entry episodes "1-19"), ED1
-  "from the edge" by FictionJunction + LiSA, one `IN` theme, one theme with `song: null`, and a
-  duplicate OP of "Gurenge" with `sequence: null`.
+- `animethemes_kny.json`:
+  - OP1 "Gurenge" by LiSA. Its entry has episodes "1-19" and three videos: 1080 credited, 1080
+    `nc`, and 720 `nc`.
+  - ED1 "from the edge" by FictionJunction + LiSA, whose video link is `http://evil.example/x.webm`
+    (rejected).
+  - An `IN` theme, a theme with `song: null`, and a duplicate "Gurenge" with `sequence: null`
+    and **no** video, listed **before** the copy that has one (the copy with the video must
+    win).
+  - OP3 "Shared Song" by X, and ED3 "Shared Song" by X: the same song as an OP and an ED. Both
+    stay.
+  - ED2 "Tobira" by Y, whose link is `https://v.animethemes.moe.evil.example/x.webm`. The host
+    is not exact, so there is no video.
+- `jikan_kny.json`:
+  - Openings: `1: "Gurenge (紅蓮華)" by LiSA (eps 1-19)`, `2: "Akeboshi" by LiSA (eps 20-26)`
+    (Jikan-only) and a garbage line.
+  - Endings: `1: "from the edge" by FictionJunction feat. LiSA (eps 1-26)`, and
+    `2: "Kamado Tanjirou no Uta" by Go Shiina (ep 19)`. Its sequence collides with AnimeThemes'
+    ED2 "Tobira" and shares no title word with it.
 - `animethemes_empty.json`: `{"anime":[]}`.
 
-**`test/anime/anime_themes_test.dart`** uses `FakeFetcher` from `test/import/sources_test.dart`
-and checks:
+Read them with `File('test/fixtures/anime_themes/…').readAsStringSync()`. `FakeFetcher` keys
+pages by `'$uri'`, so build each URL with the same `Uri(...)` call. `FakeFetcher` is defined
+inside `test/import/sources_test.dart`, so copy it into the new test (as for `withDownloads`).
+
+**`test/anime/anime_themes_test.dart`** checks:
 1. `parseJikanTheme`:
-   - Sequence, title "Gurenge", altTitle "紅蓮華", artist "LiSA" and episodes "1-19".
-   - `#2:` and a line without a number, which takes `index + 1`.
-   - `(CV: …)` is removed from the artist.
-   - A garbage line gives `null`.
-2. `themes(idMal: 38000)` asks Jikan only, and returns OP1, OP2 and then ED1.
-3. Jikan 404 (FakeFetcher has no page), then AnimeThemes: the result comes from AnimeThemes, the
-   `IN` theme and the song-null theme are skipped, and the duplicate is dropped.
-4. With no `idMal`, only AnimeThemes is asked (check `asked`).
-5. When both fail, `ThemesUnavailable` is thrown. With no `idMal`, an `{"anime":[]}` answer
-   gives `[]`. Jikan failing and then AnimeThemes `{"anime":[]}` throws `ThemesUnavailable`
-   (QA-6).
-6. A wrong-shape answer (`{"data":{"openings":5}}`) counts as a failure and falls back
-   (SEC-4). A 600-character line gives `null` (SEC-1).
+   - The sequence, title, altTitle "紅蓮華", artist and episodes.
+   - `#2:` and a line without a number.
+   - `(CV: …)` removed.
+   - Garbage gives null.
+   - A 600-character line gives null.
+2. **Merge** (QA-2).
+   - Openings: OP1 Gurenge (altTitle 紅蓮華 from Jikan, **with** the 1080 `nc` video), OP2
+     Akeboshi (Jikan only, no video), OP3 Shared Song.
+   - Endings: ED1, ED2 Tobira, ED2 Kamado Tanjirou no Uta (Jikan's, added because the sequence
+     alone doesn't match), ED3 Shared Song.
+   - `IN`, song-null and the duplicate are dropped. Every `key` is distinct.
+   - Both URLs were asked.
+3. **`pickThemeVideo`.**
+   - The 1080 `nc` video is picked.
+   - These give `null`: `http://evil.example/x.webm`, `https://v.animethemes.moe.evil.example/x.webm`,
+     `https://v.animethemes.moe/x.m3u8`, `https://v.animethemes.moe/x.webm?a=1` and
+     `https://u@v.animethemes.moe/x.webm`.
+   - An entry list with no videos gives `null`.
+4. **Failures.**
+   - With no `idMal`, only AnimeThemes is asked.
+   - Both failing throws `ThemesUnavailable`.
+   - AnimeThemes failing while Jikan is empty throws `ThemesUnavailable`.
+   - Both answering empty gives `[]`.
+   - A wrong-shape answer counts as a failure (SEC-4).
 
-**`test/anime/anime_music_test.dart`** uses an in-memory `AppDatabase`, a real
-`LibraryRepository`, `TableCatalog` from `import_service_test.dart`, `ImportService` with
-`pace: Duration.zero`, and an `add` that calls a real `Downloads(repo:, catalog:, mobile: true)`.
-If that is too heavy, use a fake `add` that calls `repo.addWanted` + `addWantedToPlaylist`, as
-`Downloads.add` does. It checks:
-1. "Gurenge" by LiSA has no Latin match but its alt title "紅蓮華" does, so the second pass finds
-   it. A theme with no candidate at all stays not found, and the catalog was asked
-   `'LiSA Gurenge'` then `'LiSA 紅蓮華'`.
-2. The first `addAll` creates the playlist "Demon Slayer" and stores the pref; added = 2,
-   notFound = 1.
-3. A second `addAll` with one more theme adds only that one (added = 1, already = 2) and creates
-   no second playlist (`watchPlaylists` length 1).
-4. With no pref but a playlist already named "demon slayer", that playlist is reused.
-5. After that playlist is deleted, a new one is created.
-6. When nothing is found, `StateError` is thrown and no playlist exists.
-7. Two `addAll` calls started together (no `await` between them) end with exactly one playlist
-   (QA-2).
+**`test/anime/anime_music_test.dart`** keeps the seven tests of the previous plan:
+- the alt-title second pass;
+- create and pref;
+- a second Add all adding only the new song;
+- reuse by name, the oldest;
+- a new playlist after a delete;
+- nothing found gives `StateError` and no playlist;
+- two concurrent `addAll` calls give one playlist.
 
-**`test/ui/anime_pages_test.dart`**, a new `testWidgets`: "a show page lists its openings and
-adds them". It sets up services with `Downloads` (as in `import_link_page_test.dart`, with the
-`TableCatalog` and `FakeFetcher` serving `jikan_kny.json` at the Jikan URL) and a show with
-`idMal`, then checks that:
-- "Openings & endings", "OP1", "Gurenge" and "LiSA" show.
-- Tapping "Add all to Music" and pumping and settling shows the SnackBar, and a playlist named
-  after the show exists.
-- The not-found row shows "Search".
+**`test/anime/anime_soundtrack_test.dart`** checks `soundtrackAlbums`, with the titles
+`['Kimetsu no Yaiba', 'Demon Slayer', '鬼滅の刃']`:
+- It keeps "Demon Slayer: Kimetsu no Yaiba Original Soundtrack" and "鬼滅の刃 オリジナル・サウンドトラック".
+- It drops "Gurenge" (a single), "Attack on Titan OST" (another show) and "Ghost Stories" (no
+  whole-word `ost`).
+- For the show "K", it keeps "K Original Soundtrack" and drops "Kiss OST".
+- It dedupes and caps at 6.
+- `findSoundtracks` uses a new small fake that `implements Catalog`. Its `search` returns albums
+  per query, and the other members throw `UnimplementedError`. `TableCatalog.search` always
+  returns empty (QA-8). One query throwing still gives the other's albums.
 
-How the widget test is set up (QA-8, ARCH-4, ARCH-8, R2-4):
-- Insert the show into the database with
-  `db.into(db.animeShows).insertOnConflictUpdate(show(id: 1, idMal: 38000).toCompanion(false))`,
-  as `anime_repository.dart:100` does, because the page loads it by `mediaId`.
-- The section is below the episodes, so use `scrollUntilVisible` before tapping "Add all", as
-  the existing test does.
-- Build `Downloads(repo:, catalog: TableCatalog, fetcher: FakeFetcher, mobile: true)` through
-  `withDownloads`, as `import_link_page_test.dart:28-38` does.
-- Drive it like that test: a `tester.runAsync` setup, then a bounded loop of
-  `pump`/`runAsync` until the SnackBar shows, because of the 150 ms `pace` timers. Never a bare
-  `pumpAndSettle`.
-- With `mobile: true`, the added song reads "Waiting for your PC".
-- The playlist is named after `show.title`, which is "Show 1" with the helper's romaji-only show.
-- `fixture()` only reads `test/fixtures/import/`, so read the new fixtures with
-  `File('test/fixtures/anime_themes/…').readAsStringSync()`.
-- `FakeFetcher` keys pages by `'$uri'`, so the AnimeThemes key must be the encoded URL
-  (`%5B…%5D`) that `Uri(queryParameters:)` produces. Build it in the test with the same
-  `Uri(...)` call, not by hand.
+**`test/anime/player_item_test.dart`** checks:
+- `EpisodeItem(1, 3).route == '/anime/play/1/3'`, and the `backTo` of both item types.
+- **Through a real `GoRouter`** (SEC-6, QA-1, ARCH-2), with both routes registered in the
+  router's order, and keys `'OP1|100% pure|lisa'`, `'ED1|a/b|x'` and `'OP2|%41|y'`:
+  - `router.go(ThemeVideoItem(1, key).route)`;
+  - the page built gets an item whose `key` equals the original key, exactly;
+  - `/anime/play/1/3` still builds an `EpisodeItem`.
 
-The test show helper `show(...)` has no `idMal`. Add an optional `int? idMal` parameter there.
+  Use a stub builder that records the item, not the real player.
+- **Pushed location (ARCH-9).** On a router with a `StatefulShellRoute` of two branches (a stub
+  `/anime/show/1/music` and a stub `/other`). The theme route is registered inside the anime
+  branch, as in the real router (QA-15):
+  1. `push(ThemeVideoItem(1, 'OP2|%41|y').route)`, pump, and check that
+     `router.state.uri.path == Uri.parse(item.route).path`. That key is percent-encoded, so the
+     encoded comparison is covered too (ARCH-13).
+  2. `go('/other')`, then go back to the anime branch with `goBranch(0)` on the
+     `StatefulNavigationShell` captured from the `StatefulShellRoute.indexedStack` builder, and
+     check it again. go_router restores the saved match list, pushed match included
+     (route.dart:1599-1603, parser.dart:299-305).
 
-## Task 7 — Check, PR and live check
+  This is the comparison `_routeChanged` makes.
+
+**`test/ui/anime_pages_test.dart`**:
+- **"the show page opens its Music page".** Insert the show (`show(id: 1, idMal: 38000)`, with
+  the helper gaining `idMal`) via `s.repo.db` in `runAsync`, pump `SnyByApp`, open the show and
+  tap **Music**. Use `scrollUntilVisible` if needed. "Openings & endings" and "Soundtrack" show.
+- **"the Music page adds the openings".** Pump `AnimeMusicPage(mediaId: 1)` directly (N2) with
+  `Downloads(repo:, catalog: TableCatalog, fetcher: FakeFetcher, mobile: true)`, built the way
+  `import_link_page_test.dart` builds it. Its `withDownloads` is local to that file, so copy
+  the few lines (QA-8).
+  - "OP1", "Gurenge" and "LiSA" show, and OP1 has a "Watch" button that ED1 lacks.
+  - Tapping "Add all to Music" and driving a bounded `runAsync`/`pump` loop shows the SnackBar.
+  - A playlist "Show 1" exists, and the not-found row shows "Search".
+  - Don't tap Open, Search or Watch: they need the router. The route is covered by
+    `player_item_test`.
+- **The player.** It needs mpv, so no widget test plays a video. The theme branch of `_open` is
+  checked in Task 9.
+
+## Task 9 — Check, PR and live check
 
 1. In a worktree, run `flutter pub get`, then `dart run build_runner build
-   --delete-conflicting-outputs`, then `flutter analyze --no-pub` (no issues), then
+   --delete-conflicting-outputs`, then `flutter analyze --no-pub` (no issues). Then run
    `git checkout -- pubspec.lock windows/flutter`.
-2. Open a PR titled "feat(anime): openings & endings into Music" and wait for CI (tests +
-   Windows).
-3. **Live check in the app** on the PC, on the user's own list (for example a show with OP and
-   ED):
-   - The list loads from Jikan.
-   - Most songs are found.
-   - Add all creates the playlist and the songs download.
-   - Reopening the page shows "In your music".
-   - Clicking again adds nothing new.
-   - On the iPhone, the section shows, and Add all leaves the songs "waiting" until they
-     download (QA-9).
-
-   If the real Jikan or AnimeThemes answers differ from the fixtures, fix the parsers and the
-   fixtures from real answers saved during the check (no personal data in them).
-4. A release only if the user asks: changelog entry "Anime: a show's openings and endings go to
-   your music in one click, in a playlist named after the show."
+2. Open the PR "feat(anime): a show's Music page: openings, endings, soundtrack" and wait for CI.
+3. **Live check on the PC** with a show from the user's list:
+   - The Music button opens the page, and themes load from AnimeThemes + Jikan.
+   - **Watch plays the OP in the episode player**: full screen, the controls and seek all work.
+     The end, Esc and the close button all go back to the Music page. The episode's saved
+     position and the AniList progress don't change. A subtitle or audio track picked during
+     the OP doesn't change the episodes' default.
+   - An episode still plays as before: it resumes, its position is saved, and next works.
+   - Leave the Anime part during a video, come back: the video is still "here" (it can go full
+     screen), for an episode and for a theme (ARCH-9). Note whether the part switcher shows
+     over the player (ARCH-11).
+   - Add all creates the playlist and the songs download. A second click adds nothing.
+   - The soundtrack albums are the show's own, and one opens its album page.
+   - **On the iPhone/Android**, Watch plays (webm via mpv) and Add all leaves the songs waiting.
+   - If the real answers differ from the fixtures, fix the parsers and fixtures from saved real
+     answers (no personal data).
+4. A release only if the user asks. The changelog entry would be: "Anime: a Music page for each
+   show, with its openings and endings (add them to your music, or watch them) and its
+   soundtrack."
 
 ## Risks
 
-- **A user playlist already named exactly like the show is adopted** (intended). Two devices
-  that are offline at the same time can each create one; the user can merge or delete one.
-- **Privacy.** The theme list is requested when the show page opens. Jikan and AnimeThemes
-  learn the MAL/AniList id and the IP, like the AniList traffic the app already makes (SEC-5).
-
-- **YouTube Music may list a song under a title neither source gives**, such as an English
-  translation. That song shows as Not found with Search. This is the user's choice: never the
-  wrong song.
-- **Rate limits.** Jikan allows about 3 requests a second; this makes one request per show per
-  run. YouTube searches go through `ImportService`'s pacing, at 150 ms each.
-- **Jikan's string format is informal.** The parser skips lines it doesn't understand, and the
-  live check (Task 7) confirms the format on real data.
-- **`ImportSite.anime` must never reach `readLink`.** It throws `ImportException('Not a
-  link')`, the same as CSV. No URL is stored, so "Update from …" never appears on that playlist.
+- **The player refactor can break episodes.** That would be the worst regression.
+  - The episode branch stays line for line, and every theme difference sits behind
+    `item is ThemeVideoItem`.
+  - Task 9 rechecks an episode end to end.
+- **Streaming needs Internet.** AnimeThemes can be slow or down (it answered 503 while planning).
+  A failure shows the player's error, and the list still works from Jikan.
+- **Video URLs come from a third party.** Only `https://v.animethemes.moe/….webm` links
+  reach mpv: the host is an exact match, never a suffix (Task 2, SEC-9). The theme player also
+  limits mpv's protocols to tcp, tls and https.
+- **The soundtrack match is heuristic.** A wrong album is only a link the user can ignore;
+  nothing is added without a click. A show without an OST on YouTube Music shows "No soundtrack
+  album found".
+- **A user playlist named exactly like the show is adopted** (intended). Two offline devices can
+  each create one.
+- **Privacy.** Opening the Music page sends the MAL/AniList ids to Jikan and AnimeThemes, and the
+  show titles to YouTube Music, as the app's other searches do (SEC-5). The show page itself no
+  longer asks anything (it did in the previous plan).
+- **YouTube Music may list a song under a title neither source gives.** That song shows Not found
+  + Search, never a wrong song.
+- **Jikan's format is informal.** Lines it can't parse are skipped.
