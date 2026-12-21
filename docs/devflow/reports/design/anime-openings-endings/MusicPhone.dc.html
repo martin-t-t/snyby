@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demon Slayer Music page, iPhone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0C0B10}
+button{font-family:Inter,sans-serif;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 1180px; background: #0C0B10; color: #F1EDE6; font-family: Inter, sans-serif; overflow: hidden; position: relative; display: flex; flex-direction: column">
+  <div style="height: 54px; flex-shrink: 0" aria-hidden="true"></div>
+  <div style="padding: 0 18px; display: flex; flex-direction: column; gap: 20px">
+    <a href="#" style="font-size: 13px; color: #9C97A6; text-decoration: none; min-height: 32px; display: flex; align-items: center">‹ Demon Slayer</a>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <h1 style="margin: 0; font-family: 'Cormorant Garamond', serif; font-size: 40px; font-weight: 700; line-height: 1">Music</h1>
+      <p style="margin: 0; font-size: 13px; color: #9C97A6">Demon Slayer</p>
+    </div>
+    <section aria-labelledby="pop" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 id="pop" style="margin: 0; font-family: 'Cormorant Garamond', serif; font-size: 24px; font-weight: 700">Openings &amp; endings</h2>
+      <button type="button" onClick="{{ addAll }}" style="border: 0; border-radius: 10px; min-height: 48px; font-size: 15px; font-weight: 600; background: {{ btnBg }}; color: {{ btnFg }}">{{ btnLabel }}</button>
+      <div style="background: #121118; border: 1px solid #25232E; border-radius: 14px; overflow: hidden">
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: {{ r.border }}">
+            <span style="width: 32px; font-size: 11px; font-weight: 600; color: #9C97A6">{{ r.label }}</span>
+            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.title }}</span>
+              <span style="font-size: 12px; color: #9C97A6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.status }}</span>
+            </div>
+            <sc-if value="{{ r.hasVideo }}" hint-placeholder-val="{{ true }}">
+              <button type="button" aria-label="Watch {{ r.label }}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #EC9CC6; display: flex; align-items: center; justify-content: center">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg>
+              </button>
+            </sc-if>
+            <sc-if value="{{ r.isNew }}" hint-placeholder-val="{{ true }}">
+              <button type="button" aria-label="Add to Music" style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid #25232E; background: transparent; color: #F1EDE6; font-size: 20px">+</button>
+            </sc-if>
+            <sc-if value="{{ r.isMissing }}" hint-placeholder-val="{{ false }}">
+              <button type="button" style="border: 1px solid #25232E; background: transparent; color: #93A3F7; border-radius: 8px; padding: 0 10px; min-height: 44px; font-size: 13px; font-weight: 600">Search</button>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+    <section aria-labelledby="post" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 id="post" style="margin: 0; font-family: 'Cormorant Garamond', serif; font-size: 24px; font-weight: 700">Soundtrack</h2>
+      <a href="#" style="display: flex; gap: 12px; align-items: center; background: #121118; border: 1px solid #25232E; border-radius: 14px; padding: 10px; text-decoration: none; color: #F1EDE6">
+        <span style="width: 48px; height: 48px; border-radius: 6px; background: #EC9CC6; flex-shrink: 0; display: block" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-size: 14px; font-weight: 600">Demon Slayer Original Soundtrack</span><span style="font-size: 12px; color: #9C97A6">Album · Go Shiina, Yuki Kajiura · 2019</span></span>
+      </a>
+      <a href="#" style="display: flex; gap: 12px; align-items: center; background: #121118; border: 1px solid #25232E; border-radius: 14px; padding: 10px; text-decoration: none; color: #F1EDE6">
+        <span style="width: 48px; height: 48px; border-radius: 6px; background: #5A6FD8; flex-shrink: 0; display: block" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-size: 14px; font-weight: 600">鬼滅の刃 オリジナル・サウンドトラック</span><span style="font-size: 12px; color: #9C97A6">Album · 2019</span></span>
+      </a>
+    </section>
+  </div>
+  <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position: absolute; left: 14px; right: 14px; bottom: 100px; background: #F1EDE6; color: #0C0B10; border-radius: 10px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px">
+      <span>3 songs added · 1 not found</span>
+      <button type="button" onClick="{{ reset }}" style="border: 0; background: transparent; color: #1A1838; font-weight: 700; font-size: 14px; min-height: 44px">Open</button>
+    </div>
+  </sc-if>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #121118; border-top: 1px solid #25232E; display: flex; justify-content: center; align-items: flex-start; padding-top: 14px; gap: 18px" aria-hidden="true">
+    <span style="width: 30px; height: 30px; border-radius: 50%; background: #EC9CC6; display: block"></span>
+    <span style="width: 30px; height: 30px; border-radius: 50%; background: #5A6FD8; outline: 2px solid #F1EDE6; outline-offset: 2px; display: block"></span>
+    <span style="width: 30px; height: 30px; border-radius: 50%; background: #F28C3B; display: block"></span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const stage = (this.state && this.state.stage) || 'idle';
+    const themes = [
+      { label: 'OP1', title: 'Gurenge', artist: 'LiSA', video: true, after: 'In your music ✓' },
+      { label: 'OP2', title: 'Akeboshi', artist: 'LiSA', video: false, after: 'Waiting for your PC' },
+      { label: 'ED1', title: 'from the edge', artist: 'FictionJunction feat. LiSA', video: true, after: 'Waiting for your PC' },
+      { label: 'ED2', title: 'Kamado Tanjirou no Uta', artist: 'Go Shiina', video: false, after: 'Not found' },
+    ];
+    const rows = themes.map((t, i) => {
+      const idle = stage === 'idle';
+      return { label: t.label, title: t.title, hasVideo: t.video, border: i === 0 ? '0' : '1px solid #25232E',
+        status: idle ? t.artist : t.after, isNew: idle, isMissing: !idle && t.after === 'Not found' };
+    });
+    const busy = stage === 'busy';
+    return {
+      rows, done: stage === 'done',
+      btnLabel: busy ? 'Finding songs…' : 'Add all to Music',
+      btnBg: busy ? '#1B1A23' : '#EC9CC6', btnFg: busy ? '#9C97A6' : '#1A1838',
+      addAll: () => { if (stage !== 'idle') return; this.setState({ stage: 'busy' }); setTimeout(() => this.setState({ stage: 'done' }), 900); },
+      reset: () => this.setState({ stage: 'idle' }),
+    };
+  }
+}
+</script>
+</body>
+</html>
