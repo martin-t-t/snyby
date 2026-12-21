@@ -53,4 +53,4 @@ bool motionAllowed(BuildContext context, WidgetRef ref) =>
 
 /// Whether music is playing (the drift only moves then).
 bool musicPlaying(WidgetRef ref) =>
-    ref.watch(playerStateProvider).value?.playing ?? false;
+    ref.watch(playerStateProvider.select((s) => s.value?.playing ?? false));
