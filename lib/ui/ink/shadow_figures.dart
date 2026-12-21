@@ -7,6 +7,17 @@ import 'cover_colors.dart';
 import 'figures.dart';
 import 'motion.dart';
 
+/// The figures rest (no repaint every frame) while a sheet covers them,
+/// such as the queue.
+class FiguresPaused extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool paused) => state = paused;
+}
+
+final figuresPausedProvider =
+    NotifierProvider<FiguresPaused, bool>(FiguresPaused.new);
+
 /// Two dark figures standing behind the cover on Now playing, like the
 /// other characters' shadows on the soundtrack covers. Coloured from the
 /// cover (D5); they sway slowly while music plays.
@@ -42,7 +53,9 @@ class _ShadowFiguresState extends ConsumerState<ShadowFigures>
         .watch(coverShadowColorsProvider(
             (widget.contentHash, widget.albumKey, widget.seed)))
         .value;
-    final move = motionAllowed(context, ref) && musicPlaying(ref);
+    final move = motionAllowed(context, ref) &&
+        musicPlaying(ref) &&
+        !ref.watch(figuresPausedProvider);
     if (move && !_clock.isAnimating) {
       _clock.repeat();
     } else if (!move && _clock.isAnimating) {

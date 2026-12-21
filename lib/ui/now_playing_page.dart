@@ -23,7 +23,13 @@ class NowPlayingPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(playerStateProvider).value;
+    // Not every position tick: only the seek bar follows those, so the
+    // page (cover, figures, buttons) is not rebuilt several times a second.
+    ref.watch(playerStateProvider.select((s) {
+      final v = s.value;
+      return v == null ? null : (v.queue, v.nowPlaying, v.playing);
+    }));
+    final state = ref.read(playerStateProvider).value;
     final t = state?.nowPlaying;
     // The two-pane layout (cover, controls, "Up next") needs about 1200 px;
     // a smaller PC window gets the single-column layout, queue in a sheet.
@@ -138,7 +144,7 @@ class _DesktopNowPlaying extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: serifSub(22)),
                           const SizedBox(height: 24),
-                          _SeekBar(state: state),
+                          const _SeekBar(),
                           const SizedBox(height: 16),
                           _Transport(state: state, spread: false),
                           const SizedBox(height: 16),
@@ -186,14 +192,14 @@ class _DesktopNowPlaying extends ConsumerWidget {
   }
 }
 
-class _PhoneNowPlaying extends StatelessWidget {
+class _PhoneNowPlaying extends ConsumerWidget {
   const _PhoneNowPlaying({required this.state, required this.track});
 
   final PlayerState state;
   final Track track;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = track;
     return Stack(children: [
       Positioned(
@@ -225,25 +231,7 @@ class _PhoneNowPlaying extends StatelessWidget {
           IconButton(
             tooltip: 'Queue',
             icon: const Icon(Icons.queue_music_rounded),
-            onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (context) => SizedBox(
-                      height: MediaQuery.sizeOf(context).height * 0.75,
-                      child: const Padding(
-                        padding: EdgeInsets.fromLTRB(20, 0, 12, 16),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                Expanded(child: PageTitle('Queue', size: 26)),
-                                _ShuffleUpNext(),
-                              ]),
-                              SizedBox(height: 8),
-                              Expanded(child: _QueueList()),
-                            ]),
-                      ),
-                    )),
+            onPressed: () => _openQueue(context, ref),
           ),
         ]),
         const SizedBox(height: 12),
@@ -279,7 +267,7 @@ class _PhoneNowPlaying extends StatelessWidget {
           _FavoriteButton(trackId: t.id),
         ]),
         const SizedBox(height: 16),
-        _SeekBar(state: state),
+        const _SeekBar(),
         const SizedBox(height: 12),
         _Transport(state: state, spread: true),
         const SizedBox(height: 4),
@@ -290,10 +278,36 @@ class _PhoneNowPlaying extends StatelessWidget {
   }
 }
 
-class _SeekBar extends ConsumerStatefulWidget {
-  const _SeekBar({required this.state});
+/// The queue in a sheet. The figures behind it rest while it is open: they
+/// would be repainted every frame under it, sheet animation included.
+Future<void> _openQueue(BuildContext context, WidgetRef ref) async {
+  final paused = ref.read(figuresPausedProvider.notifier)..set(true);
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 12, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: PageTitle('Queue', size: 26)),
+              _ShuffleUpNext(),
+            ]),
+            SizedBox(height: 8),
+            Expanded(child: _QueueList()),
+          ]),
+        ),
+      ),
+    );
+  } finally {
+    paused.set(false);
+  }
+}
 
-  final PlayerState state;
+class _SeekBar extends ConsumerStatefulWidget {
+  const _SeekBar();
 
   @override
   ConsumerState<_SeekBar> createState() => _SeekBarState();
@@ -306,12 +320,13 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
+    final (position, duration) = ref.watch(playerStateProvider.select((s) =>
+        (s.value?.position ?? Duration.zero, s.value?.duration ?? Duration.zero)));
     final player = ref.read(playerProvider);
     const st = TextStyle(fontSize: 13, color: Uv.muted, fontFeatures: _tabular);
-    final total = state.duration.inMilliseconds;
+    final total = duration.inMilliseconds;
     final shown = _drag == null
-        ? state.position
+        ? position
         : Duration(milliseconds: _drag!.round());
     return Column(children: [
       SliderTheme(
@@ -321,7 +336,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
         ),
         child: Slider(
-          value: (_drag ?? state.position.inMilliseconds.toDouble())
+          value: (_drag ?? position.inMilliseconds.toDouble())
               .clamp(0, total.toDouble()),
           max: total.toDouble().clamp(1, double.infinity),
           onChanged: total <= 0 ? null : (v) => setState(() => _drag = v),
@@ -334,7 +349,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Text(formatDuration(shown), style: st),
-        Text(formatDuration(state.duration), style: st),
+        Text(formatDuration(duration), style: st),
       ]),
     ]);
   }
@@ -518,6 +533,10 @@ class _QueueListState extends ConsumerState<_QueueList> {
           scrollController: scroll,
           buildDefaultDragHandles: false,
           itemCount: tracks.length,
+          // Every row is [_rowHeight] high: the list opens straight on the
+          // playing song instead of building every row above it (and asking
+          // each one's cover) to find where it is.
+          itemExtent: _rowHeight,
           onReorderItem: (from, to) => player.move(from, to),
           itemBuilder: (context, i) {
             final t = tracks[i];
@@ -530,7 +549,7 @@ class _QueueListState extends ConsumerState<_QueueList> {
                 borderRadius: BorderRadius.circular(Uv.radiusRow),
                 onTap: () => player.jumpTo(i),
                 child: SizedBox(
-                  height: 56,
+                  height: _rowHeight,
                   child: Row(children: [
                     ReorderableDragStartListener(
                       index: i,
