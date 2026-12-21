@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.1 — 21 December 2026
+- The queue opens at once, even far into a long queue: it no longer prepares every song above the playing one first. Now playing also stays smoother while music plays.
+
 ## 0.9.0 — 18 December 2026
 - SnyBy on Android: phones and the AYN Thor. It works like the iPhone: your library syncs from the PC, songs and episodes download to the device, torrents run while the app is open, and the notification controls the music.
 - AYN Thor: the bottom screen shows the player (cover, position, previous / play / next, volume, shuffle, repeat, up next; for an episode, ±10 s, audio, subtitles and next episode) while something plays, and leaves the screen to you otherwise. Settings › Appearance › Player on the second screen turns it off.
