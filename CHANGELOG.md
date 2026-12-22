@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.3 — 22 December 2026
+- Now playing on the AYN Thor, and phones held sideways: a large cover at the left, the song and its controls at the right. X, L1 / R1, Y and Start work there too (Y or Start closes it).
+- Now playing's seek bar with a D-pad or arrow keys: left and right move 5 seconds, up and down leave it.
+
 ## 0.9.2 — 22 December 2026
 - AYN Thor, and phones held sideways: the sidebar shows icons only, and Anime › Watching shows covers, about six to a row, each with its progress and state.
 - The D-pad goes from a page to the sidebar and the player bar and back, and up or down leaves a search field.
