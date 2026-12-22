@@ -125,7 +125,7 @@ class _List extends StatelessWidget {
         if (isCompactWide(context))
           LayoutBuilder(builder: (context, c) {
             const gap = 12.0;
-            final cols = ((c.maxWidth + gap) / (112 + gap)).floor().clamp(3, 10);
+            final cols = ((c.maxWidth + gap) / (92 + gap)).floor().clamp(3, 12);
             // Rounded down: a rounding error must not push the last cover
             // of a row onto the next.
             final w = ((c.maxWidth - gap * (cols - 1)) / cols).floorToDouble();

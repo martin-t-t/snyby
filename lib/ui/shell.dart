@@ -566,7 +566,9 @@ class PlayerBar extends ConsumerWidget {
         Expanded(
           flex: 10,
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            const Flexible(child: VolumeControl()),
+            // A handheld has volume buttons, and no room here.
+            if (!isCompactWide(context))
+              const Flexible(child: VolumeControl()),
             const SizedBox(width: 4),
             const PlayHistoryButton(color: Uv.muted),
             IconButton(
