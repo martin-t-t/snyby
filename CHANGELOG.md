@@ -3,6 +3,13 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.2 — 22 December 2026
+- AYN Thor, and phones held sideways: the sidebar shows icons only, and Anime › Watching shows covers, about six to a row, each with its progress and state.
+- The D-pad goes from a page to the sidebar and the player bar and back, and up or down leaves a search field.
+- The outline Android drew around the app when using the buttons is turned off.
+- AYN Thor's bottom screen: the background takes the colours of the cover, titles are larger, and an episode shows its anime's cover. A button at the top right dims the screen: dimmed, nearly out, then full light. The controls keep working, and the choice is kept.
+- The volume no longer overflows the player bar in a narrow window.
+
 ## 0.9.1 — 21 December 2026
 - The queue opens at once, even far into a long queue: it no longer prepares every song above the playing one first. Now playing also stays smoother while music plays.
 
