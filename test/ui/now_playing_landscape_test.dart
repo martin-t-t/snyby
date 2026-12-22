@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/app.dart';
 import 'package:snyby/app/router.dart';
 import 'package:snyby/core/device_kind.dart';
