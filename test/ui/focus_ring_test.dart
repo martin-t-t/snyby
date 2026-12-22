@@ -60,4 +60,48 @@ void main() {
     expect(FocusManager.instance.primaryFocus, isNot(shellFocusNode));
     expect(FocusManager.instance.primaryFocus?.context?.widget, isNotNull);
   });
+
+  testWidgets('the D-pad goes from a page to the sidebar and back',
+      (tester) async {
+    final side = FocusNode(), page = FocusNode(), hidden = FocusNode();
+    for (final n in [side, page, hidden]) {
+      addTearDown(n.dispose);
+    }
+    Widget button(FocusNode n, String t) => TextButton(
+        focusNode: n, onPressed: () {}, child: Text(t));
+    Widget route(Widget child) => Navigator(
+        onGenerateRoute: (_) =>
+            MaterialPageRoute<void>(builder: (_) => Center(child: child)));
+    await tester.pumpWidget(app(Scaffold(
+      body: Focus(
+        focusNode: shellFocusNode,
+        onKeyEvent: shellIntoThePage,
+        autofocus: true,
+        child: Row(children: [
+          button(side, 'Side'),
+          Expanded(
+            child: Stack(children: [
+              // Another section, kept in the tree but not shown.
+              Offstage(
+                  child: TickerMode(
+                      enabled: false, child: route(button(hidden, 'Hidden')))),
+              route(button(page, 'Page')),
+            ]),
+          ),
+        ]),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    page.requestFocus();
+    await tester.pump();
+    expect(page.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(side.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(page.hasPrimaryFocus, isTrue);
+  });
 }

@@ -29,9 +29,11 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = isWide(context);
     final pad = padding ?? pagePadding(context).copyWith(bottom: 0);
-    // Kept low (0.7.10) so the page itself gets the room.
-    final trioH = wide ? 56.0 : 40.0;
-    final maxTop = wide ? 16.0 : 12.0;
+    // Kept low (0.7.10) so the page itself gets the room, lower still on a
+    // small screen held sideways (the AYN Thor).
+    final roomy = wide && !isCompactWide(context);
+    final trioH = roomy ? 56.0 : 40.0;
+    final maxTop = roomy ? 16.0 : 10.0;
     final top = pad.top < maxTop ? pad.top : maxTop;
     return InkTexture(
       child: DecoratedBox(
@@ -48,12 +50,12 @@ class PageHeader extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(bottom: wide ? 12 : 10),
+                padding: EdgeInsets.only(bottom: roomy ? 12 : 8),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      PageTitle(title, size: wide ? 34 : 28),
+                      PageTitle(title, size: roomy ? 34 : 28),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),
                         Text(subtitle!.toLowerCase(),
@@ -61,7 +63,7 @@ class PageHeader extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             textScaler: MediaQuery.textScalerOf(context)
                                 .clamp(maxScaleFactor: 1.6),
-                            style: serifSub(wide ? 15 : 14)),
+                            style: serifSub(roomy ? 15 : 14)),
                       ],
                     ]),
               ),
@@ -72,7 +74,7 @@ class PageHeader extends StatelessWidget {
             if (actions.isNotEmpty) ...[
               SizedBox(width: wide ? 24 : 12),
               Padding(
-                padding: EdgeInsets.only(bottom: wide ? 12 : 10),
+                padding: EdgeInsets.only(bottom: roomy ? 12 : 8),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   for (final (i, a) in actions.indexed) ...[
                     if (i > 0) const SizedBox(width: 8),

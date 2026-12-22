@@ -61,7 +61,8 @@ class RemoteState {
   /// Music: "artist · album". Episode: the show.
   final String subtitle;
 
-  /// A cover image file (music only), read by the second engine.
+  /// Music: a cover image file. Episode: the show's cover (an https URL).
+  /// The second engine reads it.
   final String? coverPath;
   final Duration position;
   final Duration duration;

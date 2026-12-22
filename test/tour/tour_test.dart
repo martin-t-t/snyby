@@ -16,16 +16,20 @@ import 'package:snyby/app/part.dart';
 import 'package:snyby/app/router.dart';
 import 'package:snyby/app/services.dart';
 import 'package:snyby/app/theme.dart';
+import 'package:snyby/core/device_kind.dart';
 import 'package:snyby/core/library_location.dart';
 import 'package:snyby/data/db/tables.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
+import 'package:snyby/second_screen/remote_app.dart';
+import 'package:snyby/second_screen/remote_state.dart';
 import 'package:snyby/ui/parts/part_picker.dart';
 import 'package:snyby/ui/setup/library_setup.dart';
 import 'package:snyby/ui/shell.dart';
 
+import '../second_screen/remote_app_test.dart' show FakeLink;
 import '../ui/search_page_test.dart' show FakeCatalog;
 import '../ui/sync_page_test.dart' show FakeSync;
 import '../ui/test_services.dart';
@@ -151,6 +155,8 @@ const _sizes = {
   'pc': Size(1280, 800),
   'pcnarrow': Size(900, 680),
   'phone': Size(390, 844),
+  // The AYN Thor's top screen (0.9.2).
+  'thor': Size(731, 411),
 };
 
 const _routes = {
@@ -222,6 +228,8 @@ void main() {
       tester.view.physicalSize = size * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
+      if (sizeName == 'thor') DeviceKind.debugOs = DeviceOs.android;
+      addTearDown(() => DeviceKind.debugOs = null);
 
       final (s, sync) = (await tester.runAsync(() async {
         final (base, _) = await buildTestServices();
@@ -350,6 +358,61 @@ void main() {
       });
     });
   }
+
+  testWidgets('tour second screen', (tester) async {
+    tester.view.physicalSize = const Size(1240, 1080);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final cover = File('ios/Runner/Assets.xcassets/AppIcon.appiconset/'
+            'Icon-App-1024x1024@1x.png')
+        .absolute
+        .path;
+    final states = {
+      'music': RemoteState(
+        mode: RemoteMode.music,
+        title: 'Harbour Lights at Dawn',
+        subtitle: 'The Lanterns · Tidewater',
+        coverPath: cover,
+        position: const Duration(minutes: 1, seconds: 12),
+        duration: const Duration(minutes: 4, seconds: 5),
+        volume: .6,
+        shuffle: true,
+        upNext: const ['Paper Moon', 'Saltwind', 'Glass Garden', 'Orbit', 'Nine'],
+      ),
+      'episode': RemoteState(
+        mode: RemoteMode.episode,
+        title: 'Episode 7',
+        subtitle: 'Tidewater Signal',
+        coverPath: cover,
+        position: const Duration(minutes: 8),
+        duration: const Duration(minutes: 24),
+        audio: const [
+          RemoteOption('1', 'Japanese', selected: true),
+          RemoteOption('2', 'English'),
+        ],
+        subtitles: const [
+          RemoteOption('no', 'Off'),
+          RemoteOption('3', 'English', selected: true),
+          RemoteOption('4', 'French'),
+        ],
+        hasNext: true,
+      ),
+      'idle': const RemoteState(),
+    };
+    for (final MapEntry(key: name, value: state) in states.entries) {
+      for (var dim = 0; dim < 3; dim++) {
+        if (dim > 0 && name != 'episode') continue;
+        final link = FakeLink()..dimmed = dim;
+        await tester.pumpWidget(
+            SecondScreenApp(key: ValueKey('$name$dim'), link: link));
+        link.controller.add(state);
+        await settle(tester);
+        await expectLater(find.byType(SecondScreenApp),
+            matchesGoldenFile('goldens/second_${name}_$dim.png'));
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('tour first start', (tester) async {
     for (final MapEntry(key: sizeName, value: size) in _sizes.entries) {

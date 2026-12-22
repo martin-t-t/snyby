@@ -36,6 +36,7 @@ class SecondScreen(
     private val channel = MethodChannel(main.dartExecutor.binaryMessenger, "snyby/second_screen")
     private val displays = activity.getSystemService(DisplayManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private val prefs = activity.getSharedPreferences("second_screen", Context.MODE_PRIVATE)
     private var engine: FlutterEngine? = null
     private var remote: MethodChannel? = null
     private var presentation: RemotePresentation? = null
@@ -106,6 +107,12 @@ class SecondScreen(
                 when (call.method) {
                     "command" -> channel.invokeMethod("command", call.arguments)
                     "ready" -> channel.invokeMethod("ready", null)
+                    // How far the screen is dimmed, kept between starts.
+                    "dim" -> {
+                        result.success(prefs.getInt("dim", 0))
+                        return@setMethodCallHandler
+                    }
+                    "setDim" -> prefs.edit().putInt("dim", call.arguments as? Int ?: 0).apply()
                 }
                 result.success(null)
             }

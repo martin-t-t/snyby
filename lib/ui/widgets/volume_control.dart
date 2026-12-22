@@ -77,7 +77,8 @@ class _VolumeControlState extends ConsumerState<VolumeControl> {
             if (widget.width == null)
               Expanded(child: slider)
             else
-              SizedBox(width: widget.width, child: slider),
+              // Shorter where the bar is narrow, rather than overflowing.
+              Flexible(child: SizedBox(width: widget.width, child: slider)),
           ]),
         );
       },

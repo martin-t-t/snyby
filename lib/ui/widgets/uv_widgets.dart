@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/device_kind.dart';
 import '../ink/figures.dart';
 import 'app_logo.dart';
 import 'cover_art.dart';
@@ -12,13 +13,30 @@ export 'cover_art.dart';
 /// Breakpoint between the phone and desktop layouts.
 const double kWideLayout = 720;
 
-bool isWide(BuildContext context) =>
-    MediaQuery.sizeOf(context).width >= kWideLayout;
+/// A phone or handheld held sideways is wide from here: its sidebar is only
+/// [kRailWidth], so its pages keep as much room as a small PC window's.
+const double kWideHandheld = 600;
+
+/// The sidebar with icons only, on phones and handhelds held sideways.
+const double kRailWidth = 64;
+
+bool isWide(BuildContext context) {
+  final s = MediaQuery.sizeOf(context);
+  return s.width >= kWideLayout ||
+      (DeviceKind.isPhone && s.width >= kWideHandheld && s.width > s.height);
+}
+
+/// The wide layout on a small screen (the AYN Thor, a phone held sideways):
+/// icons only in the sidebar, lower headers, denser lists.
+bool isCompactWide(BuildContext context) =>
+    DeviceKind.isPhone && isWide(context);
 
 /// Page padding: 24/28 on desktop, 16/20 on phone.
-EdgeInsets pagePadding(BuildContext context) => isWide(context)
-    ? const EdgeInsets.fromLTRB(28, 24, 28, 24)
-    : const EdgeInsets.fromLTRB(20, 16, 20, 16);
+EdgeInsets pagePadding(BuildContext context) => isCompactWide(context)
+    ? const EdgeInsets.fromLTRB(20, 14, 20, 16)
+    : isWide(context)
+        ? const EdgeInsets.fromLTRB(28, 24, 28, 24)
+        : const EdgeInsets.fromLTRB(20, 16, 20, 16);
 
 /// Icon toggle style: muted when off, accent text colour when selected.
 final ButtonStyle uvToggleStyle = ButtonStyle(

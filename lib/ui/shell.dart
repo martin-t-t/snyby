@@ -122,7 +122,8 @@ class Shell extends ConsumerWidget {
     ref.watch(secondScreenProvider);
     // First start: choose a part before anything else.
     if (part == null) return const PartPickerPage();
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final wide = isWide(context);
+    final rail = isCompactWide(context);
     final tabs = tabsFor(part, wide);
     final shell = child is StatefulNavigationShell
         ? child as StatefulNavigationShell
@@ -170,12 +171,18 @@ class Shell extends ConsumerWidget {
             valueListenable: WindowFrame.immersive,
             builder: (context, immersive, _) => Scaffold(
               backgroundColor: immersive ? Colors.black : null,
-              body: Column(children: [
+              body: SafeArea(
+                left: rail && !immersive,
+                top: rail && !immersive,
+                right: rail && !immersive,
+                bottom: rail && !immersive,
+                child: Column(children: [
                 Expanded(
                   child: Row(children: [
                     Visibility(
                       visible: !immersive,
                       child: _Sidebar(
+                          rail: rail,
                           tabs: tabs,
                           index: _indexIn(tabs, location),
                           onSelect: go,
@@ -193,6 +200,7 @@ class Shell extends ConsumerWidget {
                 Visibility(
                     visible: music && !immersive, child: const PlayerBar()),
               ]),
+              ),
             ),
           ));
     }
@@ -252,8 +260,11 @@ class _Sidebar extends StatelessWidget {
       {required this.tabs,
       required this.index,
       required this.onSelect,
+      this.rail = false,
       this.shell});
 
+  /// Icons only, for a small screen held sideways (the AYN Thor).
+  final bool rail;
   final List<(String, IconData, IconData, String)> tabs;
   final int index;
   final ValueChanged<int> onSelect;
@@ -261,6 +272,38 @@ class _Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (rail) {
+      return Container(
+        width: kRailWidth,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: const BoxDecoration(
+          color: Uv.surface,
+          border: Border(right: BorderSide(color: Uv.border)),
+        ),
+        child: Column(children: [
+          const PartSwitcher(compact: true),
+          const SizedBox(height: 6),
+          // Low screens: the icons scroll rather than overflow.
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(children: [
+                for (final (i, d) in tabs.indexed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: _RailItem(
+                      icon: i == index ? d.$3 : d.$2,
+                      label: d.$4,
+                      selected: i == index,
+                      onTap: () => onSelect(i),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          _SyncFooter(shell: shell, dotOnly: true),
+        ]),
+      );
+    }
     return Container(
       width: 220,
       padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
@@ -294,7 +337,10 @@ class _Sidebar extends StatelessWidget {
 /// "Synced · 2 devices" with a status dot, under the sidebar: the sync of
 /// the part shown (after 0.7.9).
 class _SyncFooter extends ConsumerWidget {
-  const _SyncFooter({this.shell});
+  const _SyncFooter({this.shell, this.dotOnly = false});
+
+  /// The status dot without its words (they are its tooltip).
+  final bool dotOnly;
 
   final StatefulNavigationShell? shell;
 
@@ -334,10 +380,22 @@ class _SyncFooter extends ConsumerWidget {
                     states.contains(PeerState.upToDate) ? Uv.success : Uv.muted,
                     'Synced · $n ${n == 1 ? 'device' : 'devices'}'
                   );
+    void open() => goSection(context, syncPathOf(domain), shell: shell);
+    if (dotOnly) {
+      return Tooltip(
+        message: text,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Uv.radiusRow),
+          onTap: open,
+          child: SizedBox(
+              width: 44, height: 32, child: Center(child: StatusDot(color))),
+        ),
+      );
+    }
     return InkWell(
       borderRadius: BorderRadius.circular(Uv.radiusRow),
       // The Sync section as it was left: a pairing under way stays.
-      onTap: () => goSection(context, syncPathOf(domain), shell: shell),
+      onTap: open,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [
@@ -348,6 +406,43 @@ class _SyncFooter extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A section of the icons-only sidebar; its name is a tooltip.
+class _RailItem extends StatelessWidget {
+  const _RailItem(
+      {required this.icon,
+      required this.label,
+      required this.selected,
+      required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        button: true,
+        child: Tooltip(
+          message: label,
+          child: Material(
+            color: selected ? Uv.tint : Colors.transparent,
+            borderRadius: BorderRadius.circular(Uv.radiusRow),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(Uv.radiusRow),
+              onTap: onTap,
+              child: SizedBox(
+                width: 48,
+                height: 44,
+                child: Icon(icon,
+                    size: 22, color: selected ? Uv.accentText : Uv.muted),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class _NavItem extends StatelessWidget {
@@ -471,7 +566,9 @@ class PlayerBar extends ConsumerWidget {
         Expanded(
           flex: 10,
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            const Flexible(child: VolumeControl()),
+            // A handheld has volume buttons, and no room here.
+            if (!isCompactWide(context))
+              const Flexible(child: VolumeControl()),
             const SizedBox(width: 4),
             const PlayHistoryButton(color: Uv.muted),
             IconButton(

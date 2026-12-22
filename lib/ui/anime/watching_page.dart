@@ -120,7 +120,21 @@ class _List extends StatelessWidget {
                       'SnyBy has read it.'
                   : 'Nothing on your Watching list. Shows you mark '
                       'Watching on AniList appear here.'),
-        if (wide)
+        // A small screen held sideways (the AYN Thor): covers, several to a
+        // row.
+        if (isCompactWide(context))
+          LayoutBuilder(builder: (context, c) {
+            const gap = 12.0;
+            final cols = ((c.maxWidth + gap) / (92 + gap)).floor().clamp(3, 12);
+            // Rounded down: a rounding error must not push the last cover
+            // of a row onto the next.
+            final w = ((c.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
+            return Wrap(spacing: gap, runSpacing: 14, children: [
+              for (final s in ordered)
+                AnimePosterTile(key: ValueKey(s.mediaId), show: s, width: w),
+            ]);
+          })
+        else if (wide)
           Wrap(spacing: 16, runSpacing: 16, children: [
             for (final s in ordered)
               SizedBox(width: 310, child: AnimeShowCard(show: s, now: now)),
@@ -131,12 +145,86 @@ class _List extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 12),
               child: AnimeShowCard(show: s, now: now),
             ),
-        if (wide && shows.isNotEmpty) ...[
+        if (wide && !isCompactWide(context) && shows.isNotEmpty) ...[
           const SizedBox(height: 20),
           const MutedText('Sorted: episodes to watch first, then by last '
               'updated on AniList. Click a show for its episodes.'),
         ],
       ],
+    );
+  }
+}
+
+/// What a show's card says about its next episode.
+NextEpisode? _nextOf(WidgetRef ref, AnimeShow show) => nextEpisode(
+      show: show,
+      deviceId: ref.watch(repoProvider).deviceId,
+      files: ref.watch(allEpisodesProvider).value ?? const [],
+      positions: ref.watch(allPositionsProvider).value ?? const [],
+      requests: ref.watch(animeRequestsProvider).value ?? const [],
+      offers: ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
+    );
+
+/// One show as its cover, with the progress along its bottom edge, the
+/// title and one line of state: several fit in a row of the AYN Thor's
+/// screen.
+class AnimePosterTile extends ConsumerWidget {
+  const AnimePosterTile({super.key, required this.show, required this.width});
+
+  final AnimeShow show;
+  final double width;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final next = _nextOf(ref, show);
+    final (state, color) =
+        next == null ? AnimeStateChip.of(show) : NextEpisodeChip.of(next);
+    final h = (width * 1.4).roundToDouble();
+    return SizedBox(
+      width: width,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Uv.radiusRow),
+          onTap: () => context.go('/anime/show/${show.mediaId}'),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(Uv.radiusRow),
+                  child: Stack(children: [
+                    AnimeCover(show: show, width: width, height: h, radius: 0),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        value: progressShare(show),
+                        minHeight: 4,
+                        color: Uv.pink,
+                        backgroundColor: Colors.black54,
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 5),
+                Text(show.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Uv.text)),
+                Text(state,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: color)),
+              ]),
+        ),
+      ),
     );
   }
 }
@@ -152,14 +240,7 @@ class AnimeShowCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final next = nextEpisode(
-      show: show,
-      deviceId: ref.watch(repoProvider).deviceId,
-      files: ref.watch(allEpisodesProvider).value ?? const [],
-      positions: ref.watch(allPositionsProvider).value ?? const [],
-      requests: ref.watch(animeRequestsProvider).value ?? const [],
-      offers: ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
-    );
+    final next = _nextOf(ref, show);
     final native = show.titleNative ?? show.titleRomaji;
     final sub = show.title == show.titleRomaji ? native : show.titleRomaji;
     return Material(
