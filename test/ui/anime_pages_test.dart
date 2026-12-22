@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,12 +11,15 @@ import 'package:snyby/anime/episode_views.dart';
 import 'package:snyby/app/app.dart';
 import 'package:snyby/app/part.dart';
 import 'package:snyby/app/services.dart';
+import 'package:snyby/core/device_kind.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/providers.dart';
 import 'package:snyby/ui/anime/anime_widgets.dart';
 import 'package:snyby/ui/anime/show_page.dart';
+import 'package:snyby/ui/anime/watching_page.dart';
+import 'package:snyby/ui/widgets/uv_widgets.dart' show kRailWidth;
 
 import '../anime/anilist_test.dart' show FakeTransport, ok;
 import 'test_services.dart';
@@ -71,6 +75,37 @@ void main() {
     expect(find.text('Tidewater Signal'), findsOneWidget);
     expect(find.text('Garasu no Niwa'), findsOneWidget);
     expect(find.text('2 to watch'), findsNWidgets(2));
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('on the AYN Thor: icons at the side, covers in rows',
+      (tester) async {
+    DeviceKind.debugOs = DeviceOs.android;
+    addTearDown(() => DeviceKind.debugOs = null);
+    await tester.binding.setSurfaceSize(const Size(731, 411));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    await tester.runAsync(() => AnimeRepository(s.repo).setUserName('kaito'));
+    await pumpAnime(tester, s, answers: [ok(_watching)]);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final tiles = find.byType(AnimePosterTile);
+    expect(tiles, findsAtLeastNWidgets(2));
+    expect(tester.getTopLeft(tiles.at(0)).dy, tester.getTopLeft(tiles.at(1)).dy);
+    expect(find.text('Downloads'), findsNothing);
+    expect(find.byTooltip('Downloads'), findsOneWidget);
+
+    // The D-pad: into the list, then left to the icons, and one opens.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+    }
+    final focused = FocusManager.instance.primaryFocus!.rect;
+    expect(focused.right, lessThanOrEqualTo(kRailWidth));
     await disposeTestServices(tester, s);
   });
 

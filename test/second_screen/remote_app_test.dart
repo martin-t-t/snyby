@@ -18,6 +18,14 @@ class FakeLink implements RemoteLink {
 
   @override
   Future<void> ready() async => readies++;
+
+  var dimmed = 0;
+
+  @override
+  Future<int> dim() async => dimmed;
+
+  @override
+  Future<void> setDim(int level) async => dimmed = level;
 }
 
 void main() {
@@ -95,5 +103,32 @@ void main() {
     ]);
     expect(link.sent[0].value, -10);
     expect(link.sent[1].option, 'no');
+  });
+
+  testWidgets('the dim button: darker, nearly out, light again; kept',
+      (tester) async {
+    double veil() => (tester
+            .widget<AnimatedContainer>(find.byType(AnimatedContainer))
+            .decoration! as BoxDecoration)
+        .color!
+        .a;
+    link.dimmed = 1;
+    await show(tester,
+        const RemoteState(mode: RemoteMode.music, title: 'Alpha'));
+    expect(veil(), closeTo(RemoteScreen.veils[1], .01));
+
+    final button = find.bySemanticsLabel('Dim this screen');
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(veil(), closeTo(RemoteScreen.veils[2], .01));
+    expect(link.dimmed, 2);
+    // The controls still work under the veil.
+    await tester.tap(find.bySemanticsLabel('Play'));
+    expect(link.sent.single.action, RemoteAction.playPause);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(veil(), 0);
+    expect(link.dimmed, 0);
   });
 }

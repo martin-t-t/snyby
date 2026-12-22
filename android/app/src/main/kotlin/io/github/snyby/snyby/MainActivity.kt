@@ -1,6 +1,8 @@
 package io.github.snyby.snyby
 
+import android.view.View
 import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 // AudioServiceActivity (audio_service) keeps the Flutter engine shared with
@@ -17,6 +19,10 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Android outlines the focused view (in green, around the whole app)
+        // once buttons are used; SnyBy draws its own focus ring.
+        findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID)
+            ?.defaultFocusHighlightEnabled = false
         secondScreen?.foreground(true)
     }
 

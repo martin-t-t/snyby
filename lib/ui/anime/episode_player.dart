@@ -101,6 +101,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
   final _flash = ValueNotifier<String?>(null);
   final _title = ValueNotifier<String>('');
 
+  /// The show's cover, for the second screen.
+  String? _coverUrl;
+
   /// Ticks when what the menu shows changes (tracks, play, speed…).
   final _menuTick = ValueNotifier<int>(0);
   void _menuChanged() {
@@ -144,9 +147,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     );
     WindowFrame.fullscreen.addListener(_fullscreenChanged);
     ref.listenManual(
-        animeShowProvider(_id).select((s) => s.value?.title ?? ''),
-        (_, t) {
-          _title.value = t;
+        animeShowProvider(_id)
+            .select((s) => (s.value?.title ?? '', s.value?.coverUrl)),
+        (_, s) {
+          _title.value = s.$1;
+          _coverUrl = s.$2;
           _remoteChanged();
         },
         fireImmediately: true);
@@ -702,6 +707,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       mode: RemoteMode.episode,
       title: 'Episode ${widget.episode}',
       subtitle: _title.value,
+      coverPath: _coverUrl,
       position: s?.position ?? Duration.zero,
       duration: s?.duration ?? Duration.zero,
       playing: s?.playing ?? false,
