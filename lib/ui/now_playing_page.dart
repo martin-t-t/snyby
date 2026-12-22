@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -55,7 +56,9 @@ class NowPlayingPage extends ConsumerWidget {
       body: SafeArea(
         child: wide
             ? _DesktopNowPlaying(state: state, track: t)
-            : _PhoneNowPlaying(state: state, track: t),
+            : isCompactWide(context)
+                ? _LandscapeNowPlaying(state: state, track: t)
+                : _PhoneNowPlaying(state: state, track: t),
       ),
     );
   }
@@ -189,6 +192,127 @@ class _DesktopNowPlaying extends ConsumerWidget {
         ]),
       ),
     ]);
+  }
+}
+
+/// The AYN Thor's top screen, and a phone held sideways: the cover fills
+/// the height at the left, the song and its controls are at the right. A
+/// handheld's buttons work as in the rest of Music (this page is outside
+/// the shell, which holds them there). No volume: the device has buttons.
+class _LandscapeNowPlaying extends ConsumerWidget {
+  const _LandscapeNowPlaying({required this.state, required this.track});
+
+  final PlayerState state;
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = track;
+    final player = ref.read(playerProvider);
+    void close() => backTo(context, '/library');
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.gameButtonX): () =>
+            unawaited(player.togglePlay()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonLeft1): () =>
+            unawaited(player.previous()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonRight1): () =>
+            unawaited(player.next()),
+        const SingleActivator(LogicalKeyboardKey.gameButtonY): close,
+        const SingleActivator(LogicalKeyboardKey.gameButtonStart): close,
+      },
+      child: LayoutBuilder(builder: (context, c) {
+        const pad = EdgeInsets.fromLTRB(24, 16, 20, 16);
+        final cover = math
+            .min(c.maxHeight - pad.vertical, c.maxWidth * 0.42)
+            .clamp(120.0, 480.0);
+        return Stack(children: [
+          Positioned.fill(
+            child: ShadowFigures(
+                contentHash: t.contentHash,
+                albumKey: trackAlbumKey(t),
+                seed: t.album),
+          ),
+          Padding(
+            padding: pad,
+            child: Row(children: [
+              DecoratedBox(
+                decoration: const BoxDecoration(boxShadow: [
+                  BoxShadow(
+                      color: Color(0x99000000),
+                      blurRadius: 40,
+                      offset: Offset(0, 14)),
+                ]),
+                child: Artwork(
+                    contentHash: t.contentHash,
+                    albumKey: trackAlbumKey(t),
+                    seed: t.album,
+                    size: cover,
+                    radius: 4),
+              ),
+              const SizedBox(width: 28),
+              Expanded(
+                child: Column(children: [
+                  Row(children: [
+                    IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                        onPressed: close),
+                    Expanded(
+                        child: Text('now playing',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: serifSub(16))),
+                    IconButton(
+                      tooltip: 'Equalizer',
+                      icon: const Icon(Icons.equalizer_rounded),
+                      onPressed: () => showEqSheet(context),
+                    ),
+                    const PlayHistoryButton(),
+                    IconButton(
+                      tooltip: 'Queue',
+                      icon: const Icon(Icons.queue_music_rounded),
+                      onPressed: () => _openQueue(context, ref),
+                    ),
+                  ]),
+                  // The song takes what the controls leave.
+                  Expanded(
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Flexible(
+                                child: Text(t.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: serifTitle(32, spacing: 0.06)),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                  [t.artist, t.album]
+                                      .where((s) => s.isNotEmpty)
+                                      .join(' · ')
+                                      .toLowerCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: serifSub(17)),
+                            ]),
+                      ),
+                      _FavoriteButton(trackId: t.id),
+                    ]),
+                  ),
+                  const _SeekBar(),
+                  const SizedBox(height: 8),
+                  _Transport(state: state, spread: true, autofocus: true),
+                ]),
+              ),
+            ]),
+          ),
+        ]);
+      }),
+    );
   }
 }
 
@@ -335,6 +459,22 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
         ),
+        // The slider would keep every arrow, and a D-pad could not leave it:
+        // left and right seek 5 s here, up and down move on.
+        child: Focus(
+          canRequestFocus: total > 0,
+          onKeyEvent: (_, e) {
+            final step = switch (e.logicalKey) {
+              LogicalKeyboardKey.arrowLeft => -5000,
+              LogicalKeyboardKey.arrowRight => 5000,
+              _ => 0,
+            };
+            if (step == 0 || e is KeyUpEvent) return KeyEventResult.ignored;
+            final to = (position.inMilliseconds + step).clamp(0, total);
+            unawaited(player.seek(Duration(milliseconds: to)));
+            return KeyEventResult.handled;
+          },
+          child: ExcludeFocus(
         child: Slider(
           value: (_drag ?? position.inMilliseconds.toDouble())
               .clamp(0, total.toDouble()),
@@ -344,6 +484,8 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             setState(() => _drag = null);
             unawaited(player.seek(Duration(milliseconds: v.round())));
           },
+        ),
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -356,12 +498,16 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
 }
 
 class _Transport extends ConsumerWidget {
-  const _Transport({required this.state, required this.spread});
+  const _Transport(
+      {required this.state, required this.spread, this.autofocus = false});
 
   final PlayerState state;
 
   /// Spread across the width (phone) or packed to the left (desktop).
   final bool spread;
+
+  /// Play has the focus when the page opens (a handheld's buttons).
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -383,7 +529,10 @@ class _Transport extends ConsumerWidget {
           onPressed: player.previous),
       gap,
       PlayPauseButton(
-          size: 72, playing: state.playing, onPressed: player.togglePlay),
+          size: 72,
+          autofocus: autofocus,
+          playing: state.playing,
+          onPressed: player.togglePlay),
       gap,
       IconButton(
           tooltip: 'Next',
