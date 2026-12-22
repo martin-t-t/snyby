@@ -585,17 +585,25 @@ String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 /// Round accent play/pause button (flat ink, Black paper).
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton(
-      {super.key, required this.playing, required this.onPressed, this.size = 40});
+      {super.key,
+      required this.playing,
+      required this.onPressed,
+      this.size = 40,
+      this.autofocus = false});
 
   final bool playing;
   final VoidCallback onPressed;
   final double size;
+
+  /// The page's first focus, for a handheld's buttons.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox.square(
         dimension: size,
         child: IconButton(
+          autofocus: autofocus,
           tooltip: playing ? 'Pause' : 'Play',
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
