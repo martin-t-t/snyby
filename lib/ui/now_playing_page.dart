@@ -227,11 +227,7 @@ class _LandscapeNowPlaying extends ConsumerWidget {
             .min(c.maxHeight - pad.vertical, c.maxWidth * 0.42)
             .clamp(120.0, 480.0);
         return Stack(children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: cover + pad.left * 2,
+          Positioned.fill(
             child: ShadowFigures(
                 contentHash: t.contentHash,
                 albumKey: trackAlbumKey(t),
