@@ -49,7 +49,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final pad = pagePadding(context);
     final async = ref.watch(statsProvider(_period));
     // Keep the previous numbers on screen while a new period loads.
-    final s = async.value ?? (_last?.period == _period ? _last : null);
+    final s = async.value ?? (async.hasError ? null : _last);
     if (async.value != null) _last = async.value;
 
     final picker = _PeriodPicker(
@@ -84,7 +84,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       ];
     } else if (s.plays == 0) {
       body = [
-        _Empty(period: _period),
+        _Empty(period: s.period),
         if (s.recent.isNotEmpty) ...[
           const SizedBox(height: 20),
           _Recent(s.recent.take(_recentShown(wide)).toList()),
@@ -101,6 +101,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         ...body,
         const SizedBox(height: 16),
         const MutedText(
+            'A song counts once you have heard half of it, or 4 minutes; '
+            'listening time is the time spent on those songs. '
             'Weeks start on Monday. Periods count plays since SnyBy 0.5.0; '
             'All time also counts the plays from before.',
             size: 11),
@@ -346,15 +348,27 @@ class _TopSongs extends ConsumerWidget {
               top: i > 0,
               leading: TrackCover(track: s.track, size: 40, radius: 8),
               title: s.track.title,
-              sub: _artistOrUnknown(s.track.artist),
+              sub: [
+                _artistOrUnknown(s.track.artist),
+                if (s.track.deleted) 'deleted',
+              ].join(' · '),
               trailing: plural(s.plays, 'play'),
-              onTap: () => ref.read(playerProvider).playTracks(
-                  [for (final x in songs) x.track.id],
-                  start: i,
-                  shuffle: false),
+              onTap: s.track.deleted ? null : () => _play(ref, s.track.id),
             ),
         ],
       );
+
+  /// Inside the playing queue, like the play history; with nothing queued,
+  /// the top songs become the queue.
+  Future<void> _play(WidgetRef ref, String id) {
+    final player = ref.read(playerProvider);
+    if (!player.state.queue.isEmpty) return player.playNow(id);
+    final ids = [
+      for (final x in songs)
+        if (!x.track.deleted) x.track.id,
+    ];
+    return player.playTracks(ids, start: ids.indexOf(id), shuffle: false);
+  }
 }
 
 class _TopArtists extends StatelessWidget {
@@ -415,12 +429,14 @@ class _TopAlbums extends StatelessWidget {
                 final a = albums[i];
                 return InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => context.push(Uri(
-                      path: '/stats/album',
-                      queryParameters: {
-                        'name': a.album,
-                        'artist': a.albumArtist,
-                      }).toString()),
+                  onTap: !a.inLibrary
+                      ? null
+                      : () => context.push(Uri(
+                          path: '/stats/album',
+                          queryParameters: {
+                            'name': a.album,
+                            'artist': a.albumArtist,
+                          }).toString()),
                   child: SizedBox(
                     width: 104,
                     child: Column(
@@ -480,9 +496,8 @@ class _Recent extends ConsumerWidget {
               relativeTime(p.playedAt, now),
             ].join(' · '),
             trailing: '',
-            onTap: () => ref
-                .read(playerProvider)
-                .playTracks([p.track.id], shuffle: false),
+            // Like the play history: the queue isn't replaced.
+            onTap: () => ref.read(playerProvider).playNow(p.track.id),
           ),
       ],
     );

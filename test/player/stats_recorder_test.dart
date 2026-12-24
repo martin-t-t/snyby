@@ -101,6 +101,16 @@ void main() {
     expect(play.listenedMs, 47000);
   });
 
+  test('the time listened is brought up to date while the song plays',
+      () async {
+    rec.startTrack(id, const Duration(seconds: 120));
+    await rec.onPlaying(true);
+    await playSeconds(0, 89);
+    expect((await db.select(db.plays).getSingle()).listenedMs, 60000);
+    await playSeconds(90, 95);
+    expect((await db.select(db.plays).getSingle()).listenedMs, 90000);
+  });
+
   test('a song change during the count write leaves the new song alone',
       () async {
     rec.startTrack(id, const Duration(seconds: 60));

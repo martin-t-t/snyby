@@ -6,7 +6,8 @@ import '../data/repo/library_repository.dart';
 /// - a play counts once when ≥ 50 % of the duration or ≥ 4 min was listened,
 ///   whichever comes first (listened time, so seeking does not count);
 /// - a counted play is added to the play history (M4), and its listened
-///   time is brought up to date on pause, stop, track change and end;
+///   time is brought up to date every 30 s, on pause, stop, track change
+///   and end;
 /// - the position is saved every 10 s while playing and on pause/stop;
 /// - when a counted track ends, its saved position resets to 0.
 class StatsRecorder {
@@ -17,6 +18,7 @@ class StatsRecorder {
   final int Function() _now;
 
   static const saveEvery = Duration(seconds: 10);
+  static const flushEvery = Duration(seconds: 30);
   static const countAfter = Duration(minutes: 4);
 
   String? _trackId;
@@ -24,6 +26,7 @@ class StatsRecorder {
   Duration _lastPos = Duration.zero;
   Duration _listened = Duration.zero;
   Duration _sinceSave = Duration.zero;
+  Duration _sinceFlush = Duration.zero;
   bool _counted = false;
   bool _playing = false;
 
@@ -50,6 +53,7 @@ class StatsRecorder {
     _lastPos = from;
     _listened = Duration.zero;
     _sinceSave = Duration.zero;
+    _sinceFlush = Duration.zero;
     _counted = false;
   }
 
@@ -68,8 +72,10 @@ class StatsRecorder {
     _startedAt ??= _now() - _listened.inMilliseconds - delta.inMilliseconds;
     _listened += delta;
     _sinceSave += delta;
+    _sinceFlush += delta;
     if (!_counted && _reachedThreshold()) {
       _counted = true;
+      _sinceFlush = Duration.zero;
       final gen = _gen;
       final playedAt = _startedAt!;
       final listened = _listened.inMilliseconds;
@@ -80,8 +86,13 @@ class StatsRecorder {
       _sinceSave = Duration.zero;
       return;
     }
-    if (_sinceSave >= saveEvery) {
-      _sinceSave = Duration.zero;
+    final save = _sinceSave >= saveEvery;
+    if (save) _sinceSave = Duration.zero;
+    if (_playId != null && _sinceFlush >= flushEvery) {
+      _sinceFlush = Duration.zero;
+      await _flushPlay();
+    }
+    if (save && id == _trackId) {
       await repo.savePosition(id, pos.inMilliseconds);
     }
   }
