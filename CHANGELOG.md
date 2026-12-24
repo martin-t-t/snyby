@@ -3,6 +3,12 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.4 — 24 December 2026
+- Stats: every song you listen to for at least 5 seconds counts, with the time you listened. Before, it took half the song or 4 minutes.
+- Stats: changing the period no longer blinks, and a song you tap plays inside the current queue instead of replacing it.
+- Stats: artist names such as "Tyler, The Creator" or "Simon & Garfunkel" are no longer cut, and songs you deleted still count.
+- Less work in the background while music plays.
+
 ## 0.9.3 — 22 December 2026
 - Now playing on the AYN Thor, and phones held sideways: a large cover at the left, the song and its controls at the right. X, L1 / R1, Y and Start work there too (Y or Start closes it).
 - Now playing's seek bar with a D-pad or arrow keys: left and right move 5 seconds, up and down leave it.
