@@ -33,7 +33,8 @@ class AlbumStat {
       required this.albumArtist,
       required this.artist,
       required this.plays,
-      required this.listenedMs});
+      required this.listenedMs,
+      this.inLibrary = true});
 
   /// With [albumArtist], the key of the album page.
   final String album;
@@ -43,6 +44,9 @@ class AlbumStat {
   final String artist;
   final int plays;
   final int listenedMs;
+
+  /// Whether the library still has a song of it (its page is not empty).
+  final bool inLibrary;
 }
 
 class RecentPlay {
@@ -90,8 +94,8 @@ class StatsSummary {
 }
 
 /// Listening stats from the play history (`plays`) and, for all time, the
-/// play counts kept since M1 (`track_play_counts`). Deleted tracks are left
-/// out.
+/// play counts kept since M1 (`track_play_counts`). Songs deleted since
+/// still count: they were listened to. Only the recent plays leave them out.
 class StatsRepository {
   StatsRepository(this.db, {DateTime Function()? now})
       : _now = now ?? DateTime.now;
@@ -116,20 +120,68 @@ class StatsRepository {
     };
   }
 
+  /// Always between two artists.
+  static final _guest =
+      RegExp(r';|\s(?:feat\.?|ft\.?|featuring)\s', caseSensitive: false);
+
+  /// Between two artists, or inside one's name ("Tyler, The Creator").
+  static final _maybeGuest = RegExp(r',|\s&\s');
+
   /// A track's artist for stats: the album artist, else the first of its
-  /// artists ("Daft Punk, Pharrell Williams" → "Daft Punk").
-  static String artistOf(Track t) {
+  /// artists. A comma or "&" only separates artists when what comes before
+  /// is an artist of the library by itself ([known], in lower case): "Daft
+  /// Punk, Pharrell Williams" → "Daft Punk" next to Daft Punk's own songs,
+  /// but "Simon & Garfunkel" stays whole.
+  static String artistOf(Track t, {Set<String> known = const {}}) {
     if (t.albumArtist.trim().isNotEmpty) return t.albumArtist.trim();
-    return t.artist
-        .split(RegExp(r',|;|\s&\s|\s(?:feat\.?|ft\.?|featuring)\s',
-            caseSensitive: false))
-        .first
-        .trim();
+    final name = t.artist.split(_guest).first.trim();
+    for (final m in _maybeGuest.allMatches(name)) {
+      final first = name.substring(0, m.start).trim();
+      if (known.contains(first.toLowerCase())) return first;
+    }
+    return name;
+  }
+
+  /// Every artist and album artist of the library, in lower case.
+  Future<Set<String>> _knownArtists() async {
+    final rows = await db.customSelect(
+        'SELECT artist AS a FROM tracks UNION SELECT album_artist FROM tracks',
+        readsFrom: {db.tracks}).get();
+    return {for (final r in rows) r.read<String>('a').trim().toLowerCase()}
+      ..remove('');
+  }
+
+  /// A song deleted, then added again from another file, is one song: its
+  /// old plays join the one in the library.
+  static List<SongStat> _joinDeleted(List<SongStat> songs) {
+    (String, String)? key(Track t) =>
+        t.title.trim().isEmpty || t.artist.trim().isEmpty
+            ? null
+            : (t.title.trim().toLowerCase(), t.artist.trim().toLowerCase());
+    final out = [for (final s in songs) if (!s.track.deleted) s];
+    final at = <(String, String), int>{};
+    for (final (i, s) in out.indexed) {
+      if (key(s.track) case final k?) at.putIfAbsent(k, () => i);
+    }
+    for (final s in songs) {
+      if (!s.track.deleted) continue;
+      final k = key(s.track);
+      final i = k == null ? null : at[k];
+      if (i == null) {
+        if (k != null) at[k] = out.length;
+        out.add(s);
+      } else {
+        out[i] = SongStat(out[i].track, out[i].plays + s.plays,
+            out[i].listenedMs + s.listenedMs);
+      }
+    }
+    return out;
   }
 
   Future<StatsSummary> summary(StatsPeriod period) async {
     final since = periodStart(period, _now());
-    final songs = await _songs(since);
+    final songs = _joinDeleted(await _songs(since));
+    final known = await _knownArtists();
     songs.sort(_byPlays((s) => s.plays, (s) => s.listenedMs,
         (s) => s.track.title.toLowerCase()));
 
@@ -139,7 +191,7 @@ class StatsRepository {
     for (final s in songs) {
       plays += s.plays;
       listened += s.listenedMs;
-      final a = artistOf(s.track);
+      final a = artistOf(s.track, known: known);
       if (a.isNotEmpty) {
         final (n, ms) = artists[a] ?? (0, 0);
         artists[a] = (n + s.plays, ms + s.listenedMs);
@@ -177,7 +229,7 @@ class StatsRepository {
       artists: artists.length,
       topSongs: songs.take(topCount).toList(),
       topArtists: await _withPages(topArtists.take(topCount).toList()),
-      topAlbums: topAlbums.take(topCount).toList(),
+      topAlbums: await _inLibrary(topAlbums.take(topCount).toList()),
       recent: await _recent(),
     );
   }
@@ -244,6 +296,32 @@ class StatsRepository {
     ];
   }
 
+  /// [albums], told which ones the library still has.
+  Future<List<AlbumStat>> _inLibrary(List<AlbumStat> albums) async {
+    if (albums.isEmpty) return albums;
+    final rows = await db.customSelect(
+        'SELECT DISTINCT album, album_artist FROM tracks WHERE deleted = 0 '
+        'AND album IN (${List.filled(albums.length, '?').join(', ')})',
+        variables: [for (final a in albums) Variable.withString(a.album)],
+        readsFrom: {db.tracks}).get();
+    (String, String) key(String album, String by) =>
+        (album.toLowerCase(), by.toLowerCase());
+    final live = {
+      for (final r in rows)
+        key(r.read<String>('album'), r.read<String>('album_artist')),
+    };
+    return [
+      for (final a in albums)
+        AlbumStat(
+            album: a.album,
+            albumArtist: a.albumArtist,
+            artist: a.artist,
+            plays: a.plays,
+            listenedMs: a.listenedMs,
+            inLibrary: live.contains(key(a.album, a.albumArtist))),
+    ];
+  }
+
   static int Function(T, T) _byPlays<T>(int Function(T) plays,
           int Function(T) listened, String Function(T) name) =>
       (a, b) {
@@ -254,8 +332,9 @@ class StatsRepository {
         return name(a).compareTo(name(b));
       };
 
-  /// Plays and listening time per live track. All time counts every play
-  /// since M1 (the play counts, which the history only adds to since M4).
+  /// Plays and listening time per track, deleted or not. All time counts
+  /// every play since M1 (the play counts, which the history only adds to
+  /// since M4).
   Future<List<SongStat>> _songs(DateTime? since) async {
     final String sql;
     final List<Variable> vars;
@@ -265,7 +344,7 @@ class StatsRepository {
           'COALESCE((SELECT SUM(p.listened_ms) FROM plays p '
           'WHERE p.track_id = c.track_id AND p.deleted = 0), 0) AS ms '
           'FROM track_play_counts c GROUP BY c.track_id) a '
-          'JOIN tracks t ON t.id = a.track_id AND t.deleted = 0 '
+          'JOIN tracks t ON t.id = a.track_id '
           'WHERE a.n > 0';
       vars = const [];
     } else {
@@ -273,7 +352,7 @@ class StatsRepository {
           'SELECT p.track_id, COUNT(*) AS n, SUM(p.listened_ms) AS ms '
           'FROM plays p WHERE p.deleted = 0 AND p.played_at >= ? '
           'GROUP BY p.track_id) a '
-          'JOIN tracks t ON t.id = a.track_id AND t.deleted = 0';
+          'JOIN tracks t ON t.id = a.track_id';
       vars = [Variable.withInt(since.millisecondsSinceEpoch)];
     }
     final rows = await db.customSelect(sql,

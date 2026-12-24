@@ -68,7 +68,11 @@ void main() {
       expect(find.text('13 min'), findsWidgets); // 4 plays × 3 min 20 s
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text(name == 'PC' ? 'All time' : 'All time').first);
+      await tester.tap(find.text('All time').first);
+      await tester.pump();
+      // The numbers shown stay until the new ones are there.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Top songs'), findsOneWidget);
       await settle(tester);
       expect(find.text('4'), findsWidgets);
 
@@ -192,6 +196,55 @@ void main() {
     router.pop();
     await settle(tester);
     expect(find.text('Top artists'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
+  testWidgets('a song tapped plays inside the queue; a deleted one is no link',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final (s, ids) = (await tester.runAsync(() async {
+      final r = await buildTestServices();
+      final repo = r.$1.repo;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final ids = <String>[];
+      for (final (i, title) in ['One', 'Two', 'Gone'].indexed) {
+        final t = await repo.createTrack(NewTrack(
+            contentHash: '${i + 1}' * 64,
+            title: title,
+            artist: 'Artist $i',
+            fileExt: 'mp3',
+            fileSize: 1000));
+        ids.add(t.id);
+        await repo.incrementPlayCount(t.id);
+        await repo.recordPlay(t.id, playedAt: now - 1000, listenedMs: 200000);
+      }
+      await repo.deleteTrack(ids[2]);
+      await r.$1.player.playTracks([ids[0]], shuffle: false);
+      return (r.$1, ids);
+    }))!;
+
+    await tester.pumpWidget(scoped(s, const MaterialApp(home: StatsPage())));
+    await settle(tester);
+
+    InkWell row(String card, String title) {
+      final inCard = find
+          .ancestor(of: find.text(card), matching: find.byType(UvCard))
+          .first;
+      return tester.widget<InkWell>(find
+          .ancestor(
+              of: find.descendant(of: inCard, matching: find.text(title)),
+              matching: find.byType(InkWell))
+          .first);
+    }
+
+    expect(row('Top songs', 'Gone').onTap, isNull);
+    row('Recently played', 'Two').onTap!();
+    await settle(tester);
+    expect(s.player.state.queue.order, [ids[0], ids[1]]);
+
     await disposeTestServices(tester, s);
   });
 

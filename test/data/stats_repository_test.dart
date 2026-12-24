@@ -58,9 +58,18 @@ void main() {
         fileExt: 'mp3', fileSize: 1, addedAt: 0, durationMs: 0, tagsHlc: 'h',
         title: 't', artist: artist, album: '', albumArtist: albumArtist,
         genre: '');
-    expect(StatsRepository.artistOf(t('Daft Punk, Pharrell Williams')), 'Daft Punk');
+    String of(String artist, [Set<String> known = const {}]) =>
+        StatsRepository.artistOf(t(artist), known: known);
+    // A comma or "&" separates artists only after one the library has.
+    expect(of('Daft Punk, Pharrell Williams', {'daft punk'}), 'Daft Punk');
+    expect(of('Daft Punk, Pharrell Williams'), 'Daft Punk, Pharrell Williams');
+    expect(of('Tyler, The Creator'), 'Tyler, The Creator');
+    expect(of('Tyler, The Creator, Frank Ocean', {'tyler, the creator'}),
+        'Tyler, The Creator');
+    expect(of('Earth, Wind & Fire feat. X'), 'Earth, Wind & Fire');
+    expect(of('A; B'), 'A');
     expect(StatsRepository.artistOf(t('M83 feat. Zola Jesus')), 'M83');
-    expect(StatsRepository.artistOf(t('Simon & Garfunkel')), 'Simon');
+    expect(StatsRepository.artistOf(t('Simon & Garfunkel')), 'Simon & Garfunkel');
     expect(StatsRepository.artistOf(t('Various', 'Daft Punk')), 'Daft Punk');
     expect(StatsRepository.artistOf(t('')), '');
   });
@@ -119,20 +128,39 @@ void main() {
     expect(week.plays, 1);
   });
 
-  test('deleted songs are left out', () async {
-    final keep = await track('Keep', artist: 'A');
-    final gone = await track('Gone', artist: 'B');
+  test('deleted songs still count, but are not in the recent plays', () async {
+    final keep = await track('Keep', artist: 'A', album: 'Kept');
+    final gone = await track('Gone', artist: 'B', album: 'Lost');
     await play(keep, DateTime(2026, 12, 8));
     await play(gone, DateTime(2026, 12, 8, 1));
     await repo.deleteTrack(gone.id);
 
     for (final p in StatsPeriod.values) {
       final s = await stats.summary(p);
-      expect(s.topSongs.map((x) => x.track.title), ['Keep'], reason: '$p');
-      expect(s.topArtists.map((a) => a.name), ['A'], reason: '$p');
+      expect(s.plays, 2, reason: '$p');
+      expect({for (final x in s.topSongs) x.track.title: x.track.deleted},
+          {'Gone': true, 'Keep': false}, reason: '$p');
+      expect({for (final a in s.topArtists) a.name: a.page},
+          {'A': 'A', 'B': null}, reason: '$p');
+      expect({for (final a in s.topAlbums) a.album: a.inLibrary},
+          {'Kept': true, 'Lost': false}, reason: '$p');
     }
     expect((await stats.summary(StatsPeriod.week)).recent.map((r) => r.track.title),
         ['Keep']);
+  });
+
+  test('a song deleted and added again is one song', () async {
+    final old = await track('Same', artist: 'A');
+    await play(old, DateTime(2026, 12, 8), minutes: 2);
+    await repo.deleteTrack(old.id);
+    final again = await track('Same', artist: 'A');
+    await play(again, DateTime(2026, 12, 9), minutes: 3);
+
+    final s = await stats.summary(StatsPeriod.week);
+    expect(s.songs, 1);
+    expect(s.topSongs.single.track.id, again.id);
+    expect(s.topSongs.single.plays, 2);
+    expect(s.topSongs.single.listenedMs, 5 * _min);
   });
 
   test('recently played: newest first, with the device names', () async {
