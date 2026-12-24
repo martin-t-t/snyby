@@ -29,23 +29,47 @@ void main() {
     }
   }
 
-  test('counts once at 50 % of duration', () async {
-    rec.startTrack(id, const Duration(seconds: 60));
+  test('every song listened to counts once, after 5 seconds', () async {
+    rec.startTrack(id, const Duration(minutes: 20));
     await rec.onPlaying(true);
-    await playSeconds(0, 29);
+    await playSeconds(0, 4);
     expect(await repo.playCount(id), 0);
-    await playSeconds(30, 59);
+    await playSeconds(5, 300);
     expect(await repo.playCount(id), 1);
     expect((await repo.statsFor(id))!.lastPlayedAt, 777);
   });
 
-  test('counts at 4 minutes for long tracks', () async {
-    rec.startTrack(id, const Duration(minutes: 20));
+  test('20 seconds of a song are kept, with their time', () async {
+    rec.startTrack(id, const Duration(minutes: 4));
     await rec.onPlaying(true);
-    await playSeconds(0, 239);
-    expect(await repo.playCount(id), 0);
-    await playSeconds(240, 241);
+    await playSeconds(0, 20);
+    await rec.stop();
     expect(await repo.playCount(id), 1);
+    expect((await db.select(db.plays).getSingle()).listenedMs, 20000);
+  });
+
+  test('a very short song counts at half of it', () async {
+    rec.startTrack(id, const Duration(seconds: 6));
+    await rec.onPlaying(true);
+    await playSeconds(0, 2);
+    expect(await repo.playCount(id), 0);
+    await playSeconds(3, 3);
+    expect(await repo.playCount(id), 1);
+  });
+
+  test('a playing song writes once every 30 s, no more', () async {
+    rec.startTrack(id, const Duration(minutes: 4));
+    await rec.onPlaying(true);
+    await playSeconds(0, 5);
+    Future<int> seq() async => (await db
+            .customSelect('SELECT MAX(seq) AS n FROM changes')
+            .getSingle())
+        .read<int>('n');
+    final before = await seq();
+    await playSeconds(6, 34);
+    expect(await seq(), before);
+    await playSeconds(35, 64);
+    expect(await seq(), before + 1);
   });
 
   test('seeking forward does not count as listening', () async {
@@ -56,35 +80,17 @@ void main() {
     expect(await repo.playCount(id), 0);
   });
 
-  test('position saved every 10 s and on pause', () async {
-    rec.startTrack(id, const Duration(minutes: 10));
-    await rec.onPlaying(true);
-    await playSeconds(0, 10);
-    expect((await repo.statsFor(id))!.positionMs, 10000);
-    await playSeconds(11, 13);
-    await rec.onPlaying(false);
-    expect((await repo.statsFor(id))!.positionMs, 13000);
-  });
-
-  test('completed resets position to 0', () async {
-    rec.startTrack(id, const Duration(seconds: 30));
-    await rec.onPlaying(true);
-    await playSeconds(0, 20);
-    await rec.onCompleted();
-    expect((await repo.statsFor(id))!.positionMs, 0);
-  });
-
   test('a counted play goes into the history with the time listened',
       () async {
     rec.startTrack(id, const Duration(seconds: 60));
     await rec.onPlaying(true);
-    await playSeconds(0, 29);
+    await playSeconds(0, 4);
     expect(await db.select(db.plays).get(), isEmpty);
-    await playSeconds(30, 31);
+    await playSeconds(5, 31);
     var play = await db.select(db.plays).getSingle();
     expect(play.trackId, id);
     expect(play.deviceId, 'd');
-    expect(play.listenedMs, 30000);
+    expect(play.listenedMs, 5000);
 
     // Listening on, then a pause: the time is brought up to date.
     await playSeconds(32, 45);
@@ -105,28 +111,28 @@ void main() {
       () async {
     rec.startTrack(id, const Duration(seconds: 120));
     await rec.onPlaying(true);
-    await playSeconds(0, 89);
-    expect((await db.select(db.plays).getSingle()).listenedMs, 60000);
-    await playSeconds(90, 95);
-    expect((await db.select(db.plays).getSingle()).listenedMs, 90000);
+    await playSeconds(0, 34);
+    expect((await db.select(db.plays).getSingle()).listenedMs, 5000);
+    await playSeconds(35, 40);
+    expect((await db.select(db.plays).getSingle()).listenedMs, 35000);
   });
 
   test('a song change during the count write leaves the new song alone',
       () async {
     rec.startTrack(id, const Duration(seconds: 60));
     await rec.onPlaying(true);
-    await playSeconds(0, 29);
+    await playSeconds(0, 4);
     // The count is written (not awaited, like the player does)...
-    final writing = rec.onPosition(const Duration(seconds: 30));
+    final writing = rec.onPosition(const Duration(seconds: 5));
     // ... while the next song starts.
     rec.startTrack(id, const Duration(seconds: 600));
     await writing;
     expect(rec.counted, isFalse);
-    await playSeconds(0, 10);
+    await playSeconds(0, 4);
     await rec.stop();
     // The first play keeps its own listened time.
     final play = await db.select(db.plays).getSingle();
-    expect(play.listenedMs, 30000);
+    expect(play.listenedMs, 5000);
   });
 
   test('changing song updates the previous play; an uncounted song adds none',
@@ -137,7 +143,7 @@ void main() {
     rec.startTrack(id, const Duration(seconds: 60));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect((await db.select(db.plays).getSingle()).listenedMs, 40000);
-    await playSeconds(0, 10);
+    await playSeconds(0, 4);
     await rec.stop();
     expect(await db.select(db.plays).get(), hasLength(1));
   });

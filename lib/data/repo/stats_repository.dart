@@ -236,13 +236,16 @@ class StatsRepository {
 
   /// [summary], again when plays, tracks or devices change: a burst of
   /// writes (an import, a sync) gives one new summary, [debounce] after the
-  /// last one, and a summary overtaken by newer writes is dropped.
+  /// last one, and a summary overtaken by newer writes is dropped. While
+  /// the listener is paused (the page is not on screen) nothing is computed;
+  /// it catches up once when it resumes.
   Stream<StatsSummary> watch(StatsPeriod period,
       {Duration debounce = const Duration(milliseconds: 500)}) {
     late final StreamController<StatsSummary> out;
     StreamSubscription<Set<TableUpdate>>? changes;
     Timer? timer;
     var run = 0;
+    var missed = false;
 
     Future<void> compute() async {
       final mine = ++run;
@@ -262,8 +265,19 @@ class StatsRepository {
                 [db.plays, db.tracks, db.trackPlayCounts, db.trustedDevices]))
             .listen((_) {
           timer?.cancel();
-          timer = Timer(debounce, () => unawaited(compute()));
+          timer = Timer(debounce, () {
+            if (out.isPaused) {
+              missed = true;
+            } else {
+              unawaited(compute());
+            }
+          });
         });
+      },
+      onResume: () {
+        if (!missed) return;
+        missed = false;
+        unawaited(compute());
       },
       onCancel: () async {
         timer?.cancel();

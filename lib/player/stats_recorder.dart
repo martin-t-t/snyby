@@ -2,14 +2,16 @@ import 'dart:async';
 
 import '../data/repo/library_repository.dart';
 
-/// Applies play-count and resume-position rules for the current track:
-/// - a play counts once when ≥ 50 % of the duration or ≥ 4 min was listened,
-///   whichever comes first (listened time, so seeking does not count);
+/// Counts the plays of the current track:
+/// - every song listened to counts, once, after [countAfter] (half of it
+///   when it is under 10 s long): only songs skipped at once are left
+///   out. It is listened time, so seeking does not count;
 /// - a counted play is added to the play history (M4), and its listened
 ///   time is brought up to date every 30 s, on pause, stop, track change
-///   and end;
-/// - the position is saved every 10 s while playing and on pause/stop;
-/// - when a counted track ends, its saved position resets to 0.
+///   and end.
+///
+/// Nothing else is written while a song plays: each write also wakes the
+/// sync. (The place in the song is kept with the queue, by PlayerService.)
 class StatsRecorder {
   StatsRecorder(this.repo, {int Function()? nowMillis})
       : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -17,15 +19,13 @@ class StatsRecorder {
   final LibraryRepository repo;
   final int Function() _now;
 
-  static const saveEvery = Duration(seconds: 10);
   static const flushEvery = Duration(seconds: 30);
-  static const countAfter = Duration(minutes: 4);
+  static const countAfter = Duration(seconds: 5);
 
   String? _trackId;
   Duration _duration = Duration.zero;
   Duration _lastPos = Duration.zero;
   Duration _listened = Duration.zero;
-  Duration _sinceSave = Duration.zero;
   Duration _sinceFlush = Duration.zero;
   bool _counted = false;
   bool _playing = false;
@@ -52,7 +52,6 @@ class StatsRecorder {
     _duration = duration;
     _lastPos = from;
     _listened = Duration.zero;
-    _sinceSave = Duration.zero;
     _sinceFlush = Duration.zero;
     _counted = false;
   }
@@ -71,7 +70,6 @@ class StatsRecorder {
     }
     _startedAt ??= _now() - _listened.inMilliseconds - delta.inMilliseconds;
     _listened += delta;
-    _sinceSave += delta;
     _sinceFlush += delta;
     if (!_counted && _reachedThreshold()) {
       _counted = true;
@@ -83,17 +81,11 @@ class StatsRecorder {
           atMillis: _now(), playedAt: playedAt, listenedMs: listened);
       if (gen != _gen) return; // another track started meanwhile
       _playId = play.id;
-      _sinceSave = Duration.zero;
       return;
     }
-    final save = _sinceSave >= saveEvery;
-    if (save) _sinceSave = Duration.zero;
     if (_playId != null && _sinceFlush >= flushEvery) {
       _sinceFlush = Duration.zero;
       await _flushPlay();
-    }
-    if (save && id == _trackId) {
-      await repo.savePosition(id, pos.inMilliseconds);
     }
   }
 
@@ -104,20 +96,18 @@ class StatsRecorder {
   Future<void> onPlaying(bool playing) async {
     final was = _playing;
     _playing = playing;
-    if (was && !playing) await _saveNow();
+    if (was && !playing) await _flushPlay();
   }
 
   /// Track finished naturally.
   Future<void> onCompleted() async {
-    final id = _trackId;
-    if (id == null) return;
+    if (_trackId == null) return;
     await _flushPlay();
-    await repo.savePosition(id, 0);
     _trackId = null;
   }
 
   Future<void> stop() async {
-    await _saveNow();
+    await _flushPlay();
     _trackId = null;
   }
 
@@ -126,13 +116,5 @@ class StatsRecorder {
     final play = _playId;
     if (play == null) return;
     await repo.updatePlayListened(play, _listened.inMilliseconds);
-  }
-
-  Future<void> _saveNow() async {
-    final id = _trackId;
-    if (id == null) return;
-    await _flushPlay();
-    _sinceSave = Duration.zero;
-    await repo.savePosition(id, _counted ? 0 : _lastPos.inMilliseconds);
   }
 }

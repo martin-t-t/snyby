@@ -101,8 +101,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         ...body,
         const SizedBox(height: 16),
         const MutedText(
-            'A song counts once you have heard half of it, or 4 minutes; '
-            'listening time is the time spent on those songs. '
+            'Every song you listen to for at least 5 seconds counts. '
             'Weeks start on Monday. Periods count plays since SnyBy 0.5.0; '
             'All time also counts the plays from before.',
             size: 11),
@@ -251,7 +250,7 @@ class _Empty extends StatelessWidget {
             period == StatsPeriod.all
                 ? 'Songs you listen to on any of your devices show up here.'
                 : 'Nothing played ${_periodLabels[period]!.$1.toLowerCase()}. '
-                    'A song counts once you have heard half of it, or 4 minutes.',
+                    'Every song you listen to for at least 5 seconds counts.',
             size: 14),
       ]);
 }
