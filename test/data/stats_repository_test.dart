@@ -230,6 +230,26 @@ void main() {
     await sub.cancel();
   });
 
+  test('nothing is computed while paused; one catch-up on resume', () async {
+    final t = await track('Hidden', artist: 'A');
+    final got = <StatsSummary>[];
+    final sub = stats
+        .watch(StatsPeriod.week, debounce: const Duration(milliseconds: 20))
+        .listen(got.add);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(got, hasLength(1));
+    sub.pause();
+    for (var i = 0; i < 3; i++) {
+      await play(t, DateTime(2026, 12, 9, 2, i));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    sub.resume();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(got, hasLength(2));
+    expect(got.last.plays, 3);
+    await sub.cancel();
+  });
+
   test('50,000 plays are summed quickly', () async {
     final tracks = [
       for (var i = 0; i < 500; i++)
