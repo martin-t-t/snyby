@@ -92,6 +92,11 @@ void main() {
       expect(opened.last, to);
       router.go('/anime/show/1/music');
       await until(find.text('Gurenge'));
+      // The other page has finished leaving.
+      for (var i = 0; i < 20 && find.text('elsewhere').evaluate().isNotEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.text('elsewhere'), findsNothing);
     }
 
     await follow(find.text('Gurenge'), '/search/album/MPREb_g');
