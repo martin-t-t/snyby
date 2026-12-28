@@ -281,6 +281,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         await ref.read(repoProvider).pref(subtitleLookKey));
     _subtitles = _look.configuration();
     if (!mounted) return;
+    // Apart from the player's: a busy database shows here.
+    _timing?.mark('settings');
     // mpv's own choice of tracks: there is one of each.
     _tracksPicked = true;
     final player = await _startPlayer(themeMpvOptions);
@@ -391,6 +393,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         episodeFileHere(ref.read(servicesProvider).paths.animeRoot, next) !=
             null;
     if (!mounted) return;
+    _timing?.mark('settings');
     final player = await _startPlayer(episodeMpvOptions);
     if (player == null) return;
     final native = player.platform;
