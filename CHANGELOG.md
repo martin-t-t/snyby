@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.6 — 28 December 2026
+- An anime's Music page finds the openings and endings of shows that have just come out.
+- Its Soundtrack section only lists the show's own albums, no longer those that share one word with its name.
+- Songs, artists and albums on that page open their page in Music.
+
 ## 0.9.5 — 28 December 2026
 - Anime: a Music page for each show (the Music button on its page), with its openings and endings: add one or all to a playlist named after the show, or watch them. Its soundtrack albums are listed too.
 - Better quality from Soulseek for more songs: when the artist and title find nothing, SnyBy looks for the album and title. Soundtracks are often filed that way.
