@@ -10,7 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/anime/anilist.dart';
+import 'package:snyby/anime/anime_providers.dart';
 import 'package:snyby/anime/anime_service.dart';
+import 'package:snyby/anime/anime_themes.dart';
 import 'package:snyby/app/app.dart';
 import 'package:snyby/app/part.dart';
 import 'package:snyby/app/router.dart';
@@ -23,6 +25,7 @@ import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/download/downloads.dart';
+import 'package:snyby/providers.dart';
 import 'package:snyby/second_screen/remote_app.dart';
 import 'package:snyby/second_screen/remote_state.dart';
 import 'package:snyby/ui/parts/part_picker.dart';
@@ -289,7 +292,14 @@ void main() {
       }))!;
 
       final router = buildRouter();
-      await tester.pumpWidget(scoped(s, SnyByApp(router: router)));
+      await tester.pumpWidget(ProviderScope(overrides: [
+        servicesProvider.overrideWithValue(s),
+        // Openings and endings: a saved answer, no network.
+        animeThemesReaderProvider.overrideWithValue(AnimeThemesReader(
+            post: (_) async =>
+                File('test/fixtures/anime_themes/demon_slayer.json')
+                    .readAsStringSync())),
+      ], child: SnyByApp(router: router)));
       await settle(tester);
 
       Future<void> shot(String name) async {
@@ -341,6 +351,8 @@ void main() {
       await shot('anime_watching');
       router.go('/anime/show/900001');
       await shot('anime_show');
+      router.go('/anime/show/900001/music');
+      await shot('anime_music');
       // Episodes (0.7.1).
       router.go('/anime/show/900002');
       await shot('anime_show_downloading');

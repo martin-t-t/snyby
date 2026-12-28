@@ -208,6 +208,10 @@ class _ShowState extends ConsumerState<_Show> {
         meta: meta,
         actions: [
           AnimeStateChip(show),
+          OutlinedButton.icon(
+              onPressed: () => context.push('/anime/show/$id/music'),
+              icon: const Icon(Icons.music_note_rounded, size: 18),
+              label: const Text('Music')),
           if (windows)
             OutlinedButton.icon(
                 onPressed: () =>

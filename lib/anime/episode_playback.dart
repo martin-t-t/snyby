@@ -266,3 +266,12 @@ class DragSeeker {
 const episodeMpvOptions = <String, String>{
   'hr-seek-framedrop': 'yes',
 };
+
+/// For an opening or ending streamed from AnimeThemes: nothing else is
+/// opened from it (no yt-dlp, no playlist, no other protocol).
+const themeMpvOptions = <String, String>{
+  ...episodeMpvOptions,
+  'ytdl': 'no',
+  'load-unsafe-playlists': 'no',
+  'demuxer-lavf-o': 'protocol_whitelist=[tcp,tls,https]',
+};

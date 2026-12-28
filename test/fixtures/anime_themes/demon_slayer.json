@@ -1,0 +1,195 @@
+{
+ "data": {
+  "findAnimeByExternalSite": [
+   {
+    "animethemes": [
+     {
+      "id": 9139,
+      "type": "OP",
+      "sequence": null,
+      "song": {
+       "title": {
+        "romaji": "Gurenge",
+        "native": null
+       },
+       "performances": [
+        {
+         "relevance": 1,
+         "artist": {
+          "name": {
+           "main": "LiSA"
+          }
+         }
+        }
+       ]
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "1-15",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1-NCBD1080.webm",
+           "nc": true,
+           "lyrics": false,
+           "resolution": 1080
+          },
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       },
+       {
+        "version": 2,
+        "episodes": "16-21",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1v2.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       },
+       {
+        "version": 3,
+        "episodes": "22",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1v3.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       },
+       {
+        "version": 4,
+        "episodes": "23-26",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1v4.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": 9140,
+      "type": "ED",
+      "sequence": 1,
+      "song": {
+       "title": {
+        "romaji": "from the edge",
+        "native": null
+       },
+       "performances": [
+        {
+         "relevance": 1,
+         "artist": {
+          "name": {
+           "main": "FictionJunction"
+          }
+         }
+        },
+        {
+         "relevance": 2,
+         "artist": {
+          "name": {
+           "main": "LiSA"
+          }
+         }
+        }
+       ]
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "2-18, 20-25",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED1-NCBD1080.webm",
+           "nc": true,
+           "lyrics": false,
+           "resolution": 1080
+          },
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED1.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": 9141,
+      "type": "ED",
+      "sequence": 2,
+      "song": {
+       "title": {
+        "romaji": "Kamado Tanjiro no Uta",
+        "native": null
+       },
+       "performances": [
+        {
+         "relevance": 1,
+         "artist": {
+          "name": {
+           "main": "Nami Nakagawa"
+          }
+         }
+        }
+       ]
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "19",
+        "spoiler": true,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED2-Lyrics.webm",
+           "nc": true,
+           "lyrics": true,
+           "resolution": 1080
+          },
+          {
+           "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED2.webm",
+           "nc": true,
+           "lyrics": false,
+           "resolution": 1080
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
