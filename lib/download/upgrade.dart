@@ -42,9 +42,13 @@ enum CandidateFormat { flac24, flac16, mp3Cbr320, mp3V0 }
 /// The catalog's view of a song, which a Soulseek file must match.
 class UpgradeTarget {
   const UpgradeTarget(
-      {required this.title, required this.artist, required this.durationMs});
+      {required this.title,
+      required this.artist,
+      required this.durationMs,
+      this.album = ''});
   final String title;
   final String artist;
+  final String album;
   final int durationMs;
 }
 
@@ -81,6 +85,50 @@ List<String> normalizedWords(String s) {
   return plain.split(_nonWord).where((w) => w.isNotEmpty).toList();
 }
 
+final _featInBrackets =
+    RegExp(r'\s*[\(\[]\s*(feat|ft|featuring)\b[^\)\]]*[\)\]]',
+        caseSensitive: false);
+final _featAtEnd =
+    RegExp(r'\s+(feat|ft|featuring)\b\.?\s.*$', caseSensitive: false);
+
+/// [title] without its guests: "Get Lucky (feat. …)" is "Get Lucky".
+String withoutGuests(String title) {
+  final out =
+      title.replaceAll(_featInBrackets, '').replaceAll(_featAtEnd, '').trim();
+  return out.isEmpty ? title.trim() : out;
+}
+
+/// Words that say what kind of album it is, not which one.
+const _albumNoise = {
+  'ost', 'original', 'soundtrack', 'soundtracks', 'sound', 'track', 'tracks',
+  'the', 'a', 'an', 'of', 'and', 'from', 'in', 'to', 'vol', 'volume', 'disc',
+  'cd', 'deluxe', 'edition', 'expanded', 'complete', 'ep', 'single', 'album',
+  'music', 'score', 'game', 'anime', 'tv', 'movie', 'motion', 'picture',
+  'best', 'greatest', 'hits', 'collection', 'remaster', 'remastered',
+};
+
+/// The words of [t]'s album that name it, as written: "Persona 5" of
+/// "Persona 5 Original Soundtrack". Empty when they would not tell this
+/// album from another (no album, "Greatest Hits", a single named like its
+/// song, a year).
+List<String> albumKey(UpgradeTarget t) {
+  final words = [
+    for (final w in t.album.split(_nonWord))
+      if (w.isNotEmpty && !normalizedWords(w).every(_albumNoise.contains)) w,
+  ];
+  final title = normalizedWords(t.title).toSet();
+  final names = normalizedWords(words.join(' '))
+      .any((w) => !title.contains(w) && int.tryParse(w) == null);
+  return names ? words : const [];
+}
+
+/// With only the album to go by, these also mark another recording.
+const _otherRecording = {
+  ...blockedWords,
+  'covers', 'remixes', 'piano', 'arrange', 'arranged', 'arrangement',
+  'tribute', 'orchestra', 'orchestral', 'lofi', '8bit',
+};
+
 /// The format of [f] if it is good enough for [quality], else null.
 CandidateFormat? formatOf(SoulseekFile f, UpgradeQuality quality) {
   switch (f.extension) {
@@ -103,8 +151,10 @@ CandidateFormat? formatOf(SoulseekFile f, UpgradeQuality quality) {
   return null;
 }
 
-/// Whether [f] is [t]: same length (±3 s), title and first artist in its
-/// path, and no word marking another version that the title does not have.
+/// Whether [f] is [t]: same length (±3 s), its title, the first artist in
+/// its path, and no word marking another version that the title does not
+/// have. Soundtracks are often filed under the game or show, without the
+/// composer: the album's name in the path then does for the artist.
 bool matchesTarget(SoulseekFile f, UpgradeTarget t) {
   final len = f.lengthSeconds;
   if (len == null || t.durationMs <= 0) return false;
@@ -114,11 +164,20 @@ bool matchesTarget(SoulseekFile f, UpgradeTarget t) {
   final stem =
       ext.isEmpty ? f.name : f.name.substring(0, f.name.length - ext.length - 1);
   final nameWords = normalizedWords(stem).toSet();
-  final title = normalizedWords(t.title);
+  final title = normalizedWords(withoutGuests(t.title));
   if (title.isEmpty || !title.every(nameWords.contains)) return false;
   final artist = normalizedWords(t.artist.split(RegExp(r',|&| feat')).first);
-  if (!artist.every(pathWords.contains)) return false;
   final titleSet = title.toSet();
+  if (!artist.every(pathWords.contains)) {
+    final album = normalizedWords(albumKey(t).join(' '));
+    if (album.isEmpty || !album.every(pathWords.contains)) return false;
+    if (pathWords.any((w) =>
+        _otherRecording.contains(w) &&
+        !titleSet.contains(w) &&
+        !album.contains(w))) {
+      return false;
+    }
+  }
   return !nameWords.any((w) => blockedWords.contains(w) && !titleSet.contains(w));
 }
 
@@ -143,6 +202,18 @@ List<UpgradeCandidate> rankCandidates(List<SoulseekResponse> responses,
     return a.response.queueLength.compareTo(b.response.queueLength);
   });
   return all;
+}
+
+/// What to search for [t], in order: artist and title, then the album and
+/// title when nothing fits (soundtracks are filed under the game or show).
+List<String> searchTexts(UpgradeTarget t) {
+  final artist = t.artist.split(RegExp(r',|&| feat')).first.trim();
+  final title = withoutGuests(t.title);
+  final album = albumKey(t).join(' ');
+  return [
+    '$artist $title'.trim(),
+    if (album.isNotEmpty) '$album $title',
+  ];
 }
 
 // -------------------------------------------------------------- service
@@ -345,10 +416,15 @@ class UpgradeService {
     final target = UpgradeTarget(
         title: song.title,
         artist: song.artist,
+        album: song.album.isNotEmpty ? song.album : track.album,
         durationMs: song.durationMs > 0 ? song.durationMs : track.durationMs);
-    final List<UpgradeCandidate> ranked;
+    var ranked = const <UpgradeCandidate>[];
     try {
-      ranked = rankCandidates(await _search(c, target), target, q);
+      for (final text in searchTexts(target)) {
+        ranked = rankCandidates(
+            await c.search(text, timeout: searchTimeout), target, q);
+        if (ranked.isNotEmpty) break;
+      }
     } on SoulseekException catch (e) {
       _log.info('${track.id}: search failed (${e.message})');
       return UpgradeResult.failed;
@@ -375,12 +451,6 @@ class UpgradeService {
       }
     }
     return UpgradeResult.notFound;
-  }
-
-  Future<List<SoulseekResponse>> _search(
-      SoulseekSource c, UpgradeTarget t) {
-    final artist = t.artist.split(RegExp(r',|&| feat')).first.trim();
-    return c.search('$artist ${t.title}'.trim(), timeout: searchTimeout);
   }
 
   /// The finished file, or null when the transfer failed or took too long.
