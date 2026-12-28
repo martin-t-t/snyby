@@ -47,6 +47,9 @@ class FakeUpgradeSlskd {
   final Directory downloads;
   late HttpServer server;
   List<Map<String, Object?>> responses = [];
+
+  /// The answer by search text, instead of [responses].
+  List<Map<String, Object?>> Function(String text)? responsesFor;
   List<int> content = List.generate(4000, (i) => i % 251);
   String finalState = 'Completed, Succeeded';
   final enqueued = <String>[];
@@ -67,7 +70,7 @@ class FakeUpgradeSlskd {
             as String);
         out = jsonDecode(body);
       } else if (path.endsWith('/responses')) {
-        out = responses;
+        out = responsesFor?.call(searches.last) ?? responses;
       } else if (path.startsWith('/api/v0/searches/') && req.method == 'GET') {
         out = {'isComplete': true};
       } else if (path.startsWith('/api/v0/transfers/downloads/') &&
@@ -202,6 +205,63 @@ void main() {
           isTrue);
     });
 
+    const mask = UpgradeTarget(
+        title: 'Beneath the Mask',
+        artist: 'Shoji Meguro',
+        album: 'Persona 5 Original Soundtrack',
+        durationMs: 369000);
+
+    test('searches: artist and title, then album and title', () {
+      expect(searchTexts(mask),
+          ['Shoji Meguro Beneath the Mask', 'Persona 5 Beneath the Mask']);
+      expect(searchTexts(_lucky), ['Daft Punk Get Lucky']);
+      // Albums that name nothing: a single, a compilation, a year.
+      for (final album in ['Get Lucky', 'Greatest Hits', '1989', 'OST']) {
+        expect(
+            searchTexts(UpgradeTarget(
+                title: 'Get Lucky',
+                artist: 'Daft Punk',
+                album: album,
+                durationMs: 369000)),
+            hasLength(1),
+            reason: album);
+      }
+    });
+
+    test('guests are left out of the search and the match', () {
+      expect(withoutGuests('Get Lucky (feat. Pharrell Williams)'), 'Get Lucky');
+      expect(withoutGuests('Get Lucky [ft. Pharrell]'), 'Get Lucky');
+      expect(withoutGuests('Get Lucky feat. Pharrell'), 'Get Lucky');
+      expect(withoutGuests('Left Behind (Soft Mix)'), 'Left Behind (Soft Mix)');
+      const guest = UpgradeTarget(
+          title: 'Get Lucky ft. Pharrell',
+          artist: 'Daft Punk',
+          durationMs: 369000);
+      expect(searchTexts(guest), ['Daft Punk Get Lucky']);
+      expect(matchesTarget(_file(r'Daft Punk\RAM\Get Lucky.flac'), guest),
+          isTrue);
+    });
+
+    test('a soundtrack without its composer matches by its album', () {
+      expect(
+          matchesTarget(
+              _file(r'Games\Persona 5 OST\1-05 Beneath the Mask.flac'), mask),
+          isTrue);
+      for (final path in [
+        r'Games\Persona 4 OST\1-07 Beneath the Mask.flac',
+        r'Games\Beneath the Mask.flac',
+        r'Games\Persona 5 Piano Covers\Beneath the Mask.flac',
+        r'Games\Persona 5 OST\Beneath the Mask (Instrumental).flac',
+      ]) {
+        expect(matchesTarget(_file(path), mask), isFalse, reason: path);
+      }
+      expect(
+          matchesTarget(
+              _file(r'Persona 5 OST\Beneath the Mask.flac', length: 380),
+              mask),
+          isFalse);
+    });
+
     test('ranking: format, free slot, speed', () {
       final ranked = rankCandidates([
         _from('mp3', [_file(r'Daft Punk\Get Lucky.mp3', bitRate: 320)]),
@@ -288,14 +348,15 @@ void main() {
 
     /// A song downloaded from YouTube: an Opus file in the store, resolved
     /// from its wanted song and in a playlist.
-    Future<(Track, String)> downloaded() async {
+    Future<(Track, String)> downloaded({String album = ''}) async {
       final src = File(p.join(tmp.path, 'yt.opus'));
       await src.writeAsBytes(List.generate(3000, (i) => (i * 7) % 256));
       final r = await importer.importFile(src.path, moveIntoStore: true);
-      final w = await repo.addWanted(const NewWanted(
+      final w = await repo.addWanted(NewWanted(
           sourceKey: 'ytm:abcdefghijk',
           title: 'Get Lucky',
           artist: 'Daft Punk',
+          album: album,
           durationMs: 369000));
       await repo.resolveWanted(w.id, r.trackId!);
       final pl = await repo.createPlaylist('Mix');
@@ -352,6 +413,30 @@ void main() {
         expect(p.basename(got.path), local, reason: remote);
       }
     }, skip: Platform.isWindows);
+
+    test('nothing by artist: the album is searched too', () async {
+      await downloaded(album: 'Random Access Memories');
+      slskd.responsesFor = (text) => text.startsWith('Random')
+          ? [
+              _wire(
+                  'alice',
+                  _file(r'Music\Random Access Memories\08 Get Lucky.flac',
+                      bitDepth: 16)),
+            ]
+          : [];
+      expect(await service.runOnce(), 1);
+      expect(slskd.searches,
+          ['Daft Punk Get Lucky', 'Random Access Memories Get Lucky']);
+    });
+
+    test('found by artist: the album is not searched', () async {
+      await downloaded(album: 'Random Access Memories');
+      slskd.responses = [
+        _wire('alice', _file(r'Daft Punk\RAM\Get Lucky.flac', bitDepth: 16)),
+      ];
+      expect(await service.runOnce(), 1);
+      expect(slskd.searches, ['Daft Punk Get Lucky']);
+    });
 
     test('no match: tried again only the next day', () async {
       await downloaded();
