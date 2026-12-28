@@ -226,4 +226,35 @@ void main() {
       expect(log, ['fast 1', 'fast 5', 'exact 5']);
     });
   });
+
+  group('an opening that does not open', () {
+    Future<List<int>> tries(List<Object?> results,
+        {bool closed = false, Matcher? fails}) async {
+      final waits = <int>[];
+      final done = openTheme((s) async {
+        waits.add(s);
+        if (results[waits.length - 1] case final e?) throw e;
+      }, closed: () => closed);
+      fails == null ? await done : await expectLater(done, fails);
+      return waits;
+    }
+
+    test('once more, more patiently', () async {
+      expect(await tries([null]), [themeStallSeconds]);
+      expect(await tries([StateError('silent'), null]),
+          [themeStallSeconds, themeSlowSeconds]);
+      expect(
+          await tries([StateError('silent'), StateError('gone')],
+              fails: throwsStateError),
+          hasLength(2));
+    });
+
+    test('not after a long wait, nor once closed', () async {
+      expect(
+          await tries([TimeoutException('30 s')],
+              fails: throwsA(isA<TimeoutException>())),
+          hasLength(1));
+      expect(await tries([StateError('closed')], closed: true), hasLength(1));
+    });
+  });
 }

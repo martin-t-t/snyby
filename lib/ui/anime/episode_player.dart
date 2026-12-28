@@ -288,20 +288,32 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     final player = await _startPlayer(themeMpvOptions);
     if (player == null) return;
     _follow(player);
+    await openTheme((s) => _openThemeOnce(player, '$link', s),
+        closed: () => !mounted);
+  }
+
+  /// Done once the video is there; fails when it cannot be opened.
+  Future<void> _openThemeOnce(
+      _EpisodePlayer player, String link, int stallSeconds) async {
+    final native = player.platform;
+    if (native is mk.NativePlayer) {
+      await native.setProperty('network-timeout', '$stallSeconds');
+    }
+    if (!mounted) return;
     // No Internet, or AnimeThemes down: a message, not an endless spinner.
     final started = Future.any([
       player.stream.duration.firstWhere((d) => d > Duration.zero),
       // mpv also reports small errors that stop nothing: only one with no
       // video after it counts.
       player.stream.error.first.then<Duration>((e) async {
-        await Future<void>.delayed(const Duration(seconds: 4));
+        await Future<void>.delayed(const Duration(seconds: 1));
         throw StateError(e);
       }),
     ]).timeout(const Duration(seconds: 30),
         onTimeout: () => throw TimeoutException('AnimeThemes didn’t answer'));
     // Awaited below; closing the page first is not an error.
     unawaited(started.then<void>((_) {}, onError: (Object _) {}));
-    await player.open(mk.Media('$link'), play: false);
+    await player.open(mk.Media(link), play: false);
     if (!mounted) return;
     await player.play();
     await started;

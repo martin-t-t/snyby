@@ -275,3 +275,26 @@ const themeMpvOptions = <String, String>{
   'load-unsafe-playlists': 'no',
   'demuxer-lavf-o': 'protocol_whitelist=[tcp,tls,https]',
 };
+
+/// How long mpv waits for a silent connection before it connects again
+/// (its `network-timeout`). media_kit's 5 s froze an opening's start each
+/// time AnimeThemes went quiet, though connecting again works at once.
+const themeStallSeconds = 2;
+
+/// The second try's: a slow connection, given its time.
+const themeSlowSeconds = 10;
+
+/// Opens an opening or ending with [open] (given the `network-timeout`),
+/// and once more, more patiently, when that fails. Not after a
+/// [TimeoutException] (long enough already) nor once [closed].
+Future<void> openTheme(Future<void> Function(int seconds) open,
+    {required bool Function() closed}) async {
+  try {
+    await open(themeStallSeconds);
+  } on TimeoutException {
+    rethrow;
+  } on Object {
+    if (closed()) return;
+    await open(themeSlowSeconds);
+  }
+}
