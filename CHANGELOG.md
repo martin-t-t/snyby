@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.7 — 28 December 2026
+- Openings and endings: when the connection goes quiet while a video opens, SnyBy connects again after 2 seconds instead of 5, and tries once more before showing an error.
+- The log says where a video's start spends its time, to find any wait that is left.
+
 ## 0.9.6 — 28 December 2026
 - An anime's Music page finds the openings and endings of shows that have just come out.
 - Its Soundtrack section only lists the show's own albums, no longer those that share one word with its name.
