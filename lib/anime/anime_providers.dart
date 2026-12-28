@@ -6,10 +6,13 @@ import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
 import '../providers.dart';
+import '../catalog/ytmusic.dart';
 import 'anilist.dart';
 import 'anime_downloads.dart';
 import 'anime_folders.dart';
+import 'anime_music.dart';
 import 'anime_service.dart';
+import 'anime_themes.dart';
 import 'episode_copy.dart';
 import 'episodes_folder.dart';
 import 'feeds.dart';
@@ -214,3 +217,41 @@ class FolderScanner extends Notifier<FolderScanState> {
     }
   }
 }
+
+final animeThemesReaderProvider =
+    Provider<AnimeThemesReader>((ref) => AnimeThemesReader());
+
+/// A show's openings and endings, read once while SnyBy runs (its Music
+/// page's Retry reads them again).
+final animeThemesProvider = FutureProvider.family<List<AnimeTheme>, int>(
+    (ref, mediaId) => ref.watch(animeThemesReaderProvider).themes(mediaId),
+    retry: (_, _) => null);
+
+/// Adds openings and endings to Music. Null without downloads.
+final animeMusicProvider = Provider<AnimeMusic?>((ref) {
+  final d = ref.watch(downloadsProvider);
+  if (d == null) return null;
+  return AnimeMusic(
+      repo: ref.watch(repoProvider),
+      catalog: d.catalog,
+      add: d.add,
+      sourceKeysIn: d.imports.sourceKeysIn);
+});
+
+/// The songs already found for a show's themes, by theme id.
+final themeSongsProvider =
+    FutureProvider.autoDispose.family<Map<int, String>, int>((ref, id) async {
+  final music = ref.watch(animeMusicProvider);
+  if (music == null) return const {};
+  return music.known(await ref.watch(animeThemesProvider(id).future));
+}, retry: (_, _) => null);
+
+/// A show's soundtrack albums on YouTube Music.
+final animeSoundtrackProvider =
+    FutureProvider.family<List<CatalogAlbum>, int>((ref, mediaId) async {
+  final d = ref.watch(downloadsProvider);
+  if (d == null) return const [];
+  final show =
+      await ref.watch(animeRepoProvider).watchShow(mediaId).first;
+  return show == null ? const [] : findSoundtracks(d.catalog, show);
+}, retry: (_, _) => null);

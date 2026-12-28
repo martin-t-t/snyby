@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../anime/player_item.dart';
+import '../ui/anime/anime_music_page.dart';
 import '../ui/anime/episode_player.dart';
 import '../ui/anime/downloads_page.dart';
 import '../ui/anime/files_page.dart';
@@ -157,14 +159,30 @@ GoRouter buildRouter() => GoRouter(
                   path: 'show/:id',
                   builder: (_, s) => AnimeShowPage(
                       mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
+                  routes: [
+                    GoRoute(
+                      path: 'music',
+                      builder: (_, s) => AnimeMusicPage(
+                          mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
+                    ),
+                  ],
                 ),
                 // An episode plays inside the app, next to the sidebar;
                 // full screen shows it alone, over the whole screen.
                 GoRoute(
                   path: 'play/:id/:ep',
                   builder: (_, s) => EpisodePlayerPage(
-                      mediaId: int.tryParse(s.pathParameters['id']!) ?? 0,
-                      episode: int.tryParse(s.pathParameters['ep']!) ?? 0),
+                      item: EpisodeItem(
+                          int.tryParse(s.pathParameters['id']!) ?? 0,
+                          int.tryParse(s.pathParameters['ep']!) ?? 0)),
+                ),
+                // An opening or ending, in the same player.
+                GoRoute(
+                  path: 'play/:id/theme/:theme',
+                  builder: (_, s) => EpisodePlayerPage(
+                      item: ThemeVideoItem(
+                          int.tryParse(s.pathParameters['id']!) ?? 0,
+                          int.tryParse(s.pathParameters['theme']!) ?? 0)),
                 ),
               ],
             ),

@@ -279,7 +279,7 @@ class ImportService {
     if (raw == null) throw ImportException('This playlist was not imported');
     final url = (jsonDecode(raw) as Map<String, dynamic>)['url'] as String;
     final review = await match(await read(url), onProgress: onProgress);
-    final have = await _sourceKeysIn(playlistId);
+    final have = await sourceKeysIn(playlistId);
     var added = 0;
     for (final i in review.items) {
       final m = i.match;
@@ -291,7 +291,8 @@ class ImportService {
     return added;
   }
 
-  Future<Set<String>> _sourceKeysIn(String playlistId) async {
+  /// The source keys of every song in [playlistId], downloaded or not yet.
+  Future<Set<String>> sourceKeysIn(String playlistId) async {
     final keys = <String>{};
     for (final r in await repo.watchPlaylistRows(playlistId).first) {
       final w = r.wanted ??

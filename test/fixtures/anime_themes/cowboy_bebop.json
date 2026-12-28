@@ -1,0 +1,126 @@
+{
+ "data": {
+  "findAnimeByExternalSite": [
+   {
+    "animethemes": [
+     {
+      "id": 578,
+      "type": "OP",
+      "sequence": null,
+      "song": {
+       "title": {
+        "romaji": "Tank!",
+        "native": null
+       },
+       "performances": []
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "1-25",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/CowboyBebop-OP1.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": 579,
+      "type": "ED",
+      "sequence": 1,
+      "song": {
+       "title": {
+        "romaji": "The Real Folk Blues",
+        "native": null
+       },
+       "performances": []
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "1-12, 14-25",
+        "spoiler": false,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/CowboyBebop-ED1.webm",
+           "nc": true,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": 580,
+      "type": "ED",
+      "sequence": 2,
+      "song": {
+       "title": {
+        "romaji": "Space Lion",
+        "native": null
+       },
+       "performances": []
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "13",
+        "spoiler": true,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/CowboyBebop-ED2.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": 581,
+      "type": "ED",
+      "sequence": 3,
+      "song": {
+       "title": {
+        "romaji": "Blue",
+        "native": null
+       },
+       "performances": []
+      },
+      "animethemeentries": [
+       {
+        "version": 1,
+        "episodes": "26",
+        "spoiler": true,
+        "videos": {
+         "nodes": [
+          {
+           "link": "https://v.animethemes.moe/CowboyBebop-ED3.webm",
+           "nc": false,
+           "lyrics": false,
+           "resolution": 720
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
