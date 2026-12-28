@@ -14,7 +14,6 @@ import '../../app/part.dart';
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';
 import '../../core/device_kind.dart';
-import '../../core/format_bytes.dart';
 import '../../core/ids.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';

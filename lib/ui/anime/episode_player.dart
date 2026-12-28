@@ -19,7 +19,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as paths;
 
 import '../../anime/anime_providers.dart';
-import '../../anime/anime_themes.dart';
 import '../../anime/episode_playback.dart';
 import '../../anime/player_item.dart';
 import '../../app/theme.dart';
