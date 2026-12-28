@@ -371,7 +371,18 @@ class SyncService {
     unawaited(syncAll());
   }
 
-  Future<void> stop() async {
+  /// [patience]: how long to wait for the network search and the running
+  /// syncs each, when SnyBy quits; null waits for them to end.
+  Future<void> stop({Duration? patience}) async {
+    Future<void> within(String what, Future<void> f) async {
+      if (patience == null) return f;
+      try {
+        await f.timeout(patience);
+      } on Object catch (e) {
+        _log.info('$what did not stop cleanly: $e');
+      }
+    }
+
     _started = false;
     _periodicTimer?.cancel();
     _debounceTimer?.cancel();
@@ -383,8 +394,8 @@ class SyncService {
       await s.cancel();
     }
     _subs.clear();
-    await discovery.stop();
-    await settled;
+    await within('discovery', discovery.stop());
+    await within('a running sync', settled);
     await server.stop();
   }
 

@@ -16,6 +16,7 @@ import 'content_store.dart';
 import 'library_names.dart';
 import 'scanner.dart';
 import 'tag_reader.dart';
+import 'unreadable_songs.dart';
 
 final _log = Logger('importer');
 
@@ -29,11 +30,15 @@ enum ImportOrigin { userImport, rescan }
 enum ImportStatus { imported, duplicate, revived, skipped, failed }
 
 class ImportResult {
-  const ImportResult(this.status, this.path, {this.trackId, this.reason});
+  const ImportResult(this.status, this.path,
+      {this.trackId, this.reason, this.unreadable = false});
   final ImportStatus status;
   final String path;
   final String? trackId;
   final String? reason;
+
+  /// The file is there but cannot be read ([UnreadableSongs]).
+  final bool unreadable;
 }
 
 class ImportProgress {
@@ -57,7 +62,13 @@ class Importer {
     this.maxConcurrentHashes = 4,
     bool? caseInsensitivePaths,
   })  : hasher = hasher ?? isolateHasher,
-        caseInsensitivePaths = caseInsensitivePaths ?? Platform.isWindows;
+        caseInsensitivePaths = caseInsensitivePaths ?? Platform.isWindows {
+    unreadable =
+        UnreadableSongs(repo, caseInsensitivePaths: this.caseInsensitivePaths);
+  }
+
+  /// The files of the user's folders that could not be read.
+  late final UnreadableSongs unreadable;
 
   final AppDatabase db;
   final LibraryRepository repo;
@@ -100,13 +111,22 @@ class Importer {
         return ImportResult(ImportStatus.failed, path, reason: 'file not found');
       }
       if (stat.size == 0) {
-        return ImportResult(ImportStatus.failed, path, reason: 'empty file');
+        return ImportResult(ImportStatus.failed, path, reason: 'empty file', unreadable: true);
       }
       size = stat.size;
       mtime = stat.modified.millisecondsSinceEpoch;
-      hash = await hasher(path);
     } on FileSystemException catch (e) {
       return ImportResult(ImportStatus.failed, path, reason: e.message);
+    }
+    try {
+      hash = await hasher(path);
+    } on Object catch (e) {
+      // Any error: on a damaged disk the hasher's isolate can end without
+      // an answer, which is no FileSystemException.
+      _log.warning('could not read $path: $e');
+      return ImportResult(ImportStatus.failed, path,
+          reason: e is FileSystemException ? e.message : 'can’t be read',
+          unreadable: true);
     }
 
     // A live track may hold this content under another id (its file was
@@ -134,7 +154,8 @@ class Importer {
       t = needsTags ? await tags.read(path) : null;
     } on Object catch (e, st) {
       _log.warning('tag read failed for $path', e, st);
-      return ImportResult(ImportStatus.failed, path, reason: '$e');
+      return ImportResult(ImportStatus.failed, path,
+          reason: '$e', unreadable: true);
     }
 
     // Place the file.
@@ -389,7 +410,9 @@ class Importer {
   /// that are gone are marked `missing` (an unplugged drive is not a deletion).
   Stream<ImportProgress> importFolder(String root,
       {ImportMode mode = ImportMode.reference,
-      ImportOrigin origin = ImportOrigin.rescan}) async* {
+      ImportOrigin origin = ImportOrigin.rescan,
+      bool skipUnreadable = false}) async* {
+    await unreadable.forgetGone(root);
     final indexed = await (db.select(db.localFiles)
           ..where((f) => f.source.equals('external')))
         .get();
@@ -399,6 +422,7 @@ class Importer {
         // A user re-import must reach excluded files so it can revive them.
         if (!(origin == ImportOrigin.userImport && f.excluded))
           f.path: (f.size, f.mtime),
+      if (skipUnreadable) ...await unreadable.leftAlone(),
     };
 
     // Files SnyBy saved in the library folder are indexed already, as
@@ -420,7 +444,17 @@ class Importer {
     var processed = 0;
     final controller = StreamController<ImportProgress>();
     final futures = candidates.map((c) => pool.withResource(() async {
-          final r = await importFile(c.path, mode: mode, origin: origin);
+          ImportResult r;
+          try {
+            r = await importFile(c.path, mode: mode, origin: origin);
+            if (mode == ImportMode.reference) {
+              await _noteReadable(r, c.size, c.mtime);
+            }
+          } on Object catch (e, st) {
+            // One file never stops the others.
+            _log.warning('import failed for ${c.path}', e, st);
+            r = ImportResult(ImportStatus.failed, c.path, reason: '$e');
+          }
           processed++;
           controller.add(ImportProgress(processed, total, r));
         }));
@@ -430,6 +464,31 @@ class Importer {
     }));
     yield ImportProgress(0, total, null);
     yield* controller.stream;
+  }
+
+  Future<void> _noteReadable(ImportResult r, int size, int mtime) async {
+    if (r.unreadable) {
+      await unreadable.failed(r.path, size, mtime);
+    } else if (r.status != ImportStatus.failed) {
+      await unreadable.forget(r.path);
+    }
+  }
+
+  /// Tries the [unreadable] files again, one at a time.
+  Future<void> retryUnreadable() async {
+    await unreadable.load();
+    for (final s in unreadable.songs.value) {
+      final stat = await File(s.path).stat();
+      if (stat.type == FileSystemEntityType.notFound) {
+        // Deleted; with its whole folder gone (a disk unplugged), kept.
+        await unreadable.forgetGone(p.dirname(s.path));
+        continue;
+      }
+      final r = await importFile(s.path,
+          mode: ImportMode.reference, origin: ImportOrigin.rescan);
+      await _noteReadable(
+          r, stat.size, stat.modified.millisecondsSinceEpoch);
+    }
   }
 
   Future<void> _markMissing(String root, List<LocalFile> under) async {

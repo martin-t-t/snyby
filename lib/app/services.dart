@@ -31,6 +31,7 @@ import '../sync/credentials.dart';
 import '../sync/discovery.dart';
 import '../sync/sync_service.dart';
 import 'android_installer.dart';
+import 'quit.dart';
 import 'updates.dart';
 
 final _log = Logger('services');
@@ -92,7 +93,7 @@ class AppServices {
 
   /// More to stop before SnyBy quits by itself (an update, a restart),
   /// added once what they close exists (e.g. aria2).
-  final quitSteps = <Future<void> Function()>[];
+  final quitSteps = <String, Future<void> Function()>{};
 
   /// Stops what must stop before SnyBy quits: the queue saved first
   /// (player.dispose), downloads and sync stopped, then [quitSteps]; all
@@ -100,21 +101,13 @@ class AppServices {
   Future<void> stopForQuit() async {
     final d = downloads;
     final s = sync;
-    await Future.wait([
-      for (final step in <Future<void> Function()>[
-        player.dispose,
-        if (d != null) d.dispose,
-        if (s != null) s.stop,
-        ...quitSteps,
-      ])
-        () async {
-          try {
-            await step().timeout(const Duration(seconds: 3));
-          } on Object catch (e) {
-            _log.info('did not stop cleanly: $e');
-          }
-        }(),
-    ]);
+    await stopAll({
+      'player': player.dispose,
+      if (d != null) 'downloads': d.dispose,
+      // A sync still running does not keep its server up past the quit.
+      if (s != null) 'sync': () => s.stop(patience: const Duration(seconds: 1)),
+      ...quitSteps,
+    }, log: _log);
   }
 
   static Future<AppServices> create({
@@ -248,7 +241,8 @@ class AppServices {
   /// like a folder added in Import. Returns the number of new songs.
   Future<int> scanLibraryFolder() async {
     var added = 0;
-    await for (final pr in importer.importFolder(paths.libraryRoot)) {
+    await for (final pr in importer
+        .importFolder(paths.libraryRoot, skipUnreadable: true)) {
       final s = pr.last?.status;
       if (s == ImportStatus.imported || s == ImportStatus.revived) added++;
     }

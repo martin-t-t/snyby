@@ -144,7 +144,7 @@ Future<void> main() async {
   final tray =
       await DesktopTray.start(repo: services.repo, downloads: downloads);
   // Quitting saves the queue first.
-  tray?.beforeQuit.add(services.player.dispose);
+  tray?.beforeQuit['player'] = services.player.dispose;
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
   if (Platform.isWindows) {
@@ -214,8 +214,8 @@ Future<void> main() async {
   }
   final aria2 = torrents?.daemon;
   if (aria2 != null) {
-    tray?.beforeQuit.add(aria2.stop);
-    services.quitSteps.add(aria2.stop);
+    tray?.beforeQuit['aria2'] = aria2.stop;
+    services.quitSteps['aria2'] = aria2.stop;
   }
   // Anime release feeds (0.7.1): checked every 30 min on the PC.
   final feeds = Platform.isWindows
