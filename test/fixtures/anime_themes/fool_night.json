@@ -1,0 +1,94 @@
+{
+ "data": {
+  "animePagination": {
+   "data": [
+    {
+     "year": 2026,
+     "title": {
+      "romaji": "Fool Night",
+      "english": "Fool Night",
+      "native": "フールナイト"
+     },
+     "animethemes": [
+      {
+       "id": 14911,
+       "type": "OP",
+       "sequence": null,
+       "song": {
+        "title": {
+         "romaji": "Shake! spit out",
+         "native": "Shake! spit out"
+        },
+        "performances": [
+         {
+          "relevance": 1,
+          "artist": {
+           "name": {
+            "main": "Tempalay"
+           }
+          }
+         }
+        ]
+       },
+       "animethemeentries": [
+        {
+         "version": 1,
+         "episodes": "2-",
+         "spoiler": false,
+         "videos": {
+          "nodes": [
+           {
+            "link": "https://v.animethemes.moe/FoolNight-OP1.webm",
+            "nc": false,
+            "lyrics": false,
+            "resolution": 720
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "id": 14912,
+       "type": "ED",
+       "sequence": null,
+       "song": {
+        "title": {
+         "romaji": "Iki",
+         "native": "息"
+        },
+        "performances": [
+         {
+          "relevance": 1,
+          "artist": {
+           "name": {
+            "main": "Nowlu"
+           }
+          }
+         }
+        ]
+       },
+       "animethemeentries": [
+        {
+         "version": 1,
+         "episodes": "1-",
+         "spoiler": false,
+         "videos": {
+          "nodes": [
+           {
+            "link": "https://v.animethemes.moe/FoolNight-ED1.webm",
+            "nc": false,
+            "lyrics": false,
+            "resolution": 720
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

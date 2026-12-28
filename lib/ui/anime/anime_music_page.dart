@@ -73,6 +73,72 @@ void _openInMusic(CurrentPart part, GoRouter router, String route) {
   router.go(route);
 }
 
+String _searchRoute(String q) => '/search?q=${Uri.encodeQueryComponent(q)}';
+
+/// Opens the page [find] gives, or the search for [query] when it gives
+/// none or fails.
+Future<void> _openFound(BuildContext context, WidgetRef ref,
+    {required String query,
+    required Future<String?> Function(AnimeMusic music) find}) async {
+  final music = ref.read(animeMusicProvider);
+  if (music == null) return;
+  final part = ref.read(partProvider.notifier);
+  final router = GoRouter.of(context);
+  String? route;
+  try {
+    route = await find(music);
+  } on Object catch (e) {
+    _log.info('could not look up "$query": $e');
+  }
+  // Closed meanwhile: you went elsewhere yourself.
+  if (context.mounted) {
+    _openInMusic(part, router, route ?? _searchRoute(query));
+  }
+}
+
+/// Opens an artist's page in Music: [id]'s, or the one called [name].
+Future<void> _openArtist(
+    BuildContext context, WidgetRef ref, String name, String? id) =>
+    _openFound(context, ref, query: name, find: (music) async {
+      final page = id ?? await music.artistPage(name);
+      return page == null
+          ? null
+          : '/search/artist/${Uri.encodeComponent(page)}';
+    });
+
+/// "Artist, Artist · details": each artist opens its page.
+class _Credits extends ConsumerWidget {
+  const _Credits(
+      {this.before = '', required this.artists, required this.details});
+  final String before;
+  final List<ArtistRef> artists;
+  final String details;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final links = ref.watch(animeMusicProvider) != null;
+    Widget sep(String t) => MutedText(t, size: 12, maxLines: 1);
+    // Wraps on a narrow screen: nothing is cut short.
+    return Wrap(children: [
+      if (before.isNotEmpty)
+        sep(artists.isEmpty && details.isEmpty ? before : '$before · '),
+      for (final (i, a) in artists.indexed) ...[
+        if (i > 0) sep(', '),
+        if (links)
+          CreditLink(
+              text: a.name,
+              onTap: () =>
+                  unawaited(_openArtist(context, ref, a.name, a.browseId)))
+        else
+          MutedText(a.name, size: 12, maxLines: 1),
+      ],
+      if (details.isNotEmpty)
+        MutedText(artists.isEmpty ? details : ' · $details',
+            size: 12, maxLines: 1),
+    ]);
+  }
+}
+
 // ------------------------------------------------------ openings & endings
 
 class _Themes extends ConsumerStatefulWidget {
@@ -163,7 +229,22 @@ class _ThemesState extends ConsumerState<_Themes> {
   void _search(AnimeTheme t) {
     final about = t.artist.isEmpty ? widget.show.title : t.artist;
     _openInMusic(ref.read(partProvider.notifier), GoRouter.of(context),
-        '/search?q=${Uri.encodeQueryComponent('$about ${t.title}')}');
+        _searchRoute('$about ${t.title}'));
+  }
+
+  /// The song's album on YouTube Music, or a search for it.
+  Future<void> _open(AnimeTheme t) async {
+    if (_busy.contains(t.id)) return;
+    setState(() => _busy.add(t.id));
+    final about = t.artist.isEmpty ? widget.show.title : t.artist;
+    await _openFound(context, ref, query: '$about ${t.title}',
+        find: (music) async {
+      final album = (await music.find(widget.show, t))?.album?.browseId;
+      return album == null
+          ? null
+          : '/search/album/${Uri.encodeComponent(album)}';
+    });
+    if (mounted) setState(() => _busy.remove(t.id));
   }
 
   @override
@@ -215,6 +296,7 @@ class _ThemesState extends ConsumerState<_Themes> {
                 : null,
             onAdd: canAdd ? () => unawaited(_add([t], all: false)) : null,
             onSearch: () => _search(t),
+            onOpen: canAdd ? () => unawaited(_open(t)) : null,
           ),
     ]);
   }
@@ -229,6 +311,7 @@ class _ThemeRow extends ConsumerWidget {
     required this.onWatch,
     required this.onAdd,
     required this.onSearch,
+    required this.onOpen,
   });
 
   final AnimeTheme theme;
@@ -240,6 +323,9 @@ class _ThemeRow extends ConsumerWidget {
   final VoidCallback? onWatch;
   final VoidCallback? onAdd;
   final VoidCallback onSearch;
+
+  /// A tap on the title.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -260,7 +346,6 @@ class _ThemeRow extends ConsumerWidget {
         ? ('Not found', Uv.muted)
         : statusLabel(status, progress: active?.progress?.fraction);
     final details = [
-      if (t.artist.isNotEmpty) t.artist,
       if (t.episodes != null) 'ep ${t.episodes}',
       if (t.spoiler) 'spoilers in the video',
     ].join(' · ');
@@ -280,13 +365,18 @@ class _ThemeRow extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w500)),
-                if (details.isNotEmpty)
-                  MutedText(details, size: 12, maxLines: 1),
+                InkWell(
+                  onTap: onOpen,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Text(t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w500)),
+                ),
+                _Credits(
+                    artists: [for (final a in t.artists) ArtistRef(a)],
+                    details: details),
               ]),
         ),
         if (onWatch != null)
@@ -367,14 +457,12 @@ class _Soundtrack extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 14, fontWeight: FontWeight.w500)),
-                        MutedText(
-                            [
-                              a.kind,
-                              if (a.artist.isNotEmpty) a.artist,
-                              if (a.year != null) '${a.year}',
-                            ].join(' · '),
-                            size: 12,
-                            maxLines: 1),
+                        _Credits(
+                            before: a.kind,
+                            artists: a.artists.isNotEmpty || a.artist.isEmpty
+                                ? a.artists
+                                : [ArtistRef(a.artist)],
+                            details: a.year == null ? '' : '${a.year}'),
                       ]),
                 ),
                 const Icon(Icons.chevron_right_rounded, color: Uv.muted),

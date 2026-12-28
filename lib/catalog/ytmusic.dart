@@ -93,6 +93,7 @@ class CatalogAlbum {
     required this.title,
     this.kind = 'Album',
     this.artist = '',
+    this.artists = const [],
     this.year,
     this.thumbnails = const [],
   });
@@ -103,6 +104,9 @@ class CatalogAlbum {
   /// "Album", "Single", "EP"…, as YouTube Music labels it.
   final String kind;
   final String artist;
+
+  /// Each artist, with its page (search results only).
+  final List<ArtistRef> artists;
   final int? year;
   final List<Thumbnail> thumbnails;
 
@@ -676,6 +680,7 @@ CatalogAlbum? _albumRow(_J item) {
   final groups = _groups(_columnRuns(item, 1));
   var kind = 'Album';
   var artist = '';
+  var artists = const <ArtistRef>[];
   int? year;
   for (final (i, g) in groups.indexed) {
     final text = g.map((r) => r['text']).join();
@@ -685,6 +690,7 @@ CatalogAlbum? _albumRow(_J item) {
       year = int.parse(text);
     } else if (artist.isEmpty) {
       artist = text;
+      artists = _artistRefs(g);
     }
   }
   return CatalogAlbum(
@@ -692,6 +698,7 @@ CatalogAlbum? _albumRow(_J item) {
     title: title,
     kind: kind,
     artist: artist,
+    artists: artists,
     year: year,
     thumbnails: _thumbs(item['thumbnail']),
   );

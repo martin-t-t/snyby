@@ -19,7 +19,7 @@ class AnimeTheme {
     required this.sequence,
     required this.title,
     this.altTitle,
-    this.artist = '',
+    this.artists = const [],
     this.episodes,
     this.video,
     this.spoiler = false,
@@ -34,8 +34,11 @@ class AnimeTheme {
   /// The Japanese title, when AnimeThemes has it.
   final String? altTitle;
 
-  /// Every artist, joined with ", "; empty when AnimeThemes has none.
-  final String artist;
+  /// Empty when AnimeThemes has none.
+  final List<String> artists;
+
+  /// Every artist, joined with ", ".
+  String get artist => artists.join(', ');
 
   /// "1-15, 16-21".
   final String? episodes;
@@ -98,9 +101,7 @@ class AnimeThemesReader {
   AnimeThemesReader({ThemesPost? post}) : _post = post ?? postToAnimeThemes;
   final ThemesPost _post;
 
-  static const query = r'''
-query ($id: [Int!]!) {
-  findAnimeByExternalSite(site: ANILIST, id: $id) {
+  static const _fields = r'''
     animethemes {
       id
       type
@@ -116,19 +117,46 @@ query ($id: [Int!]!) {
         videos { nodes { link nc lyrics resolution } }
       }
     }
+''';
+
+  static const query = '''
+query (\$id: [Int!]!) {
+  findAnimeByExternalSite(site: ANILIST, id: \$id) {
+$_fields  }
+}''';
+
+  static const searchQuery = '''
+query (\$title: String!) {
+  animePagination(search: \$title, first: 15) {
+    data {
+      year
+      title { romaji english native }
+$_fields
+    }
   }
 }''';
 
   /// The themes of the show with AniList id [mediaId]: openings, then
   /// endings. Empty when AnimeThemes has none.
-  Future<List<AnimeTheme>> themes(int mediaId) async {
-    final body = await _post(jsonEncode({
+  ///
+  /// AnimeThemes links a new show to AniList only after a while: until then
+  /// it is found by one of its [titles], word for word, and its [year].
+  Future<List<AnimeTheme>> themes(int mediaId,
+      {List<String> titles = const [], int? year}) async {
+    final linked = parseThemes(await _post(jsonEncode({
       'query': query,
       'variables': {
         'id': [mediaId]
       },
-    }));
-    return parseThemes(body);
+    })));
+    if (linked.isNotEmpty || titles.isEmpty) return linked;
+    return parseSearch(
+        await _post(jsonEncode({
+          'query': searchQuery,
+          'variables': {'title': titles.first},
+        })),
+        titles: titles,
+        year: year);
   }
 }
 
@@ -146,16 +174,45 @@ String? _text(Object? v) =>
 /// AnimeThemes' answer as themes. Throws [ThemesUnavailable] when it is not
 /// one.
 List<AnimeTheme> parseThemes(String body) {
+  final shows = _data(body)['findAnimeByExternalSite'];
+  if (shows is! List<Object?>) {
+    throw ThemesUnavailable('AnimeThemes sent an unexpected answer');
+  }
+  return _themesOf(shows);
+}
+
+/// The themes of the one show in a search's answer called exactly one of
+/// [titles], from [year] when it is known; empty when none or several are.
+List<AnimeTheme> parseSearch(String body,
+    {required List<String> titles, int? year}) {
+  final shows = _map(_data(body)['animePagination'])['data'];
+  if (shows is! List<Object?>) {
+    throw ThemesUnavailable('AnimeThemes sent an unexpected answer');
+  }
+  String name(String t) => normalizedWords(t).join(' ');
+  final wanted = {for (final t in titles) name(t)}..remove('');
+  final same = [
+    for (final s in shows)
+      if ((year == null || _map(s)['year'] == year) &&
+          _map(_map(s)['title'])
+              .values
+              .any((t) => t is String && wanted.contains(name(t))))
+        s,
+  ];
+  return same.length == 1 ? _themesOf(same) : const [];
+}
+
+Map<String, Object?> _data(String body) {
   final Object? json;
   try {
     json = jsonDecode(body);
   } on FormatException {
     throw ThemesUnavailable('AnimeThemes sent an unreadable answer');
   }
-  final shows = _map(_map(json)['data'])['findAnimeByExternalSite'];
-  if (shows is! List<Object?>) {
-    throw ThemesUnavailable('AnimeThemes sent an unexpected answer');
-  }
+  return _map(_map(json)['data']);
+}
+
+List<AnimeTheme> _themesOf(List<Object?> shows) {
   // One row per song and kind: a theme listed twice (a Blu-ray group, a
   // new version) stays once, the one with a video first.
   final kept = <String, (AnimeTheme, int?)>{};
@@ -183,7 +240,7 @@ List<AnimeTheme> parseThemes(String body) {
         sequence: 0,
         title: title,
         altTitle: native == title ? null : native,
-        artist: _artist(_list(song['performances'])),
+        artists: _artists(_list(song['performances'])),
         episodes: _text([
           for (final e in entries) ?_text(_map(e)['episodes']),
         ].join(', ')),
@@ -222,7 +279,7 @@ List<AnimeTheme> parseThemes(String body) {
           sequence: number,
           title: t.title,
           altTitle: t.altTitle,
-          artist: t.artist,
+          artists: t.artists,
           episodes: t.episodes,
           video: t.video,
           spoiler: t.spoiler));
@@ -237,7 +294,7 @@ List<AnimeTheme> parseThemes(String body) {
   return out;
 }
 
-String _artist(List<Object?> performances) {
+List<String> _artists(List<Object?> performances) {
   final all = <(int, String)>[];
   for (final p in performances) {
     final m = _map(p);
@@ -246,7 +303,7 @@ String _artist(List<Object?> performances) {
     if (name != null) all.add((r is int ? r : 99, name));
   }
   all.sort((a, b) => a.$1.compareTo(b.$1));
-  return _cut({for (final (_, n) in all) n}.join(', '));
+  return {for (final (_, n) in all.take(10)) n}.toList();
 }
 
 /// The video to stream, and whether it spoils: the first version's, without

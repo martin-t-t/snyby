@@ -6,13 +6,14 @@ import 'package:snyby/anime/anime_providers.dart';
 import 'package:snyby/anime/anime_themes.dart';
 import 'package:snyby/anime/player_item.dart';
 import 'package:snyby/app/part.dart';
+import 'package:snyby/catalog/ytmusic.dart';
 import 'package:snyby/core/device_kind.dart';
 import 'package:snyby/download/downloads.dart';
 import 'package:snyby/providers.dart';
 import 'package:snyby/ui/anime/anime_music_page.dart';
 
 import '../anime/anime_themes_test.dart' show themesFixture;
-import '../import/import_service_test.dart' show TableCatalog, song;
+import '../import/import_service_test.dart' show TableCatalog;
 import 'anime_pages_test.dart' show show;
 import 'test_services.dart';
 
@@ -31,7 +32,14 @@ void main() {
           Downloads(
               repo: base.repo,
               catalog: TableCatalog({
-                'LiSA Gurenge': [song('gurenge', 'Gurenge', 'LiSA', 238)],
+                'LiSA Gurenge': [
+                  const CatalogSong(
+                      videoId: 'gurenge____',
+                      title: 'Gurenge',
+                      artists: [ArtistRef('LiSA')],
+                      album: AlbumRef('Gurenge', 'MPREb_g'),
+                      durationMs: 238000),
+                ],
               }),
               mobile: true));
     }))!;
@@ -76,6 +84,19 @@ void main() {
         (await tester.runAsync(() => s.repo.watchPlaylists().first))!;
     expect(playlists.single.name, 'Show 1');
 
+    // Links: the song's album, and an artist (searched for: not on YouTube
+    // Music here). Each comes back by itself in this test.
+    Future<void> follow(Finder link, String to) async {
+      await tester.tap(link);
+      await until(find.text('elsewhere'));
+      expect(opened.last, to);
+      router.go('/anime/show/1/music');
+      await until(find.text('Gurenge'));
+    }
+
+    await follow(find.text('Gurenge'), '/search/album/MPREb_g');
+    await follow(find.text('FictionJunction'), '/search?q=FictionJunction');
+
     await tester.tap(find.byTooltip('Watch').first);
     await until(find.text('elsewhere'));
     expect(opened.last, '/anime/play/1/theme/9139');
@@ -95,9 +116,11 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides: [
       servicesProvider.overrideWithValue(s),
       animeThemesReaderProvider.overrideWithValue(AnimeThemesReader(
-          post: (_) async => asked++ == 0
+          post: (b) async => asked++ == 0
               ? throw ThemesUnavailable('AnimeThemes answered 503')
-              : themesFixture('unknown'))),
+              : b.contains('findAnimeByExternalSite')
+                  ? themesFixture('unknown')
+                  : '{"data":{"animePagination":{"data":[]}}}')),
     ], child: const MaterialApp(home: AnimeMusicPage(mediaId: 1))));
     Future<void> settle() async {
       for (var i = 0; i < 5; i++) {

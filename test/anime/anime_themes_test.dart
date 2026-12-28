@@ -71,6 +71,28 @@ void main() {
     expect(themes.last.spoiler, isTrue);
   });
 
+  test('a new show, not linked to AniList yet: by its title and year',
+      () async {
+    final sent = <Map<String, Object?>>[];
+    Future<List<AnimeTheme>> read(List<String> titles, int? year) =>
+        AnimeThemesReader(post: (b) async {
+          sent.add(jsonDecode(b) as Map<String, Object?>);
+          return themesFixture(
+              b.contains('findAnimeByExternalSite') ? 'unknown' : 'fool_night');
+        }).themes(213457, titles: titles, year: year);
+
+    final themes = await read(['Fool Night', 'フールナイト'], 2026);
+    expect(sent.last['variables'], {'title': 'Fool Night'});
+    expect(themes.map((t) => '${t.label} ${t.title} – ${t.artist}'),
+        ['OP1 Shake! spit out – Tempalay', 'ED1 Iki – Nowlu']);
+    expect(themes.last.altTitle, '息');
+    expect(themes.first.video, isNotNull);
+    expect(await read(['フールナイト'], null), hasLength(2));
+    // Another year, or only part of the name: another show.
+    expect(await read(['Fool Night'], 2019), isEmpty);
+    expect(await read(['Fool'], 2026), isEmpty);
+  });
+
   test('no artist listed, and a show AnimeThemes lacks', () {
     final bebop = parseThemes(themesFixture('cowboy_bebop'));
     expect(bebop.map((t) => t.label), ['OP1', 'ED1', 'ED2', 'ED3']);
