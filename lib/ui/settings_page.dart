@@ -22,6 +22,7 @@ import 'library/file_names_settings.dart';
 import 'library/file_tag_settings.dart';
 import 'library/hd_cover_settings.dart';
 import 'library/missing_cover_settings.dart';
+import 'library/unreadable_songs_row.dart';
 import 'sound/crossfade_rows.dart';
 import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
@@ -76,6 +77,7 @@ class SettingsPage extends ConsumerWidget {
               size == null ? '…' : formatBytes(size.library),
               size: 14)),
       if (Platform.isWindows) HashNamedFilesRow(importer: s.importer),
+      if (Platform.isWindows) UnreadableSongsRow(importer: s.importer),
       if (s.deviceLibrary case final d?) DeviceLibrarySettings(library: d),
       if (s.downloads?.fileTags case final w?) FileTagSettings(writer: w),
       if (ref.watch(hdCoversProvider) case final hd?)

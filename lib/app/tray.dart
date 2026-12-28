@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../data/repo/library_repository.dart';
 import '../download/downloads.dart';
+import 'quit.dart';
 
 final _log = Logger('tray');
 
@@ -53,7 +54,7 @@ class DesktopTray with TrayListener, WindowListener {
 
   /// Run before SnyBy quits (the queue saved, aria2 stopped), added once
   /// what they close exists. Each step gets at most a few seconds.
-  final beforeQuit = <Future<void> Function()>[];
+  final beforeQuit = <String, Future<void> Function()>{};
 
   Future<void> _menu({required bool paused}) async {
     if (_shownPaused == paused) return;
@@ -74,22 +75,21 @@ class DesktopTray with TrayListener, WindowListener {
     await windowManager.focus();
   }
 
-  Future<void> _quit() async {
+  Future<void>? _quitting;
+
+  /// Once, however often Quit is clicked.
+  Future<void> _quit() => _quitting ??= _quitNow();
+
+  Future<void> _quitNow() async {
     // The window goes at once; what is left to stop stops behind it, all
     // together, for 3 s at most in all (it used to be one after the other,
     // 3 s each, with the window still there).
     await windowManager.hide();
     final d = downloads;
-    await Future.wait([
-      for (final step in [...beforeQuit, if (d != null) d.dispose])
-        () async {
-          try {
-            await step().timeout(const Duration(seconds: 3));
-          } on Object catch (e) {
-            _log.info('did not stop cleanly: $e');
-          }
-        }(),
-    ]);
+    await stopAll({
+      ...beforeQuit,
+      if (d != null) 'downloads': d.dispose,
+    }, log: _log);
     await trayManager.destroy();
     await windowManager.setPreventClose(false);
     await windowManager.destroy();

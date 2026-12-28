@@ -347,7 +347,13 @@ class Downloads {
 
   Future<void> dispose() async {
     _upgradeTimer?.cancel();
-    await queue?.dispose();
+    try {
+      // Less than a quit waits (3 s): a download slow to stop must not
+      // leave slskd running after SnyBy.
+      await queue?.dispose().timeout(const Duration(seconds: 2));
+    } on Object catch (e) {
+      _log.info('the download queue did not stop cleanly: $e');
+    }
     await soulseek?.stop();
     await dartSoulseek?.close();
   }

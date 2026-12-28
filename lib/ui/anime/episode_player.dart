@@ -631,6 +631,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       unawaited(s.cancel());
     }
     final p = _player;
+    // A key or a menu still answering finds no player, not a freed one.
+    _player = null;
     if (p != null) {
       unawaited(_saver.flush().whenComplete(p.dispose));
     }

@@ -41,8 +41,18 @@ class AppLog {
     Logger.root.level = level;
     Logger.root.onRecord.listen((r) {
       final err = r.error == null ? '' : ' | ${r.error}';
-      add('${r.time.toIso8601String()} ${r.level.name} ${r.loggerName}: ${r.message}$err');
+      add('${r.time.toIso8601String()} ${r.level.name} ${r.loggerName}: ${r.message}$err'
+          '${r.level >= Level.SEVERE ? _where(r.stackTrace) : ''}');
     });
+  }
+
+  /// The first lines of [stack], to find where a severe error came from.
+  static String _where(StackTrace? stack) {
+    final lines = '${stack ?? ''}'
+        .split('\n')
+        .where((l) => l.trim().isNotEmpty)
+        .take(15);
+    return [for (final l in lines) '\n    ${l.trim()}'].join();
   }
 
   void add(String line) {

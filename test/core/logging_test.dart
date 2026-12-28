@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:snyby/core/logging.dart';
 
@@ -39,6 +40,18 @@ void main() {
     expect(exported, contains('day2'));
     expect(exported, isNot(contains('supersecret')));
     await dir.delete(recursive: true);
+  });
+
+  test('a severe error says where it came from', () async {
+    final dir = await Directory.systemTemp.createTemp('logs');
+    addTearDown(() => dir.delete(recursive: true));
+    addTearDown(Logger.root.clearListeners);
+    final log = AppLog(dir: dir.path)..attach();
+    final stack = StackTrace.fromString('#0 first (a.dart:1)\n#1 second');
+    Logger('x').warning('small', 'e', stack);
+    expect(log.recent.single, isNot(contains('a.dart')));
+    Logger('x').severe('big', 'e', stack);
+    expect(log.recent.last, contains('#0 first (a.dart:1)\n    #1 second'));
   });
 
   test('clock warning when wall clock is far behind the library', () {

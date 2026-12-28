@@ -432,7 +432,8 @@ class Aria2Daemon {
     final c = _client;
     _client = null;
     try {
-      await c?.shutdown().timeout(const Duration(seconds: 3));
+      // Less than a quit waits (3 s), so aria2c is always killed below.
+      await c?.shutdown().timeout(const Duration(seconds: 2));
     } on Object {
       // Killed below.
     }
