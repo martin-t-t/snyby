@@ -3,6 +3,11 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.8 — 28 December 2026
+- PC: a song that can't be read (damaged, empty, or on a disk with errors) is no longer tried again at every start. Settings › Library lists these files, with Try again.
+- Quitting stops the download and anime helpers more reliably, even when a download or a sync is slow to end.
+- The log says where a serious error came from, and what did not stop when SnyBy quits.
+
 ## 0.9.7 — 28 December 2026
 - Openings and endings: when the connection goes quiet while a video opens, SnyBy connects again after 2 seconds instead of 5, and tries once more before showing an error.
 - The log says where a video's start spends its time, to find any wait that is left.
