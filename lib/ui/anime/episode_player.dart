@@ -21,6 +21,7 @@ import 'package:path/path.dart' as paths;
 import '../../anime/anime_providers.dart';
 import '../../anime/episode_playback.dart';
 import '../../anime/player_item.dart';
+import '../../anime/start_timing.dart';
 import '../../app/theme.dart';
 import '../../core/device_kind.dart';
 import '../../data/repo/anime_repository.dart';
@@ -79,6 +80,10 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     implements EpisodeRemote {
   _EpisodePlayer? _player;
   VideoController? _video;
+
+  /// How long this video takes to start, for the log (0.9.7).
+  StartTiming? _timing;
+  Duration? _startedAt;
   late final PositionSaver _saver;
   final _subs = <StreamSubscription<Object?>>[];
   String? _error;
@@ -171,6 +176,11 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
           _remoteChanged();
         },
         fireImmediately: true);
+    // Whether music was playing: the start pauses it.
+    final music = ref.read(playerProvider).state.playing;
+    _timing = StartTiming(
+        log: (l) => _log.info('${_episode == null ? 'theme' : 'episode'} '
+            'start${music ? ' (music was playing)' : ''}: $l'));
     unawaited(_openSafely());
   }
 
@@ -256,6 +266,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
   /// An opening or ending, streamed from AnimeThemes.
   Future<void> _openTheme(int themeId) async {
     final themes = await ref.read(animeThemesProvider(_id).future);
+    _timing?.mark('list');
     if (!mounted) return;
     final theme = themes.where((t) => t.id == themeId).firstOrNull;
     final link = theme?.video;
@@ -270,6 +281,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         await ref.read(repoProvider).pref(subtitleLookKey));
     _subtitles = _look.configuration();
     if (!mounted) return;
+    // Apart from the player's: a busy database shows here.
+    _timing?.mark('settings');
     // mpv's own choice of tracks: there is one of each.
     _tracksPicked = true;
     final player = await _startPlayer(themeMpvOptions);
@@ -300,6 +313,8 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     final player = _EpisodePlayer();
     _player = player;
     final video = VideoController(player);
+    unawaited(video.waitUntilFirstFrameRendered
+        .then((_) => _timing?.mark('picture'), onError: (Object _) {}));
     _desktopControls = _controls();
     _phoneControls = _touchControls();
     setState(() => _video = video);
@@ -309,6 +324,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         await native.setProperty(o.key, o.value);
       }
     }
+    _timing?.mark('player');
     return mounted ? player : null;
   }
 
@@ -324,13 +340,26 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       ..add(player.stream.position.listen((p) {
         _remoteChanged();
         final len = player.state.duration;
+        // Half a second further than its first position: it really plays.
+        if (p > Duration.zero && _timing != null) {
+          _startedAt ??= p;
+          if (p - _startedAt! >= const Duration(milliseconds: 500)) {
+            _timing!
+              ..mark('playing for 0.5 s')
+              ..finish();
+            _timing = null;
+          }
+        }
         _saver.onPosition(p, len);
       }))
       ..add(player.stream.playing.listen((playing) {
         _menuChanged();
         if (!playing) unawaited(_saver.flush());
       }))
-      ..add(player.stream.duration.listen((_) => _remoteChanged()))
+      ..add(player.stream.duration.listen((d) {
+        if (d > Duration.zero) _timing?.mark('file opened');
+        _remoteChanged();
+      }))
       ..add(player.stream.completed.listen((done) {
         if (done) unawaited(_finish());
       }));
@@ -364,6 +393,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
         episodeFileHere(ref.read(servicesProvider).paths.animeRoot, next) !=
             null;
     if (!mounted) return;
+    _timing?.mark('settings');
     final player = await _startPlayer(episodeMpvOptions);
     if (player == null) return;
     final native = player.platform;
@@ -566,6 +596,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
 
   @override
   void dispose() {
+    _timing?.cancel();
     _osdTimer?.cancel();
     _seekSave?.cancel();
     _flash.dispose();
