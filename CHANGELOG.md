@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.5 — 28 December 2026
+- Anime: a Music page for each show (the Music button on its page), with its openings and endings: add one or all to a playlist named after the show, or watch them. Its soundtrack albums are listed too.
+- Better quality from Soulseek for more songs: when the artist and title find nothing, SnyBy looks for the album and title. Soundtracks are often filed that way.
+
 ## 0.9.4 — 24 December 2026
 - Stats: every song you listen to for at least 5 seconds counts, with the time you listened. Before, it took half the song or 4 minutes.
 - Stats: changing the period no longer blinks, and a song you tap plays inside the current queue instead of replacing it.
