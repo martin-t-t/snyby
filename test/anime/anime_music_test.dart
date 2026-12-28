@@ -32,7 +32,7 @@ AnimeTheme theme(int id, String title, {String artist = 'LiSA', String? alt}) =>
         sequence: id,
         title: title,
         altTitle: alt,
-        artist: artist);
+        artists: [if (artist.isNotEmpty) artist]);
 
 /// Albums by query; a query without any fails.
 class AlbumCatalog implements Catalog {
@@ -172,6 +172,21 @@ void main() {
           ]);
       expect(kept(['K Original Soundtrack', 'Kiss OST'], ['K']),
           ['K Original Soundtrack']);
+      // Sharing one word is not enough.
+      expect(
+          kept([
+            'Night in the Woods (Original Soundtrack, Vol. 1)',
+            'Saturday Night Fever (The Original Movie Soundtrack)',
+            'Fool Night (Original Soundtrack)',
+          ], ['Fool Night', 'フールナイト']),
+          ['Fool Night (Original Soundtrack)']);
+      expect(kept(['Another World OST', 'Another Original Soundtrack'],
+          ['Another']), ['Another Original Soundtrack']);
+      // A season has the soundtracks of its series.
+      expect(kept(['Kimetsu no Yaiba Original Soundtrack'],
+          ['Kimetsu no Yaiba: Yuukaku-hen']), hasLength(1));
+      expect(kept(['OVERLORD Original Soundtrack 2'], ['Overlord IV']),
+          hasLength(1));
       expect(
           soundtrackAlbums([
             for (var i = 0; i < 9; i++) album('Show OST $i', 'id$i'),

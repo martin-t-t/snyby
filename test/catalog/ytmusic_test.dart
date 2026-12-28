@@ -51,6 +51,7 @@ void main() {
       expect(a.title, 'Random Access Memories');
       expect(a.kind, 'Album');
       expect(a.artist, 'Daft Punk');
+      expect(a.artists.map((x) => x.name), ['Daft Punk']);
       expect(a.year, 2013);
       expect(a.browseId, startsWith('MPRE'));
       expect(a.cover(), startsWith('https://'));

@@ -224,8 +224,13 @@ final animeThemesReaderProvider =
 /// A show's openings and endings, read once while SnyBy runs (its Music
 /// page's Retry reads them again).
 final animeThemesProvider = FutureProvider.family<List<AnimeTheme>, int>(
-    (ref, mediaId) => ref.watch(animeThemesReaderProvider).themes(mediaId),
-    retry: (_, _) => null);
+    (ref, mediaId) async {
+  final reader = ref.watch(animeThemesReaderProvider);
+  final show = await ref.watch(animeRepoProvider).watchShow(mediaId).first;
+  return reader.themes(mediaId,
+      titles: show == null ? const [] : showTitles(show),
+      year: show?.seasonYear);
+}, retry: (_, _) => null);
 
 /// Adds openings and endings to Music. Null without downloads.
 final animeMusicProvider = Provider<AnimeMusic?>((ref) {

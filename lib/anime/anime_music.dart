@@ -30,6 +30,52 @@ List<String> showTitles(AnimeShow show) => [
       if (show.titleNative case final t? when t.isNotEmpty) t,
     ];
 
+final _season = RegExp(
+    r'\s+(season \d+|\d+(st|nd|rd|th) season|final season|part \d+|cour \d+|[ivx]+|\d)$',
+    caseSensitive: false);
+
+/// [title] without its season or arc: "Kimetsu no Yaiba: Yuukaku-hen" and
+/// "Overlord IV" are "Kimetsu no Yaiba" and "Overlord".
+String _series(String title) {
+  var t = title.split(RegExp(r':\s| [-–] ')).first.trim();
+  for (var next = t.replaceFirst(_season, '');
+      next != t && next.isNotEmpty;
+      next = t.replaceFirst(_season, '')) {
+    t = next;
+  }
+  return t;
+}
+
+/// What may follow a one-word title in the name of its soundtrack.
+const _afterTitle = {
+  'original', 'official', 'soundtrack', 'ost', 'score', 'bgm', 'music',
+  'tv', 'anime', 'animation', 'the', 'movie', 'season', 'vol', 'volume',
+};
+final _number = RegExp(r'^([ivx]+|\d+)$');
+
+/// Whether an [album] is named after the show called one of [titles]: all
+/// the words of its name are there, never just one of several ("Night" for
+/// "Fool Night"). A one-word name must start the album's, and end there.
+bool namesShow(String album, List<String> titles) {
+  final words = normalizedWords(album);
+  final all = words.toSet();
+  return {...titles, ...titles.map(_series)}.any((t) {
+    final want = significantWords(t);
+    if (want.length > 1) return want.every(all.contains);
+    if (want.any((w) => _cjk.hasMatch(w) && all.contains(w))) return true;
+    final title = normalizedWords(t);
+    if (title.isEmpty || words.length < title.length) return false;
+    for (final (i, w) in title.indexed) {
+      if (words[i] != w) return false;
+    }
+    if (words.length == title.length) return true;
+    final next = words[title.length];
+    return _afterTitle.contains(next) ||
+        _number.hasMatch(next) ||
+        _cjk.hasMatch(next);
+  });
+}
+
 class AnimeAddResult {
   const AnimeAddResult(
       {this.playlist, this.added = 0, this.already = 0, this.notFound = 0});
@@ -83,19 +129,20 @@ class AnimeMusic {
               ? songs
               : [
                   for (final s in songs)
-                    if (_ofShow(s.album?.title ?? '', show)) s,
+                    if (namesShow(s.album?.title ?? '', showTitles(show))) s,
                 ]);
       if (song != null) return song;
     }
     return null;
   }
 
-  static bool _ofShow(String album, AnimeShow show) {
-    final words = normalizedWords(album).toSet();
-    return showTitles(show).any((t) {
-      final want = significantWords(t);
-      return want.isNotEmpty && want.every(words.contains);
-    });
+  /// The page of the artist called [name] on YouTube Music, or null.
+  Future<String?> artistPage(String name) async {
+    final want = normalizedWords(name).join(' ');
+    for (final a in (await catalog.search(name)).artists) {
+      if (normalizedWords(a.name).join(' ') == want) return a.browseId;
+    }
+    return null;
   }
 
   /// The songs found for [themes] before, by theme id: their source keys.
@@ -189,17 +236,7 @@ List<CatalogAlbum> soundtrackAlbums(
     final soundtrack = words.any(_soundtrackWords.contains) ||
         a.title.contains('サウンドトラック');
     if (!soundtrack) continue;
-    final all = words.toSet();
-    final ours = titles.any((t) {
-      final title = normalizedWords(t);
-      // "K", "86": too short to look for anywhere, so the album starts
-      // with it.
-      final starts = title.isNotEmpty &&
-          words.length >= title.length &&
-          [for (final (i, w) in title.indexed) words[i] == w].every((x) => x);
-      return starts || significantWords(t).any(all.contains);
-    });
-    if (ours && seen.add(a.browseId)) out.add(a);
+    if (namesShow(a.title, titles) && seen.add(a.browseId)) out.add(a);
     if (out.length == 6) break;
   }
   return out;
