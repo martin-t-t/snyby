@@ -17,7 +17,7 @@ import 'clock_repair.dart';
 import 'credentials.dart';
 import 'discovery.dart';
 import 'file_sync.dart';
-import 'ios_background.dart';
+import 'mobile_background.dart';
 import 'merger.dart';
 import 'opt_out.dart';
 import 'pairing.dart';
@@ -400,7 +400,7 @@ class SyncService {
   }
 
   /// iOS: sync only runs while the app is in the foreground (plus the grace
-  /// period [IosBackground] obtains for a sync already running).
+  /// period [MobileBackground] obtains for a sync already running).
   void setForeground(bool foreground) {
     if (_foreground == foreground) return;
     _foreground = foreground;
@@ -580,7 +580,7 @@ class SyncService {
       _again.add(key);
       return running;
     }
-    final f = IosBackground.run(() => _syncLoop(deviceId, d));
+    final f = MobileBackground.run(() => _syncLoop(deviceId, d));
     _running[key] = f;
     return f.whenComplete(() => _running.remove(key));
   }

@@ -84,6 +84,15 @@ void main() {
     expect(Directory(p.join(tmp.path, 'jobs', w.id)).existsSync(), isFalse);
   });
 
+  test('a queue that will try again by itself says it is waiting', () async {
+    q = queue(failedRetry: const Duration(minutes: 5));
+    dl.outcomes['One'] = [_e(DownloadErrorKind.failed)];
+    await want('One');
+    await q.start();
+    await until(() => q.state.active.isEmpty && q.state.waiting);
+    await q.stop();
+  });
+
   test('each song downloaded is told, with its track (its cover)', () async {
     final told = <(String, String)>[];
     q.onDownloaded = (song, trackId) => told.add((song.id, trackId));

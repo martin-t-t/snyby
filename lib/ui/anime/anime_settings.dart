@@ -69,8 +69,10 @@ class AnimeSettingsCard extends ConsumerWidget {
           label: 'Download on ${DeviceKind.here}',
           sub: 'On: the episodes you ask for here download on the '
               '${DeviceKind.noun}, '
-              'while SnyBy is open, and it shares parts of them with other '
-              'people as it downloads. Off: your PC downloads them.',
+              '${DeviceKind.downloadsWhen}, and it shares parts of them with '
+              'other people as it downloads. '
+              '${DeviceKind.isAndroid ? 'In the background it needs Wi-Fi. ' : ''}'
+              'Off: your PC downloads them.',
           trailing: Switch(
             value: ref.watch(onPhoneProvider).value ?? true,
             onChanged: (v) async {

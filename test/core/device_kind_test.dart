@@ -11,6 +11,7 @@ void main() {
     expect(DeviceKind.isAndroid, isFalse);
     expect(DeviceKind.here, 'this iPhone');
     expect(DeviceKind.system, 'iOS');
+    expect(DeviceKind.downloadsWhen, 'while SnyBy is open');
   });
 
   test('Android (phones, the AYN Thor) is a phone, not Apple', () {
@@ -21,6 +22,7 @@ void main() {
     expect(DeviceKind.here, 'this device');
     expect(DeviceKind.noun, 'device');
     expect(DeviceKind.system, 'Android');
+    expect(DeviceKind.downloadsWhen, 'even when you leave SnyBy');
   });
 
   test('Windows is the desktop', () {

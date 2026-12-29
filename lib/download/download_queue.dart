@@ -141,6 +141,7 @@ class QueueState {
     this.pausedUntil,
     this.needsUser = false,
     this.userPaused = false,
+    this.waiting = false,
     this.reason,
     this.pausedFor,
   });
@@ -155,6 +156,10 @@ class QueueState {
 
   /// "Pause downloads" (tray menu, Downloads page).
   final bool userPaused;
+
+  /// Nothing may start right now, but the queue tries again by itself
+  /// later (between two songs, before a retry, after a refusal).
+  final bool waiting;
 
   /// What YouTube (yt-dlp) actually said when the queue paused itself,
   /// shown as details so a real bot check can be told from anything else.
@@ -345,6 +350,7 @@ class DownloadQueue {
           : pausedUntil as DateTime?,
       needsUser: needsUser ?? _current.needsUser,
       userPaused: userPaused ?? _current.userPaused,
+      waiting: _waiting,
       reason: identical(reason, _keep) ? _current.reason : reason as String?,
       pausedFor: identical(pausedFor, _keep)
           ? _current.pausedFor
@@ -354,6 +360,8 @@ class DownloadQueue {
   }
 
   static const _keep = Object();
+
+  bool get _waiting => _wake?.isActive ?? false;
 
   /// Starts as many downloads as allowed. Safe to call any time.
   Future<void> pump() async {
@@ -370,6 +378,7 @@ class DownloadQueue {
       } while (_pumpAgain);
     } finally {
       _pumping = false;
+      if (_waiting != _current.waiting) _emit();
     }
   }
 

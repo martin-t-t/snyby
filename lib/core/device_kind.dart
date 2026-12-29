@@ -42,6 +42,10 @@ abstract final class DeviceKind {
   /// "this iPhone", "this device" or "this PC".
   static String get here => 'this $noun';
 
+  /// When a phone downloads by itself: Android goes on in the background.
+  static String get downloadsWhen =>
+      isAndroid ? 'even when you leave SnyBy' : 'while SnyBy is open';
+
   /// "iOS", "Android" or "Windows".
   static String get system => switch (_os) {
         DeviceOs.ios => 'iOS',

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Downloads, torrents and syncs that go on in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Pairing with the PC by QR code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Updates: the release's APK, through Android's installer. -->
@@ -60,6 +62,11 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".BackgroundWorkService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
 
         <provider
             android:name=".UpdateFileProvider"

@@ -72,7 +72,7 @@ class AnimeDownloadsPage extends ConsumerWidget {
                     ? 'Your PC downloads these when SnyBy runs there; '
                         'episodes stay on the PC.'
                     : 'Episodes you ask for here download on '
-                        '${DeviceKind.here} while SnyBy is open (Settings › '
+                        '${DeviceKind.here} ${DeviceKind.downloadsWhen} (Settings › '
                         'Anime). The phone and computer buttons move one '
                         'between the ${DeviceKind.noun} and your PC.'),
               ),
