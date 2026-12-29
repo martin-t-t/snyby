@@ -385,7 +385,7 @@ Future<void> showAddTo(
   final where = !d.canDownload
       ? 'Your PC downloads it next time it is on, in its own quality.'
       : d.mobile
-          ? 'Downloads on ${DeviceKind.here} while SnyBy is open. Songs it cannot '
+          ? 'Downloads on ${DeviceKind.here} ${DeviceKind.downloadsWhen}. Songs it cannot '
               'get, or does not keep, are left to your PC.'
           : 'Downloads on this PC in $q.';
   final heading = title ??

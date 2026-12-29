@@ -15,9 +15,11 @@ import 'anime/anime_providers.dart';
 import 'anime/aria2.dart';
 import 'anime/episodes_folder.dart';
 import 'anime/feeds.dart';
+import 'anime/phone_background.dart';
 import 'anime/phone_torrent_engine.dart';
 import 'app/part.dart';
 import 'app/app.dart';
+import 'app/background_work.dart';
 import 'app/font_licenses.dart';
 import 'app/services.dart';
 import 'app/tray.dart';
@@ -26,6 +28,8 @@ import 'core/logging.dart';
 import 'core/platform_paths.dart';
 import 'data/repo/anime_repository.dart';
 import 'data/repo/episode_repository.dart';
+import 'download/background_songs.dart';
+import 'download/downloads.dart';
 import 'download/tool_manager.dart';
 import 'second_screen/remote_app.dart';
 import 'ui/setup/database_recovery.dart';
@@ -37,6 +41,7 @@ import 'player/media_session/audio_service_bridge.dart';
 import 'player/media_session/media_session_bridge.dart';
 import 'player/media_session/smtc_bridge.dart';
 import 'providers.dart';
+import 'sync/mobile_background.dart';
 
 /// The second screen's own app (the AYN Thor's bottom screen, 0.9): the
 /// second Flutter engine starts here (`SecondScreen.kt`).
@@ -99,6 +104,16 @@ Future<void> main() async {
   }
   await services.player.restore();
   Logger('app').info('SnyBy started on ${Platform.operatingSystem}');
+
+  // Android: downloads, torrents and syncs go on when SnyBy leaves the
+  // screen. Set before any of them starts.
+  final background = DeviceKind.isAndroid ? BackgroundWork() : null;
+  if (background != null) {
+    MobileBackground.work = background;
+    services.sync?.statusStream.listen((_) => background.runsMoved());
+    final songs = services.downloads?.queue;
+    if (songs != null) reportSongs(songs, background);
+  }
 
   // Sync starts once the library is ready. On iOS it runs only in the
   // foreground (plus the background grace period of a running sync).
@@ -184,8 +199,9 @@ Future<void> main() async {
       )..start(),
     );
   } else if (DeviceKind.isPhone) {
-    // The iPhone downloads the episodes meant for it itself (0.7.10),
-    // while SnyBy is open; the PC still takes the others.
+    // A phone downloads the episodes meant for it itself (0.7.10): the
+    // iPhone while SnyBy is open, Android in the background too. The PC
+    // still takes the others.
     final phone = PhoneTorrents(
         metadataCache: p.join(paths.appSupport, 'torrent_metadata'));
     final anime = AnimeRepository(services.repo);
@@ -199,15 +215,30 @@ Future<void> main() async {
       maxActive: 1,
     )..start();
     torrents = AnimeTorrents(null, queue);
+    final episodes = PhoneEpisodesInBackground(
+      hold: (h) => queue.hold = h,
+      resume: queue.tick,
+      suspend: phone.suspend,
+      onWifi: isOnWifi,
+      work: background,
+    );
+    if (background != null) {
+      PhoneEpisodesInBackground.report(queue, background);
+      background.onEnded = episodes.ended;
+    }
     AppLifecycleListener(
       onStateChange: (state) {
-        if (state == AppLifecycleState.resumed) {
-          queue.hold = false;
-          unawaited(queue.tick());
-        } else if (state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden) {
-          queue.hold = true;
-          unawaited(phone.suspend());
+        switch (state) {
+          case AppLifecycleState.resumed:
+            background?.setVisible(true);
+            episodes.shown();
+          case AppLifecycleState.inactive:
+            background?.leaving();
+          case AppLifecycleState.hidden || AppLifecycleState.paused:
+            background?.setVisible(false);
+            unawaited(episodes.hidden());
+          case AppLifecycleState.detached:
+            break;
         }
       },
     );

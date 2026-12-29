@@ -161,6 +161,12 @@ not allow. `MobileBackground.run(body)`:
 - `Downloads.setForeground` and `sync.setForeground` keep their iOS meaning only on iOS. On
   Android, the opt-outs and the Wi-Fi rule decide.
 
+**Done (2026-12-29), with these choices:** `BackgroundWork` (Dart) and
+`BackgroundWorkService` (Kotlin), next to the iPhone's `MobileBackground`.
+The service starts after 3 s of work, or at once when leaving the app. In the
+background, episodes need Wi-Fi, and work that has not moved for 15 minutes
+ends. Swiping SnyBy away stops the downloads; they go on at the next start.
+
 ## Task 6 — The phone's own music (MediaStore)
 
 `AndroidMusicLibrary implements DeviceMusicLibrary`, through the Kotlin `MediaLibraryChannel`:

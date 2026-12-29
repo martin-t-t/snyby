@@ -54,7 +54,7 @@ class AnimeDownloads {
   /// PC does; the iPhone runs only the ones meant for it.
   final bool takeUnclaimed;
 
-  /// Set while the iPhone is in the background: nothing is followed or
+  /// Set while a phone is in the background and may not download: nothing is followed or
   /// started until it's cleared.
   bool hold = false;
 
@@ -98,6 +98,12 @@ class AnimeDownloads {
 
   Timer? _timer;
   bool _ticking = false;
+
+  /// Requests this device will start, as of the last pass.
+  int _waiting = 0;
+
+  /// Whether something downloads here or is about to.
+  bool get busy => _gids.isNotEmpty || _waiting > 0;
 
   /// Speeds, peers and seeding, per request id.
   Stream<Map<String, LiveDownload>> get live => _liveC.stream;
@@ -172,6 +178,7 @@ class AnimeDownloads {
               ((takeUnclaimed && r.runBy == null) || r.runBy == _me))
             r
       ];
+      _waiting = waiting.length;
       _claimedAt.removeWhere((id, _) => !waiting.any((r) => r.id == id));
       var slots = maxActive - _gids.length;
       for (final r in [...orphans, ...waiting]) {
