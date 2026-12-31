@@ -7,7 +7,11 @@ import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
+import 'package:snyby/data/repo/tv_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
+import 'package:snyby/tv/catalog.dart';
+
+import '../tv/tv_rows.dart';
 
 const _now = 1700000000000;
 final _fp = 'f' * 64;
@@ -68,6 +72,21 @@ void main() {
         title: 'Tidewater Signal - 06',
         mediaId: 900001,
         episodes: [6]);
+    await TvRepository(repo, nowMillis: () => _now).keep(TvTitleInfo(
+      id: 'tt11111111',
+      kind: TvKind.series,
+      name: 'Harbor Lights',
+      year: 2024,
+      posterUrl: 'https://images.metahub.space/poster/small/tt11111111/img',
+      genres: const ['Drama'],
+      // Before 1970: a negative date.
+      releasedAt: DateTime.utc(1968, 10, 4),
+      episodes: [
+        TvEpisodeInfo(
+            season: 1, number: 1, name: 'Pilot', airsAt: DateTime.utc(1968)),
+      ],
+    ));
+    await writeOtherTvRows(repo);
     final changes = await db.select(db.changes).get()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     rows = [for (final c in changes) ChangeRow.fromChange(c)];
@@ -145,6 +164,60 @@ void main() {
       expect(coverAfter(bad), isNull, reason: bad);
     }
     expect(coverAfter(null), isNull);
+  });
+
+  test('a TV title or episode keeps only pictures from the catalog', () {
+    for (final (entity, field) in [
+      (SyncEntity.tvTitles, 'posterUrl'),
+      (SyncEntity.tvTitles, 'backgroundUrl'),
+      (SyncEntity.tvEpisodes, 'pictureUrl'),
+    ]) {
+      Object? kept(String url) => (decodeEdited(
+              row(entity),
+              (j) => (j['payload'] as Map<String, dynamic>)[field] = url)
+          as ChangeRow)
+          .payload[field];
+      const good = 'https://images.metahub.space/poster/small/tt1/img';
+      expect(kept(good), good);
+      for (final bad in [
+        'http://images.metahub.space/a',
+        'https://images.metahub.space.evil.example/a',
+        'https://me@images.metahub.space/a',
+        'https://192.168.1.1/a',
+        'file:///etc/passwd',
+      ]) {
+        expect(kept(bad), isNull, reason: '$field $bad');
+      }
+    }
+  });
+
+  test('TV rows whose id does not say what they are about are refused', () {
+    RejectReason? edited(String entity, Map<String, Object?> with_,
+        {String? id}) {
+      final r = decodeEdited(row(entity), (j) {
+        (j['payload'] as Map<String, dynamic>).addAll(with_);
+        if (id != null) j['id'] = id;
+      });
+      return r is RejectedChange ? r.reason : null;
+    }
+
+    expect(edited(SyncEntity.tvTitles, {'id': '../x'}, id: '../x'),
+        RejectReason.idMismatch);
+    expect(edited(SyncEntity.tvTitles, {'kind': 'game'}),
+        RejectReason.badPayload);
+    expect(edited(SyncEntity.tvTitles, {'myStatus': 'maybe'}),
+        RejectReason.badPayload);
+    expect(edited(SyncEntity.tvTitles, {'genres': '{"a":1}'}),
+        RejectReason.badPayload);
+    expect(edited(SyncEntity.tvEpisodes, {'season': 2}),
+        RejectReason.idMismatch);
+    expect(edited(SyncEntity.tvWatch, {'number': 4}), RejectReason.idMismatch);
+    expect(edited(SyncEntity.tvFiles, {'deviceId': 'dev-b'}),
+        RejectReason.idMismatch);
+    expect(edited(SyncEntity.tvRequests, {'id': '../../x'}, id: '../../x'),
+        RejectReason.idMismatch);
+    expect(edited(SyncEntity.tvRequests, {'titleId': '../x'}),
+        RejectReason.badPayload);
   });
 
   group('rejects individually', () {

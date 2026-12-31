@@ -276,7 +276,7 @@ void main() {
     // Turning Anime sync off here leaves Music's on.
     await tester.tap(find.byType(Switch).first);
     await _settle(tester);
-    expect(sync.enabledSyncs, {SyncDomain.music});
+    expect(sync.enabledSyncs, {SyncDomain.music, SyncDomain.tv});
 
     await _tearDown(tester, s, sync);
   });

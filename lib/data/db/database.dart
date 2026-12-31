@@ -39,6 +39,12 @@ String _ifMissing(String sql) =>
   AnimeSources,
   AnimeRequests,
   DeviceLibraryMatches,
+  TvTitles,
+  TvEpisodes,
+  TvFiles,
+  TvWatch,
+  TvRequests,
+  TvFeeds,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -49,7 +55,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   /// Adds [column] to [table] unless it is there already (an upgrade that
   /// was cut short before the schema version was saved).
@@ -174,6 +180,16 @@ class AppDatabase extends _$AppDatabase {
               // unknown: pull the music again (the merge is idempotent).
               await customStatement('UPDATE peer_domains '
                   "SET seq_from_them = 0 WHERE domain = 'music'");
+            }
+            if (from < 13) {
+              // TV & Movies. Its sync has no position yet with any device,
+              // so it starts from the beginning of their logs.
+              await m.createTable(tvTitles);
+              await m.createTable(tvEpisodes);
+              await m.createTable(tvFiles);
+              await m.createTable(tvWatch);
+              await m.createTable(tvRequests);
+              await m.createTable(tvFeeds);
             }
           }),
         beforeOpen: (details) async {

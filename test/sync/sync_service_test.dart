@@ -44,6 +44,10 @@ class CountingLink implements PeerLink {
             more: page.more,
             rejected: page.rejected);
       }
+      // A device on 0.9 refuses a sync it has never heard of.
+      if (domain == SyncDomain.tv && device.tvUnknownThere) {
+        throw DomainUnknownException(domain!);
+      }
       return await inner.fetchChanges(after,
           domain: domain, nowMillis: nowMillis);
     } finally {
@@ -64,7 +68,10 @@ class CountingLink implements PeerLink {
   Future<bool> hasFile(String hash) => inner.hasFile(hash);
 
   @override
-  Future<void> nudge({SyncDomain? domain}) => inner.nudge(domain: domain);
+  Future<void> nudge({SyncDomain? domain}) {
+    device.nudged.add(domain);
+    return inner.nudge(domain: domain);
+  }
 
   @override
   void close() => inner.close();
@@ -113,6 +120,12 @@ class Device {
 
   /// Pulls the way a device on 0.7.9 or older does (see [CountingLink]).
   bool asOldVersion = false;
+
+  /// The other devices are on 0.9: no TV & Movies sync.
+  bool tvUnknownThere = false;
+
+  /// Every nudge this device sent.
+  final nudged = <SyncDomain?>[];
 
   /// The other device's status in this device's Music sync, or [domain]'s.
   PeerStatus? statusOf(Device other,

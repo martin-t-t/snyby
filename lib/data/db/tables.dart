@@ -297,6 +297,138 @@ class AnimeRequests extends Table with Synced {
   TextColumn get progressHlc => text().nullable()();
 }
 
+// ------------------------------------------------------ TV & Movies (v13)
+
+/// A series or a movie (plan TV & Movies, Task 2). id = IMDb's
+/// (`tt1727587`), or `my-<uuid>` for one typed in by hand. Your list is the
+/// titles whose [myStatus] is not `none`: SnyBy is its only record.
+///
+/// Three groups, so that reading a title again on one device never undoes
+/// what you did with it on another.
+class TvTitles extends Table with Synced {
+  /// series or movie.
+  TextColumn get kind => text()();
+
+  // --- group "info": what the catalog says (or what you typed).
+  TextColumn get infoHlc => text().nullable()();
+  TextColumn get name => text()();
+
+  /// The first year.
+  IntColumn get year => integer().nullable()();
+  TextColumn get posterUrl => text().nullable()();
+  TextColumn get backgroundUrl => text().nullable()();
+  TextColumn get summary => text().withDefault(const Constant(''))();
+
+  /// JSON list of strings.
+  TextColumn get genres => text().withDefault(const Constant('[]'))();
+
+  /// Minutes.
+  IntColumn get runtime => integer().nullable()();
+
+  /// A series': Continuing, Ended…, as the catalog says.
+  TextColumn get airing => text().nullable()();
+  TextColumn get country => text().nullable()();
+
+  /// Epoch ms.
+  IntColumn get releasedAt => integer().nullable()();
+
+  // --- group "status": yours.
+  TextColumn get statusHlc => text().nullable()();
+
+  /// none (not on your list), toWatch, watching or watched.
+  TextColumn get myStatus => text().withDefault(const Constant('none'))();
+
+  /// When it was put on your list, and when its status last changed.
+  IntColumn get addedAt => integer().nullable()();
+  IntColumn get changedAt => integer().nullable()();
+}
+
+/// An episode of a series, id = `<title>|<season>|<number>`. Specials are
+/// season 0, from number 1. A movie has no row: its files and position are
+/// season 0, number 0.
+class TvEpisodes extends Table with Synced {
+  TextColumn get titleId => text()();
+  IntColumn get season => integer()();
+  IntColumn get number => integer()();
+  TextColumn get name => text().withDefault(const Constant(''))();
+
+  /// Epoch ms; null when not known.
+  IntColumn get airsAt => integer().nullable()();
+  TextColumn get pictureUrl => text().nullable()();
+}
+
+/// A video file one device has, id = `<deviceId>|<title>|<season>|<number>`:
+/// written only by that device. [path] is that device's own path.
+class TvFiles extends Table with Synced {
+  TextColumn get deviceId => text()();
+  TextColumn get titleId => text()();
+  IntColumn get season => integer()();
+  IntColumn get number => integer()();
+  TextColumn get path => text()();
+  IntColumn get size => integer()();
+  IntColumn get durationMs => integer().nullable()();
+
+  /// folder, link, feed or copy.
+  TextColumn get source => text()();
+  TextColumn get releaseName => text().nullable()();
+  IntColumn get addedAt => integer()();
+}
+
+/// Where you stopped, id = `<title>|<season>|<number>`. The newest write
+/// wins, from any device.
+class TvWatch extends Table with Synced {
+  TextColumn get titleId => text()();
+  IntColumn get season => integer()();
+  IntColumn get number => integer()();
+  IntColumn get positionMs => integer()();
+  IntColumn get durationMs => integer()();
+  BoolColumn get watched => boolean().withDefault(const Constant(false))();
+  IntColumn get playedAt => integer()();
+}
+
+/// A download asked for; like [AnimeRequests], but the episodes wanted
+/// have a season. id = a random uuid.
+class TvRequests extends Table with Synced {
+  /// magnet, torrent or direct.
+  TextColumn get kind => text()();
+  TextColumn get link => text()();
+  TextColumn get title => text()();
+  TextColumn get titleId => text().nullable()();
+
+  /// JSON list of `[season, number]` wanted from it.
+  TextColumn get episodes => text().withDefault(const Constant('[]'))();
+
+  /// waiting, downloading, done, failed or stopped.
+  TextColumn get state => text()();
+  IntColumn get sizeBytes => integer().nullable()();
+  IntColumn get doneBytes => integer().withDefault(const Constant(0))();
+  TextColumn get error => text().nullable()();
+  TextColumn get runBy => text().nullable()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  /// HLC of [sizeBytes] and [doneBytes]: progress never overrules a stop.
+  TextColumn get progressHlc => text().nullable()();
+}
+
+/// A source you added: an RSS feed, or an address to search. id = a random
+/// uuid. A key it needs is never here: it stays on the device it was typed
+/// on.
+class TvFeeds extends Table with Synced {
+  /// feed or search.
+  TextColumn get kind => text()();
+  TextColumn get name => text()();
+  TextColumn get url => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  IntColumn get addedAt => integer()();
+
+  // --- group "check": the last check, never overruling your changes.
+  TextColumn get checkHlc => text().nullable()();
+  IntColumn get checkedAt => integer().nullable()();
+  IntColumn get matches => integer().withDefault(const Constant(0))();
+  TextColumn get error => text().nullable()();
+}
+
 /// The iPhone's own Music library standing in for a track's file
 /// (songs synced from Finder or iTunes, DRM-free purchases). Local only:
 /// never in `changes`, never synced, never served to a peer; the track

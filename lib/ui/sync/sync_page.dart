@@ -124,6 +124,9 @@ String _carries(SyncDomain domain) => switch (domain) {
       SyncDomain.anime => 'Your list, which episode files each device has, '
           'where you stopped, feeds, downloads and Anime settings. Episodes '
           'are copied when you play them.',
+      SyncDomain.tv => 'Your list, which files each device has, where you '
+          'stopped, sources and downloads. Videos are copied when you play '
+          'them.',
     };
 
 /// A part's Sync page (mockups UV-D-Sync / UV-M-Sync): that sync's switch

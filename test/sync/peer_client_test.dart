@@ -33,6 +33,9 @@ void main() {
       if (req.uri.queryParameters['domain'] == 'anime') {
         // As a device that doesn't know this one answers.
         res.statusCode = HttpStatus.forbidden;
+      } else if (req.uri.queryParameters['domain'] == 'tv') {
+        // As a device on 0.9 answers to a sync it does not know.
+        res.statusCode = HttpStatus.badRequest;
       } else if (path == '/changes' &&
           req.uri.queryParameters['after'] == '5') {
         // A valid page under the limit, in small chunks that split
@@ -89,6 +92,12 @@ void main() {
   test('a device that does not know this one says so', () async {
     await expectLater(client.fetchChanges(0, domain: SyncDomain.anime),
         throwsA(isA<NotPairedThereException>()));
+  });
+
+  test('a device older than TV & Movies is told apart from a failure',
+      () async {
+    await expectLater(client.fetchChanges(0, domain: SyncDomain.tv),
+        throwsA(isA<DomainUnknownException>()));
   });
 
   test('a file of the expected size is kept', () async {
