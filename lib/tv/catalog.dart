@@ -1,6 +1,7 @@
 /// What the TV & Movies part knows of series and movies, wherever it comes
 /// from. Only [TvCatalog] talks to the outside: another source can replace
 /// Cinemeta, as titles are known by their IMDb id.
+library;
 
 enum TvKind { series, movie }
 
