@@ -49,7 +49,10 @@ series, nor suggest one. A source you add yourself fills the same release picker
 *Download* buttons. It is one of:
 - an **RSS feed**, as in Anime;
 - a **search address**: a feed address with `{search}` in it. SnyBy puts the title there when you
-  open its page, as it does with nyaa.si.
+  open its page, as it does with nyaa.si. **Torznab**, the usual format of search programs people
+  run at home, is read too: its sizes, seeders and magnets, and its key when it has one.
+
+SnyBy only talks to such a program. It does not include, install, start or configure one.
 
 ---
 
@@ -167,11 +170,14 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
 - A season pack: the right files are picked by season and number. Samples and extras are left out.
 - Files go to `<folder>/<Title>/Season 02/` and `<folder>/<Movie> (2010)/`. The folder is chosen in
   Settings. The one-time notice is shown before the first download.
+- **Torznab:** `t=search&q=…`, results read as the RSS they are plus `torznab:attr` (size, seeders,
+  magnet). An address ending in `/torznab` or `/api` is recognised; *Try it* says what came back.
+  A key stays on the device it was typed on, and is never written to the log.
 - A search address must be https, or http on your own network. Answers are capped in size and read
   as RSS only.
 - **Tests:** a table of at least 60 names, traps included ("1917", "2012", "24", "The 100"); packs
-  with several seasons; a movie with a sample; the shared queue (limit, order, stop, retry); a
-  source that fails or answers nonsense; an Archive item without a free licence is not shown.
+  with several seasons; a movie with a sample; the shared queue (limit, order, stop, retry); a source that fails or answers nonsense;
+  recorded Torznab answers, an error included; an Archive item without a free licence is not shown.
 
 ## Task 6 — Watch inside
 - The anime player plays a TV file: seeking, speed, subtitles, *next episode* across seasons.
