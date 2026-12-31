@@ -130,6 +130,18 @@ void main() {
     expect(await rows(), isEmpty);
   });
 
+  test('a song there under a new id (its file was tagged again) is found '
+      'again at once, not downloaded', () async {
+    await track(0);
+    music.songList = [song(0, id: '100-2000-1')];
+    await sync.download(fetch);
+    music.songList = [song(0, id: '100-2010-2')];
+    final r = await sync.download(fetch);
+    expect(r.downloaded, 0);
+    expect(fetched, isEmpty);
+    expect((await rows()).single.persistentId, '100-2010-2');
+  });
+
   test('a better file for the track (another format) is downloaded, and '
       'the old song is not matched again while that file stays', () async {
     final t = await track(0);

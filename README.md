@@ -30,7 +30,7 @@ If your network blocks device discovery, add the other device by its IP address 
 - **Search** (sidebar on the PC, tab on the iPhone) finds songs, albums and artists on YouTube Music. **+** adds a song to your library or a playlist; the PC downloads it (Opus from YouTube Music), and songs added on the iPhone are downloaded by the PC and arrive through sync.
 - **Better quality:** with *Settings › Downloads › Quality* on FLAC or MP3 320, SnyBy looks for the same song on Soulseek and swaps the better file in, keeping playlists, favorites and play counts (the PC through slskd, the iPhone on Wi-Fi with its own client). SnyBy shares nothing on Soulseek.
 - **On the iPhone:** songs you add download on the phone while SnyBy is open; what it cannot get, or does not keep, waits for the PC.
-- **On Android:** the same, and downloads, torrents and syncs go on when you leave SnyBy.
+- **On Android:** the same, and downloads, torrents and syncs go on when you leave SnyBy. Songs of your library that are already in the device's own music folders play from there instead of being downloaded again (*Settings › Library*).
 - **Import:** paste a Spotify, Deezer, YouTube Music, Bandcamp or SoundCloud link (or a CSV file), check the matches, and SnyBy creates the playlist and downloads it.
 
 See [docs/install-windows.md](docs/install-windows.md#downloads-m3) for the tools SnyBy installs, the Soulseek port and how to import long Spotify playlists.

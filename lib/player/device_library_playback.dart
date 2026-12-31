@@ -9,11 +9,12 @@ import 'player_service.dart';
 
 final _log = Logger('player.device_library');
 
-/// Plays the tracks whose song is in the iPhone's own Music library
+/// Plays the tracks whose song is in the phone's own music
 /// ([DeviceLibrary]). The player cannot open a Music library song itself:
-/// each is copied (exported) into [cacheDir], as it is (no conversion: an
-/// `.m4a` for AAC and ALAC, a QuickTime `.mov` for MP3 and the others), so
-/// a copy takes about as long as copying the file.
+/// each is copied (exported) into [cacheDir], as it is (no conversion.
+/// iPhone: an `.m4a` for AAC and ALAC, a QuickTime `.mov` for MP3 and the
+/// others; Android: the file itself, [ownFormat]), so a copy takes about as
+/// long as copying the file.
 ///
 /// Only the song that is starting is waited for ([resolver]); the songs
 /// around it are copied in the background ([aheadResolver], [warm]), at
@@ -32,10 +33,14 @@ class DeviceLibraryPlayback {
     this.maxBytes = defaultMaxBytes,
     this.copyAhead = 2,
     this.background = 2,
+    this.ownFormat = false,
   });
 
   final DeviceLibrary library;
   final String cacheDir;
+
+  /// Android: a copy keeps its song's own extension (`.mp3`, `.flac`…).
+  final bool ownFormat;
 
   /// The copies are the songs themselves (3 to 10 MB for an MP3 or AAC
   /// song, 20 to 40 MB for ALAC): 2 GB keeps a few hundred songs, the
@@ -64,9 +69,19 @@ class DeviceLibraryPlayback {
   /// The copy of each song known to exist (its extension is the format's).
   final _known = <String, String>{};
 
-  static final _songId = RegExp(r'^\d+$');
-  static const _extensions = ['m4a', 'mov'];
-  static final _cacheName = RegExp(r'^\d+\.(m4a|mov)$');
+  static final _songId = RegExp(r'^\d+(-\d+)*$');
+
+  /// The extensions a copy may have; Android's are those of
+  /// `MediaLibrary.kt`.
+  List<String> get _extensions =>
+      ownFormat ? _ownExtensions : const ['m4a', 'mov'];
+  static const _ownExtensions = [
+    'mp3', 'm4a', 'flac', 'ogg', 'opus', 'wav', 'aac', 'wma', 'mp4', 'oga', //
+    'mka', 'aif', 'aiff', 'ape', 'wv', 'm4b',
+  ];
+
+  /// A copy, or what is left of one that was cut (`.part`, Android).
+  static final _cacheName = RegExp(r'^\d+(-\d+)*\.\w+$');
 
   /// Where the copy of the song [persistentId] goes: `.m4a`; the native
   /// side writes a `.mov` next to it instead when the audio does not fit
@@ -79,9 +94,16 @@ class DeviceLibraryPlayback {
   /// player's playlist rarely changes once the copy is made.
   String _placeOf(String persistentId, String fileExt) =>
       _known[persistentId] ??
-      p.join(cacheDir, '$persistentId.${extensionFor(fileExt)}');
+      p.join(cacheDir, '$persistentId.${_guess(fileExt)}');
 
-  /// The extension of the copy of a song in the format [fileExt] (`mp3`).
+  String _guess(String fileExt) {
+    if (!ownFormat) return extensionFor(fileExt);
+    final own = fileExt.toLowerCase().replaceFirst('.', '');
+    return _ownExtensions.contains(own) ? own : 'mp3';
+  }
+
+  /// iPhone: the extension of the copy of a song in the format [fileExt]
+  /// (`mp3`).
   static String extensionFor(String fileExt) =>
       switch (fileExt.toLowerCase().replaceFirst('.', '')) {
         '' || 'm4a' || 'mp4' || 'aac' || 'alac' || 'm4b' => 'm4a',

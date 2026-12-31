@@ -14,12 +14,14 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         Updates.register(this, flutterEngine)
         BackgroundWork.register(this, flutterEngine)
+        MediaLibrary.register(this, flutterEngine)
         secondScreen?.destroy()
         secondScreen = SecondScreen(this, flutterEngine)
     }
 
     override fun onStart() {
         super.onStart()
+        MediaLibrary.visible = true
         // Android outlines the focused view (in green, around the whole app)
         // once buttons are used; SnyBy draws its own focus ring.
         findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID)
@@ -28,8 +30,19 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onStop() {
+        MediaLibrary.visible = false
         secondScreen?.foreground(false)
         super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        BackgroundWork.onPermissionResult(this, requestCode, grantResults)
+        MediaLibrary.onPermissionResult(this, requestCode, grantResults)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

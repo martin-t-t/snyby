@@ -236,7 +236,7 @@ class _RequestRow extends ConsumerWidget {
         const SizedBox(width: 12),
         if (phone && active && !mine)
           IconButton(
-              tooltip: 'Download on this iPhone',
+              tooltip: 'Download on ${DeviceKind.here}',
               onPressed: () => unawaited(takeHere()),
               icon: const Icon(Icons.phone_iphone_rounded)),
         if (phone && active && mine)

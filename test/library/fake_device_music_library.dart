@@ -36,6 +36,9 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
   /// Songs copied into a QuickTime `.mov` (an MP3's audio).
   final movs = <String>{};
 
+  /// The extension of each song's own file (Android).
+  final formats = <String, String>{};
+
   /// Copies being made now, and the most at the same time.
   int copying = 0;
   int mostAtOnce = 0;
@@ -74,9 +77,12 @@ class FakeDeviceMusicLibrary implements DeviceMusicLibrary {
       if (!songList.any((s) => s.persistentId == persistentId)) {
         throw StateError('song $persistentId is gone');
       }
-      final path = movs.contains(persistentId)
-          ? p.setExtension(destPath, '.mov')
-          : destPath;
+      final path = switch (formats[persistentId]) {
+        final ext? => p.setExtension(destPath, '.$ext'),
+        _ when movs.contains(persistentId) =>
+          p.setExtension(destPath, '.mov'),
+        _ => destPath,
+      };
       await File(path).writeAsBytes([1, 2, 3, persistentId.length]);
       return path;
     } finally {

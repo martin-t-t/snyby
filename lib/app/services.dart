@@ -97,7 +97,7 @@ class AppServices {
   /// Update check and install (Windows, M4); null elsewhere and in tests.
   final UpdateService? updates;
 
-  /// Songs already in the iPhone's own Music library (iPhone only; null
+  /// Songs already in the phone's own music (iPhone, Android; null
   /// elsewhere and in tests that don't need it).
   final DeviceLibrary? deviceLibrary;
   final AppLog log;
@@ -151,14 +151,17 @@ class AppServices {
     final tags = MetadataTagReader();
     final importer = Importer(db: db, repo: repo, store: store, tags: tags);
     final library = LibraryService(db: db, repo: repo, store: store);
-    // iPhone: songs the Music library has play from there, not downloaded.
-    final deviceLibrary = DeviceKind.isApple
-        ? DeviceLibrary(db: db, repo: repo, music: IosMusicLibrary())
+    // Phones: songs already in their own music play from there, not
+    // downloaded.
+    final deviceLibrary = DeviceKind.isPhone
+        ? DeviceLibrary(
+            db: db, repo: repo, music: DeviceMusicLibrary.forPlatform())
         : null;
     final playback = deviceLibrary == null
         ? null
         : DeviceLibraryPlayback(
             library: deviceLibrary,
+            ownFormat: DeviceKind.isAndroid,
             cacheDir: p.join(
                 (await getApplicationCacheDirectory()).path, 'library-cache'));
     final evenVolume = EvenVolume();

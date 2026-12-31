@@ -100,8 +100,15 @@ object BackgroundWork {
         if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
         val prefs = activity.getSharedPreferences("background_work", Context.MODE_PRIVATE)
         if (prefs.getBoolean("asked", false)) return
-        prefs.edit().putBoolean("asked", true).apply()
         activity.requestPermissions(arrayOf(permission), PERMISSION_REQUEST)
+    }
+
+    /** From the activity: the user answered the dialog. */
+    fun onPermissionResult(context: Context, code: Int, answers: IntArray) {
+        // Empty: another dialog was up, or it was closed. Asked another time.
+        if (code != PERMISSION_REQUEST || answers.isEmpty()) return
+        context.getSharedPreferences("background_work", Context.MODE_PRIVATE)
+            .edit().putBoolean("asked", true).apply()
     }
 }
 

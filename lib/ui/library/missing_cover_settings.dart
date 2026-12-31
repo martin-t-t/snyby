@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/device_kind.dart';
 import '../../download/fetcher.dart';
 import '../../library/missing_covers.dart';
 import '../../providers.dart';
@@ -107,7 +108,7 @@ class _MissingCoverSettingsState extends ConsumerState<MissingCoverSettings> {
                   ? 'Checking ${prog.done} of ${prog.total} songs · '
                       '${prog.found} found'
                   : widget.musicLibrary
-                      ? 'For songs without a cover: the Music library '
+                      ? 'For songs without a cover: ${DeviceKind.ownMusic} '
                           'first, then YouTube Music and MusicBrainz. '
                           'Files are not changed.'
                       : 'For songs without a cover: YouTube Music and '
