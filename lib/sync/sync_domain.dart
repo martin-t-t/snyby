@@ -1,12 +1,13 @@
 import 'change_codec.dart';
 
-/// The two syncs between paired devices (after 0.7.9): the music library and the
-/// anime part. Each has its own switch, its own position in each peer's
+/// The syncs between paired devices (after 0.7.9): the music library, the
+/// anime part, and TV & Movies (1.0.0). Each has its own switch, its own position in each peer's
 /// change log and its own status, so one never waits on or fails because of
 /// the other. Pairing (who belongs to the group) is shared.
 enum SyncDomain {
   music('Music'),
-  anime('Anime');
+  anime('Anime'),
+  tv('TV & Movies');
 
   const SyncDomain(this.label);
 
@@ -23,6 +24,7 @@ enum SyncDomain {
   Set<String> get entities => switch (this) {
         SyncDomain.music => SyncEntity.music,
         SyncDomain.anime => SyncEntity.anime,
+        SyncDomain.tv => SyncEntity.tv,
       };
 
   /// What this domain's pull carries: its own entities, plus the shared
@@ -47,6 +49,10 @@ const kOffThere = 'off_there';
 /// [PeerStatus.reason]: the other device refused this one, which it doesn't
 /// know (its side of the pairing was never confirmed).
 const kNotPairedThere = 'not_paired_there';
+
+/// [PeerStatus.reason]: the other device's SnyBy is older than this sync
+/// (TV & Movies before 1.0.0). It starts once that device is updated.
+const kTooOldThere = 'too_old_there';
 
 /// The `error` of a 409 answer to `GET /changes?domain=`: that sync is off
 /// on the device asked.

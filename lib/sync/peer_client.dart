@@ -26,6 +26,13 @@ class DomainOffException extends PeerException {
   final SyncDomain domain;
 }
 
+/// The peer's SnyBy does not know the asked sync ([domain]): it is older.
+class DomainUnknownException extends PeerException {
+  DomainUnknownException(this.domain)
+      : super('that device has no ${domain.label} sync yet');
+  final SyncDomain domain;
+}
+
 /// Largest change page accepted from a peer. A full page of 500 rows is
 /// usually well under 1 MiB, and a server stops a page at about
 /// [kChangePageTargetBytes] of payload.
@@ -45,7 +52,8 @@ abstract class PeerLink {
   /// One page of the peer's change log after [after]: of the [domain] sync
   /// only (after 0.7.9), or every row without it. A peer on 0.7.9 or older ignores
   /// [domain] and sends every row ([ChangePage.domain] null). Throws
-  /// [DomainOffException] when that sync is off there.
+  /// [DomainOffException] when that sync is off there, and
+  /// [DomainUnknownException] when its SnyBy is older than that sync.
   Future<ChangePage> fetchChanges(int after,
       {SyncDomain? domain, int? nowMillis});
 
@@ -126,6 +134,11 @@ class PeerClient implements PeerLink {
     if (res.statusCode == HttpStatus.conflict && domain != null) {
       await res.drain<void>();
       throw DomainOffException(domain);
+    }
+    // What a device answers about a sync it has never heard of.
+    if (res.statusCode == HttpStatus.badRequest && domain == SyncDomain.tv) {
+      await res.drain<void>();
+      throw DomainUnknownException(domain!);
     }
     if (res.statusCode == HttpStatus.forbidden) {
       await res.drain<void>();

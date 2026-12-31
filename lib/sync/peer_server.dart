@@ -256,7 +256,7 @@ class PeerServer {
     final page = rows.sublist(0, count);
     final nextAfter = page.isEmpty ? after : page.last.seq;
     // What the peer was sent, for "changes not sent yet". A device on
-    // 0.7.9 or older gets everything: both syncs.
+    // 0.7.9 or older gets everything: every sync.
     for (final d in domain == null ? SyncDomain.values : [domain]) {
       await _peers.setSeqSent(peer.deviceId, d.wire, nextAfter);
     }

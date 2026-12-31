@@ -351,7 +351,8 @@ class Merger {
     final incoming = row.payload;
     // This device's episode files are its own to record: a row about them
     // from elsewhere would make it serve or delete any path a peer names.
-    if (row.entity == SyncEntity.animeEpisodes &&
+    if ((row.entity == SyncEntity.animeEpisodes ||
+            row.entity == SyncEntity.tvFiles) &&
         incoming['deviceId'] == clock.deviceId) {
       result.skipped++;
       return;
@@ -737,5 +738,156 @@ final Map<String, _Entity> _entities = {
     save: (db, r) => db
         .into(db.animeRequests)
         .insertOnConflictUpdate(AnimeRequest.fromJson(r).toCompanion(false)),
+  ),
+  // TV & Movies (v13). What the catalog says of a title and what you did with
+  // it are apart: a refresh here never undoes your change elsewhere.
+  SyncEntity.tvTitles: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'kind',
+      ],
+      'infoHlc': [
+        'name',
+        'year',
+        'posterUrl',
+        'backgroundUrl',
+        'summary',
+        'genres',
+        'runtime',
+        'airing',
+        'country',
+        'releasedAt',
+      ],
+      'statusHlc': [
+        'myStatus',
+        'addedAt',
+        'changedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvTitles)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvTitles)
+        .insertOnConflictUpdate(TvTitle.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.tvEpisodes: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'titleId',
+        'season',
+        'number',
+        'name',
+        'airsAt',
+        'pictureUrl',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvEpisodes)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvEpisodes)
+        .insertOnConflictUpdate(TvEpisode.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.tvFiles: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'deviceId',
+        'titleId',
+        'season',
+        'number',
+        'path',
+        'size',
+        'durationMs',
+        'source',
+        'releaseName',
+        'addedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvFiles)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvFiles)
+        .insertOnConflictUpdate(TvFile.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.tvWatch: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'titleId',
+        'season',
+        'number',
+        'positionMs',
+        'durationMs',
+        'watched',
+        'playedAt',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvWatch)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvWatch)
+        .insertOnConflictUpdate(TvWatchData.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.tvRequests: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'kind',
+        'link',
+        'title',
+        'titleId',
+        'episodes',
+        'state',
+        'error',
+        'runBy',
+        'createdAt',
+        'updatedAt',
+      ],
+      'progressHlc': [
+        'sizeBytes',
+        'doneBytes',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvRequests)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvRequests)
+        .insertOnConflictUpdate(TvRequest.fromJson(r).toCompanion(false)),
+  ),
+  SyncEntity.tvFeeds: _Entity(
+    groups: const {
+      'hlc': [
+        'deleted',
+        'kind',
+        'name',
+        'url',
+        'enabled',
+        'addedAt',
+      ],
+      'checkHlc': [
+        'checkedAt',
+        'matches',
+        'error',
+      ],
+    },
+    load: (db, p) async => (await (db.select(db.tvFeeds)
+              ..where((t) => t.id.equals(p['id'] as String)))
+            .getSingleOrNull())
+        ?.toJson(),
+    save: (db, r) => db
+        .into(db.tvFeeds)
+        .insertOnConflictUpdate(TvFeed.fromJson(r).toCompanion(false)),
   ),
 };

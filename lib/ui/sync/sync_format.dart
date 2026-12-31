@@ -93,6 +93,9 @@ String formatBytes(int bytes) {
       if (reason == kOffThere) {
         return (Uv.warning, '${domain.label} sync is off on ${peer.name}');
       }
+      if (reason == kTooOldThere) {
+        return (Uv.muted, 'Update SnyBy on ${peer.name} to sync this part');
+      }
       if (reason == PauseReason.bulkDelete) {
         return (
           Uv.warning,

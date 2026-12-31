@@ -5,13 +5,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
+import 'package:snyby/data/repo/tv_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
 import 'package:snyby/sync/credentials.dart';
 import 'package:snyby/sync/merger.dart';
 import 'package:snyby/sync/peer_client.dart';
 import 'package:snyby/sync/sync_service.dart';
+import 'package:snyby/tv/catalog.dart';
 
-import 'sync_service_test.dart' show Device, pair;
+import 'sync_service_test.dart' show Device, eventually, pair;
 
 void main() {
   late DeviceCredentials credsA;
@@ -52,22 +54,35 @@ void main() {
   Future<int> cursor(Device d, Device of, SyncDomain domain) =>
       d.sync.peers.seqFromThem(of.id, domain.wire);
 
-  /// A playlist (music) and a watch position (anime) on [d].
+  /// A playlist (music), a watch position (anime) and a title on your list
+  /// (tv) on [d].
   Future<void> seed(Device d) async {
     await d.repo.createPlaylist('Mix');
     await EpisodeRepository(d.repo)
         .savePosition(1, 1, positionMs: 60000, durationMs: 1400000);
+    await TvRepository(d.repo).addByHand(kind: TvKind.movie, name: 'Sintel');
   }
 
   test('every synced entity belongs to exactly one sync, or is shared', () {
-    expect({...SyncEntity.music, ...SyncEntity.anime, ...SyncEntity.shared},
-        SyncEntity.all);
+    expect({
+      ...SyncEntity.music,
+      ...SyncEntity.anime,
+      ...SyncEntity.tv,
+      ...SyncEntity.shared,
+    }, SyncEntity.all);
+    expect(
+        SyncEntity.all,
+        hasLength(SyncEntity.music.length +
+            SyncEntity.anime.length +
+            SyncEntity.tv.length +
+            SyncEntity.shared.length));
     expect(SyncEntity.music.intersection(SyncEntity.anime), isEmpty);
     expect(SyncEntity.shared.intersection(SyncEntity.music), isEmpty);
     expect(SyncEntity.shared.intersection(SyncEntity.anime), isEmpty);
     for (final e in SyncEntity.shared) {
       expect(SyncDomain.music.carries, contains(e));
       expect(SyncDomain.anime.carries, contains(e));
+      expect(SyncDomain.tv.carries, contains(e));
     }
   });
 
@@ -231,5 +246,42 @@ void main() {
 
     await b.sync.syncPeer('dev-a', domain: SyncDomain.anime);
     expect(await pending(SyncDomain.anime), 0);
+  });
+
+  test('a device still on 0.9 keeps syncing, and gets your list once updated',
+      () async {
+    final a = device('dev-a', credsA); // 1.0.0
+    final b = device('dev-b', credsB)..tvUnknownThere = true; // a is "0.9"
+    await pair(a, b);
+    await seed(a);
+    await b.sync.syncPeer('dev-a');
+    expect(await playlists(b), 1);
+    expect(await positions(b), 1);
+    expect(await TvRepository(b.repo).list(), isEmpty);
+    expect(b.statusOf(a)!.state, PeerState.upToDate);
+    expect(b.statusOf(a, SyncDomain.anime)!.state, PeerState.upToDate);
+    expect(b.statusOf(a, SyncDomain.tv)!.state, PeerState.paused);
+    expect(b.statusOf(a, SyncDomain.tv)!.reason, kTooOldThere);
+    // Not an error, and nothing in the activity about it.
+    final log = await b.sync.peers.watchLog().first;
+    expect(log.where((l) => l.summary.contains('TV')), isEmpty);
+
+    b.tvUnknownThere = false;
+    await b.sync.syncPeer('dev-a');
+    expect((await TvRepository(b.repo).list()).single.name, 'Sintel');
+    expect(b.statusOf(a, SyncDomain.tv)!.state, PeerState.upToDate);
+  });
+
+  test('a device on 0.9 is not nudged about TV & Movies', () async {
+    final a = device('dev-a', credsA);
+    final b = device('dev-b', credsB)..tvUnknownThere = true;
+    await pair(a, b);
+    await b.sync.start();
+    await b.sync.settled;
+    b.nudged.clear();
+    await seed(b);
+    await eventually(() async => b.nudged.contains(SyncDomain.anime));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(b.nudged, isNot(contains(SyncDomain.tv)));
   });
 }

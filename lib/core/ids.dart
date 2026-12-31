@@ -13,6 +13,11 @@ String newId() => _uuid.v4();
 bool isSafeId(String id) => _safeId.hasMatch(id);
 final _safeId = RegExp(r'^[A-Za-z0-9-]{1,64}$');
 
+/// Whether [id] is a title of the TV & Movies part: IMDb's (`tt1727587`), or
+/// `my-<uuid>` for one typed in by hand.
+bool isTvTitleId(String id) => _tvTitleId.hasMatch(id);
+final _tvTitleId = RegExp(r'^(tt[0-9]{5,12}|my-[A-Za-z0-9-]{1,60})$');
+
 /// Deterministic track id: the same content on any device yields the same id,
 /// so independent imports on two devices never create duplicates.
 String trackIdForHash(String contentHash) => _uuid.v5(snybyNamespace, contentHash);

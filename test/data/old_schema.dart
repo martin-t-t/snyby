@@ -1,8 +1,25 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.9.14 (v12)
+/// layout: no TV & Movies. Rows are kept.
+Future<void> downgradeToV12(AppDatabase db) async {
+  for (final t in [
+    'tv_titles',
+    'tv_episodes',
+    'tv_files',
+    'tv_watch',
+    'tv_requests',
+    'tv_feeds'
+  ]) {
+    await db.customStatement('DROP TABLE $t');
+  }
+  await db.customStatement('PRAGMA user_version = 12');
+}
+
 /// Turns a database built with today's schema back into the 0.9.10 (v11)
 /// layout: songs not measured. Rows are kept.
 Future<void> downgradeToV11(AppDatabase db) async {
+  await downgradeToV12(db);
   await db.customStatement('ALTER TABLE tracks DROP COLUMN loudness_hlc');
   await db.customStatement('ALTER TABLE tracks DROP COLUMN loudness');
   await db.customStatement('PRAGMA user_version = 11');

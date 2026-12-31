@@ -7,6 +7,7 @@ import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
 import '../library/content_store.dart';
+import '../tv/catalog.dart';
 
 /// Rows per `GET /changes` page.
 const kChangePageSize = 500;
@@ -39,6 +40,12 @@ abstract final class SyncEntity {
   static const animeWatch = 'anime_watch';
   static const animeSources = 'anime_sources';
   static const animeRequests = 'anime_requests';
+  static const tvTitles = 'tv_titles';
+  static const tvEpisodes = 'tv_episodes';
+  static const tvFiles = 'tv_files';
+  static const tvWatch = 'tv_watch';
+  static const tvRequests = 'tv_requests';
+  static const tvFeeds = 'tv_feeds';
 
   /// The music library: what the Music sync carries (after 0.7.9).
   static const music = {
@@ -61,14 +68,24 @@ abstract final class SyncEntity {
     animeRequests,
   };
 
+  /// TV & Movies: what its sync carries (1.0.0).
+  static const tv = {
+    tvTitles,
+    tvEpisodes,
+    tvFiles,
+    tvWatch,
+    tvRequests,
+    tvFeeds,
+  };
+
   /// Who belongs to the group of paired devices: shared, so it rides with
-  /// both syncs.
+  /// every sync.
   static const shared = {
     trustedDevices,
     revokedDevices,
   };
 
-  static const all = {...music, ...anime, ...shared};
+  static const all = {...music, ...anime, ...tv, ...shared};
 }
 
 /// One change as sent on the wire. [payload] is the full row (drift JSON,
@@ -157,7 +174,7 @@ class ChangePage {
 
   final List<ChangeRow> changes;
 
-  /// The sync this page belongs to (`music`, `anime`), as the sender says;
+  /// The sync this page belongs to (`music`, `anime`, `tv`), as the sender says;
   /// null from a sender on 0.7.9 or older, which ignores `?domain=` and sends
   /// every entity.
   final String? domain;
@@ -318,6 +335,16 @@ abstract final class ChangeCodec {
       SyncEntity.animeRequests => clean['id'] == id && isSafeId(id)
           ? null
           : (RejectReason.idMismatch, id),
+      SyncEntity.tvTitles => _checkTvTitle(id, clean),
+      SyncEntity.tvEpisodes => _checkTvPart(id, clean, ''),
+      SyncEntity.tvWatch => _checkTvPart(id, clean, ''),
+      SyncEntity.tvFiles => _checkTvPart(id, clean, '${clean['deviceId']}|'),
+      SyncEntity.tvRequests => clean['id'] != id || !isSafeId(id)
+          ? (RejectReason.idMismatch, id)
+          : clean['titleId'] != null &&
+                  !isTvTitleId(clean['titleId'] as String)
+              ? (RejectReason.badPayload, 'titleId')
+              : null,
       _ => clean['id'] == id ? null : (RejectReason.idMismatch, id),
     };
     if (problem != null) return reject(problem.$1, problem.$2);
@@ -347,6 +374,50 @@ abstract final class ChangeCodec {
     final cover = p['coverUrl'] as String?;
     if (cover != null && !isAllowedCoverUrl(cover)) p['coverUrl'] = null;
     return null;
+  }
+
+  static (RejectReason, String)? _checkTvTitle(
+      String id, Map<String, dynamic> p) {
+    if (p['id'] != id || !isTvTitleId(id)) {
+      return (RejectReason.idMismatch, id);
+    }
+    if (!TvKind.values.asNameMap().containsKey(p['kind'])) {
+      return (RejectReason.badPayload, 'kind');
+    }
+    if (!TvStatus.values.asNameMap().containsKey(p['myStatus'])) {
+      return (RejectReason.badPayload, 'myStatus');
+    }
+    try {
+      final g = jsonDecode(p['genres'] as String);
+      if (g is! List || g.any((e) => e is! String)) {
+        return (RejectReason.badPayload, 'genres');
+      }
+    } on FormatException {
+      return (RejectReason.badPayload, 'genres');
+    }
+    _dropForeignPicture(p, 'posterUrl');
+    _dropForeignPicture(p, 'backgroundUrl');
+    return null;
+  }
+
+  /// A row about one episode (or a movie): its id says which.
+  static (RejectReason, String)? _checkTvPart(
+      String id, Map<String, dynamic> p, String prefix) {
+    final title = p['titleId'] as String;
+    if (p['id'] != id ||
+        !isTvTitleId(title) ||
+        '$prefix$title|${p['season']}|${p['number']}' != id) {
+      return (RejectReason.idMismatch, id);
+    }
+    _dropForeignPicture(p, 'pictureUrl');
+    return null;
+  }
+
+  /// A picture from anywhere but the catalog's hosts is dropped, the rest of
+  /// the row kept: every device would fetch it.
+  static void _dropForeignPicture(Map<String, dynamic> p, String field) {
+    final url = p[field] as String?;
+    if (url != null && !isTvPictureUrl(url)) p[field] = null;
   }
 
   static (RejectReason, String)? _checkTrack(
@@ -396,10 +467,14 @@ const _countN = _T('non-negative int or null', _isCountN);
 const _hlcN = _T('HLC or null', _isIdN, isHlc: true);
 const _idN = _T('id or null', _isIdN);
 
+/// A date may be before 1970: an old film's.
+const _intN = _T('int or null', _isIntN);
+
 bool _isBool(Object? v) => v is bool;
 bool _isStrN(Object? v) => v == null || _isStr(v);
 bool _isCountN(Object? v) => v == null || _isCount(v);
 bool _isIdN(Object? v) => v == null || _isId(v);
+bool _isIntN(Object? v) => v == null || v is int;
 
 /// Expected payload fields per entity (drift `toJson` keys).
 const Map<String, Map<String, _T>> _schemas = {
@@ -591,5 +666,96 @@ const Map<String, Map<String, _T>> _schemas = {
     'createdAt': _count,
     'updatedAt': _count,
     'progressHlc': _hlcN,
+  },
+  SyncEntity.tvTitles: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'kind': _str,
+    'infoHlc': _hlcN,
+    'name': _str,
+    'year': _countN,
+    'posterUrl': _strN,
+    'backgroundUrl': _strN,
+    'summary': _str,
+    'genres': _str,
+    'runtime': _countN,
+    'airing': _strN,
+    'country': _strN,
+    'releasedAt': _intN,
+    'statusHlc': _hlcN,
+    'myStatus': _str,
+    'addedAt': _countN,
+    'changedAt': _countN,
+  },
+  SyncEntity.tvEpisodes: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'titleId': _id,
+    'season': _count,
+    'number': _count,
+    'name': _str,
+    'airsAt': _intN,
+    'pictureUrl': _strN,
+  },
+  SyncEntity.tvFiles: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'deviceId': _id,
+    'titleId': _id,
+    'season': _count,
+    'number': _count,
+    'path': _str,
+    'size': _count,
+    'durationMs': _countN,
+    'source': _str,
+    'releaseName': _strN,
+    'addedAt': _count,
+  },
+  SyncEntity.tvWatch: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'titleId': _id,
+    'season': _count,
+    'number': _count,
+    'positionMs': _count,
+    'durationMs': _count,
+    'watched': _bool,
+    'playedAt': _count,
+  },
+  SyncEntity.tvRequests: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'kind': _str,
+    'link': _str,
+    'title': _str,
+    'titleId': _idN,
+    'episodes': _str,
+    'state': _str,
+    'sizeBytes': _countN,
+    'doneBytes': _count,
+    'error': _strN,
+    'runBy': _strN,
+    'createdAt': _count,
+    'updatedAt': _count,
+    'progressHlc': _hlcN,
+  },
+  SyncEntity.tvFeeds: {
+    'id': _id,
+    'hlc': _hlc,
+    'deleted': _bool,
+    'kind': _str,
+    'name': _str,
+    'url': _str,
+    'enabled': _bool,
+    'addedAt': _count,
+    'checkHlc': _hlcN,
+    'checkedAt': _countN,
+    'matches': _count,
+    'error': _strN,
   },
 };

@@ -75,7 +75,7 @@ typedef PeerIdentifier = Future<String?> Function(
 /// devices when they show up, when they nudge, when local data changes and
 /// periodically, and keeps a status per device.
 ///
-/// Music and Anime are two syncs (after 0.7.9, [SyncDomain]): each has its own
+/// Music, Anime and TV & Movies are separate syncs ([SyncDomain]): each has its own
 /// switch (a device pref), its own position in each peer's change log, its
 /// own status per device and its own runs, so one never waits on or fails
 /// because of the other. Pairing is shared: one pairing of two devices
@@ -497,6 +497,8 @@ class SyncService {
       final link = _linkFactory(host, port, p.certFingerprint);
       try {
         for (final d in changed) {
+          // An older SnyBy would answer by syncing everything else.
+          if (_statuses[d]![p.deviceId]?.reason == kTooOldThere) continue;
           await link.nudge(domain: d);
         }
       } on Object catch (e) {
@@ -715,6 +717,10 @@ class SyncService {
     } on DomainOffException {
       _setStatus(d, deviceId,
           const PeerStatus(PeerState.paused, reason: kOffThere));
+    } on DomainUnknownException {
+      // Not a failure: it starts once that device is updated.
+      _setStatus(d, deviceId,
+          const PeerStatus(PeerState.paused, reason: kTooOldThere));
     } on NotPairedThereException {
       _log.warning('${peer.name} does not know this device');
       _setStatus(d, deviceId,
