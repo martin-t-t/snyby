@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../anime/anime_providers.dart';
 import '../../app/theme.dart';
+import '../../core/kept_pictures.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
 import '../ink/figures.dart';
@@ -9,7 +12,7 @@ import '../widgets/fill_image.dart';
 /// A show's cover: AniList's picture when there is one (D11), else ink
 /// figures seeded by the title. A picture that fails to load falls back
 /// to the figures.
-class AnimeCover extends StatelessWidget {
+class AnimeCover extends ConsumerWidget {
   const AnimeCover(
       {super.key,
       required this.show,
@@ -23,7 +26,7 @@ class AnimeCover extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ground = _ground(show.color);
     Widget figures() => RepaintBoundary(
           child: CustomPaint(
@@ -40,7 +43,8 @@ class AnimeCover extends StatelessWidget {
         child: url == null
             ? figures()
             : Image(
-                image: FillImage(NetworkImage(url),
+                image: FillImage(
+                    KeptImage(url, ref.watch(animeCoversProvider)),
                     width: (width * dpr).round(),
                     height: (height * dpr).round()),
                 fit: BoxFit.cover,

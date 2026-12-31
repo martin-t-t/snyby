@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
+import '../core/kept_pictures.dart';
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
 import '../data/repo/episode_repository.dart';
@@ -14,6 +17,7 @@ import 'anime_music.dart';
 import 'anime_service.dart';
 import 'anime_themes.dart';
 import 'episode_copy.dart';
+import 'episode_views.dart';
 import 'episodes_folder.dart';
 import 'feeds.dart';
 
@@ -158,6 +162,24 @@ final feedOffersProvider =
   yield f.offersNow;
   yield* f.offers;
 });
+
+/// What a show's card says about its next episode. The card is drawn
+/// again only when that changes, not at every step of any download.
+final nextEpisodeProvider = Provider.autoDispose
+    .family<NextEpisode?, AnimeShow>((ref, show) => nextEpisode(
+          show: show,
+          deviceId: ref.watch(repoProvider).deviceId,
+          files: ref.watch(allEpisodesProvider).value ?? const [],
+          positions: ref.watch(allPositionsProvider).value ?? const [],
+          requests: ref.watch(animeRequestsProvider).value ?? const [],
+          offers:
+              ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
+        ));
+
+/// The shows' covers, kept on disk once seen.
+final animeCoversProvider = Provider<KeptPictures>((ref) => KeptPictures(
+    dir: Directory(
+        p.join(ref.watch(servicesProvider).paths.appSupport, 'anime_covers'))));
 
 /// The Watching list, most recently updated first.
 final watchingProvider = StreamProvider.autoDispose<List<AnimeShow>>(

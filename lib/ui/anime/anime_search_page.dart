@@ -90,7 +90,26 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     final all = ref.watch(allShowsProvider).value ?? const <int, AnimeShow>{};
     final query = _text.text.trim();
     return Scaffold(
-      body: ListView(padding: pad, children: [
+      body: LayoutBuilder(builder: (context, c) {
+        final width = c.maxWidth - pad.horizontal;
+        return CustomScrollView(slivers: [
+          SliverPadding(
+            padding: pad,
+            sliver: SliverMainAxisGroup(slivers: [
+              SliverToBoxAdapter(child: _field(query)),
+              if (query.isEmpty)
+                ..._before(all, width)
+              else
+                ..._results(all, query, width),
+            ]),
+          ),
+        ]);
+      }),
+    );
+  }
+
+  Widget _field(String query) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Align(
           alignment: Alignment.centerLeft,
           child: BackLink('Watching', onTap: () => backTo(context, '/anime')),
@@ -121,67 +140,70 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
           ),
         ),
         const SizedBox(height: 20),
-        if (query.isEmpty) ..._before(all) else ..._results(all, query),
-      ]),
-    );
-  }
+      ]);
+
+  static Widget _box(Widget child) => SliverToBoxAdapter(child: child);
+
+  static Widget _title(String text) => _box(Padding(
+      padding: const EdgeInsets.only(bottom: 12), child: SectionTitle(text)));
 
   /// Nothing typed: the shows opened from here before, and those that left
   /// your list.
-  List<Widget> _before(Map<int, AnimeShow> all) {
+  List<Widget> _before(Map<int, AnimeShow> all, double width) {
     final seen = [
       for (final s in all.values)
         if (!s.onList) s,
     ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     if (seen.isEmpty) {
-      return const [
-        MutedText('By its title in English, Japanese or romaji. A show does '
-            'not have to be on your AniList list.'),
+      return [
+        _box(const MutedText('By its title in English, Japanese or romaji. A '
+            'show does not have to be on your AniList list.')),
       ];
     }
     return [
-      const SectionTitle('Seen before'),
-      const SizedBox(height: 12),
-      AnimeShowGrid(shows: seen.take(_seen).toList(), onOpen: _open),
+      _title('Seen before'),
+      AnimeShowGrid(
+          shows: seen.take(_seen).toList(), width: width, onOpen: _open),
     ];
   }
 
-  List<Widget> _results(Map<int, AnimeShow> all, String query) {
+  List<Widget> _results(
+      Map<int, AnimeShow> all, String query, double width) {
     final mine = [
       for (final s in all.values)
         if (s.onList && titleHas(s, query)) s,
     ];
     return [
       if (mine.isNotEmpty) ...[
-        const SectionTitle('On your list'),
-        const SizedBox(height: 12),
-        AnimeShowGrid(shows: mine, onOpen: _open),
-        const SizedBox(height: 24),
+        _title('On your list'),
+        AnimeShowGrid(shows: mine, width: width, onOpen: _open),
+        _box(const SizedBox(height: 24)),
       ],
       if (query.length >= _shortest) ...[
-        const SectionTitle('On AniList'),
-        const SizedBox(height: 12),
+        _title('On AniList'),
         if (_asked.length < _shortest)
-          const MutedText('Searching…')
+          _box(const MutedText('Searching…'))
         else
           ref.watch(animeSearchProvider(_asked)).when(
-                loading: () => const MutedText('Searching…'),
-                error: (_, _) => _unreachable(all, query),
+                loading: () => _box(const MutedText('Searching…')),
+                error: (_, _) => _unreachable(all, query, width),
                 data: (found) {
                   final byId = {
                     for (final e in found)
                       if (all[e.mediaId]?.onList != true) e.mediaId: e,
                   };
                   if (byId.isEmpty) {
-                    return MutedText(found.isEmpty
+                    return _box(MutedText(found.isEmpty
                         ? 'No anime found for “$_asked”.'
-                        : 'Nothing else: what AniList found is on your list.');
+                        : 'Nothing else: what AniList found is on your '
+                            'list.'));
                   }
                   return AnimeShowGrid(
                     shows: [
                       for (final e in byId.values)
                         AnimeRepository.found(e, all[e.mediaId]),
                     ],
+                    width: width,
                     onOpen: (s) => _open(s, byId[s.mediaId]),
                   );
                 },
@@ -191,13 +213,14 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
   }
 
   /// AniList does not answer: the shows SnyBy already knows, and Retry.
-  Widget _unreachable(Map<int, AnimeShow> all, String query) {
+  Widget _unreachable(
+      Map<int, AnimeShow> all, String query, double width) {
     final known = [
       for (final s in all.values)
         if (!s.onList && titleHas(s, query)) s,
     ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Wrap(
+    return SliverMainAxisGroup(slivers: [
+      _box(Wrap(
           spacing: 12,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -206,10 +229,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
             OutlinedButton(
                 onPressed: () => ref.invalidate(animeSearchProvider(_asked)),
                 child: const Text('Retry')),
-          ]),
+          ])),
       if (known.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        AnimeShowGrid(shows: known, onOpen: _open),
+        _box(const SizedBox(height: 12)),
+        AnimeShowGrid(shows: known, width: width, onOpen: _open),
       ],
     ]);
   }

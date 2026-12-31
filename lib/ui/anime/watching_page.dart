@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -106,46 +107,71 @@ class _List extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = isWide(context);
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: pagePadding(context),
-      children: [
-        if (status.privateOrUnknown)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 16),
-            child: UvCard(children: [
-              Text(AniListPrivateOrUnknown.message,
-                  style: TextStyle(fontSize: 14, color: Uv.warning)),
-              AniListConnectCard(embedded: true),
+    final pad = pagePadding(context);
+    return LayoutBuilder(
+      builder: (context, c) => CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: pad,
+            sliver: SliverMainAxisGroup(slivers: [
+              if (status.privateOrUnknown)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: UvCard(children: [
+                      Text(AniListPrivateOrUnknown.message,
+                          style: TextStyle(fontSize: 14, color: Uv.warning)),
+                      AniListConnectCard(embedded: true),
+                    ]),
+                  ),
+                ),
+              if (shows.isEmpty && !status.privateOrUnknown)
+                SliverToBoxAdapter(
+                  child: MutedText(status.refreshing
+                      ? 'Loading your list…'
+                      : status.offline
+                          ? "AniList can't be reached. Your list shows here "
+                              'once SnyBy has read it.'
+                          : 'Nothing on your Watching list. Shows you mark '
+                              'Watching on AniList appear here.'),
+                ),
+              AnimeShowGrid(
+                  shows: watchOrder(shows),
+                  width: c.maxWidth - pad.horizontal,
+                  onOpen: (s) => context.go('/anime/show/${s.mediaId}')),
+              if (wide && !isCompactWide(context) && shows.isNotEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 20),
+                    child: MutedText('Sorted: episodes to watch first, then '
+                        'by last updated on AniList. Click a show for its '
+                        'episodes.'),
+                  ),
+                ),
             ]),
           ),
-        if (shows.isEmpty && !status.privateOrUnknown)
-          MutedText(status.refreshing
-              ? 'Loading your list…'
-              : status.offline
-                  ? "AniList can't be reached. Your list shows here once "
-                      'SnyBy has read it.'
-                  : 'Nothing on your Watching list. Shows you mark '
-                      'Watching on AniList appear here.'),
-        AnimeShowGrid(
-            shows: watchOrder(shows),
-            onOpen: (s) => context.go('/anime/show/${s.mediaId}')),
-        if (wide && !isCompactWide(context) && shows.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          const MutedText('Sorted: episodes to watch first, then by last '
-              'updated on AniList. Click a show for its episodes.'),
         ],
-      ],
+      ),
     );
   }
 }
 
 /// Shows as cards, in columns when there is room; as covers on a small
-/// screen held sideways.
+/// screen held sideways. A sliver, [width] wide: only the rows in view are
+/// built.
 class AnimeShowGrid extends StatelessWidget {
-  const AnimeShowGrid({super.key, required this.shows, required this.onOpen});
+  const AnimeShowGrid(
+      {super.key,
+      required this.shows,
+      required this.width,
+      required this.onOpen});
 
   final List<AnimeShow> shows;
+
+  /// The room there is, padding taken off. Not read from the sliver's own
+  /// constraints: those change at every step of a scroll.
+  final double width;
   final void Function(AnimeShow show) onOpen;
 
   @override
@@ -153,50 +179,46 @@ class AnimeShowGrid extends StatelessWidget {
     final now = DateTime.now();
     // A small screen held sideways (the AYN Thor): covers, several to a
     // row.
-    if (isCompactWide(context)) {
-      return LayoutBuilder(builder: (context, c) {
-        const gap = 12.0;
-        final cols = ((c.maxWidth + gap) / (92 + gap)).floor().clamp(3, 12);
-        // Rounded down: a rounding error must not push the last cover
-        // of a row onto the next.
-        final w = ((c.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
-        return Wrap(spacing: gap, runSpacing: 14, children: [
-          for (final s in shows)
-            AnimePosterTile(
-                key: ValueKey(s.mediaId),
-                show: s,
-                width: w,
-                onOpen: () => onOpen(s)),
-        ]);
-      });
+    final covers = isCompactWide(context);
+    final int cols;
+    final double w, gap, rowGap;
+    if (covers) {
+      (gap, rowGap) = (12, 14);
+      cols = ((width + gap) / (92 + gap)).floor().clamp(3, 12);
+      // Rounded down: a rounding error must not make a row too wide.
+      w = ((width - gap * (cols - 1)) / cols).floorToDouble();
+    } else if (isWide(context)) {
+      (gap, rowGap) = (16, 16);
+      cols = math.max(1, ((width + gap) / (310 + gap)).floor());
+      w = math.min(310, width);
+    } else {
+      (gap, rowGap) = (0, 12);
+      cols = 1;
+      w = width;
     }
-    if (isWide(context)) {
-      return Wrap(spacing: 16, runSpacing: 16, children: [
-        for (final s in shows)
-          SizedBox(
-              width: 310,
-              child: AnimeShowCard(show: s, now: now, onOpen: () => onOpen(s))),
-      ]);
-    }
-    return Column(children: [
-      for (final s in shows)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: AnimeShowCard(show: s, now: now, onOpen: () => onOpen(s)),
-        ),
-    ]);
+    Widget card(AnimeShow s) => covers
+        ? AnimePosterTile(
+            key: ValueKey(s.mediaId),
+            show: s,
+            width: w,
+            onOpen: () => onOpen(s))
+        : SizedBox(
+            key: ValueKey(s.mediaId),
+            width: w,
+            child: AnimeShowCard(show: s, now: now, onOpen: () => onOpen(s)));
+    return SliverList.separated(
+      itemCount: (shows.length / cols).ceil(),
+      separatorBuilder: (_, _) => SizedBox(height: rowGap),
+      itemBuilder: (_, row) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: gap,
+        children: [
+          for (final s in shows.skip(row * cols).take(cols)) card(s),
+        ],
+      ),
+    );
   }
 }
-
-/// What a show's card says about its next episode.
-NextEpisode? _nextOf(WidgetRef ref, AnimeShow show) => nextEpisode(
-      show: show,
-      deviceId: ref.watch(repoProvider).deviceId,
-      files: ref.watch(allEpisodesProvider).value ?? const [],
-      positions: ref.watch(allPositionsProvider).value ?? const [],
-      requests: ref.watch(animeRequestsProvider).value ?? const [],
-      offers: ref.watch(feedOffersProvider).value?[show.mediaId] ?? const [],
-    );
 
 /// One show as its cover, with the progress along its bottom edge, the
 /// title and one line of state: several fit in a row of the AYN Thor's
@@ -214,7 +236,7 @@ class AnimePosterTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final next = _nextOf(ref, show);
+    final next = ref.watch(nextEpisodeProvider(show));
     final (state, color) =
         next == null ? AnimeStateChip.of(show) : NextEpisodeChip.of(next);
     final h = (width * 1.4).roundToDouble();
@@ -283,7 +305,7 @@ class AnimeShowCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final next = _nextOf(ref, show);
+    final next = ref.watch(nextEpisodeProvider(show));
     final native = show.titleNative ?? show.titleRomaji;
     final sub = show.title == show.titleRomaji ? native : show.titleRomaji;
     return Material(

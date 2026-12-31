@@ -113,6 +113,31 @@ void main() {
     expect(v[7].where, EpisodeWhere.none);
   });
 
+  test('a card is drawn again only when what it says changes', () {
+    NextEpisode? n(int done) => nextEpisode(
+        show: _show(),
+        deviceId: 'pc',
+        requests: [_request([5], size: 200, done: done)]);
+    expect(n(50), n(50));
+    expect(n(50), isNot(n(51)));
+    expect(const NextReady(5, here: true), isNot(const NextReady(6, here: true)));
+    final o = _offer(5);
+    expect(NextAvailable(5, o), NextAvailable(5, o));
+  });
+
+  test('the first file, download and offer of an episode count', () {
+    final v = episodeViews(show: _show(), deviceId: 'pc', requests: [
+      _request([5], done: 1),
+      _request([5, 6], done: 2),
+    ], offers: [
+      _offer(6),
+      _offer(6)
+    ]);
+    expect(v[4].request!.doneBytes, 1);
+    expect(v[5].request!.doneBytes, 2);
+    expect(v[5].offer, isNotNull);
+  });
+
   test('the next episode: here, downloading, elsewhere, available', () {
     NextEpisode? n({
       List<AnimeEpisode> files = const [],

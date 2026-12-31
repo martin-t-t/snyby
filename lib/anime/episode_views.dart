@@ -94,14 +94,31 @@ List<EpisodeView> episodeViews({
   final aired = show.aired ?? show.progress;
   final last = show.nextEpisode ?? aired;
   final progress = progressWithWatched(show, positions);
-  AnimeRequest? requestFor(int e) {
-    for (final r in requests) {
-      if (r.mediaId != show.mediaId) continue;
-      final s = r.requestState;
-      if (s != RequestState.waiting && s != RequestState.downloading) continue;
-      if (r.episodeList.contains(e)) return r;
+  // By episode, the first of each: a long show has a thousand of them.
+  final here = <int, AnimeEpisode>{};
+  final elsewhere = <int, AnimeEpisode>{};
+  for (final f in files) {
+    (f.deviceId == deviceId ? here : elsewhere)
+        .putIfAbsent(f.episode, () => f);
+  }
+  final asked = <int, AnimeRequest>{};
+  for (final r in requests) {
+    if (r.mediaId != show.mediaId) continue;
+    final s = r.requestState;
+    if (s != RequestState.waiting && s != RequestState.downloading) continue;
+    for (final e in r.episodeList) {
+      asked.putIfAbsent(e, () => r);
     }
-    return null;
+  }
+  final offered = <int, FeedOffer>{};
+  for (final o in offers) {
+    for (final e in o.episodes) {
+      offered.putIfAbsent(e, () => o);
+    }
+  }
+  final stopped = <int, AnimeWatchData>{};
+  for (final w in positions) {
+    stopped.putIfAbsent(w.episode, () => w);
   }
 
   return [
@@ -111,15 +128,11 @@ List<EpisodeView> episodeViews({
         watchedOnAniList: e <= show.progress,
         aired: e <= aired,
         next: e == progress + 1 && e <= aired,
-        fileHere: files
-            .where((f) => f.episode == e && f.deviceId == deviceId)
-            .firstOrNull,
-        fileElsewhere: files
-            .where((f) => f.episode == e && f.deviceId != deviceId)
-            .firstOrNull,
-        request: requestFor(e),
-        offer: offers.where((o) => o.episodes.contains(e)).firstOrNull,
-        watch: positions.where((w) => w.episode == e).firstOrNull,
+        fileHere: here[e],
+        fileElsewhere: elsewhere[e],
+        request: asked[e],
+        offer: offered[e],
+        watch: stopped[e],
       ),
   ];
 }
@@ -136,6 +149,13 @@ class NextReady extends NextEpisode {
 
   /// On this device (else on another one).
   final bool here;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NextReady && other.episode == episode && other.here == here;
+
+  @override
+  int get hashCode => Object.hash(episode, here);
 }
 
 class NextDownloading extends NextEpisode {
@@ -143,11 +163,29 @@ class NextDownloading extends NextEpisode {
 
   /// 0..1, or null while the size is unknown.
   final double? share;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NextDownloading &&
+      other.episode == episode &&
+      other.share == share;
+
+  @override
+  int get hashCode => Object.hash(episode, share);
 }
 
 class NextAvailable extends NextEpisode {
   const NextAvailable(super.episode, this.offer);
   final FeedOffer offer;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NextAvailable &&
+      other.episode == episode &&
+      other.offer == offer;
+
+  @override
+  int get hashCode => Object.hash(episode, offer);
 }
 
 /// The state of [show]'s next episode, or null when there is none to
