@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:snyby/anime/anime_downloads.dart';
-import 'package:snyby/anime/aria2.dart';
+import 'package:snyby/video/aria2.dart';
 import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/episode_repository.dart';

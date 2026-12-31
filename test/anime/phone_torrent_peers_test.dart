@@ -7,8 +7,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dtorrent_task_v2/dtorrent_task_v2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:snyby/anime/phone_torrent_engine.dart';
-import 'package:snyby/anime/tracker_announce.dart';
+import 'package:snyby/video/phone_torrent_engine.dart';
+import 'package:snyby/video/tracker_announce.dart';
 
 String _s(String v) => '${utf8.encode(v).length}:$v';
 

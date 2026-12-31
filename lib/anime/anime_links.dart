@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../data/repo/episode_repository.dart';
+import '../video/video_files.dart';
 import 'release_name.dart';
 
 /// The notice shown the first time you add a feed or a link, and at the
@@ -77,7 +78,7 @@ LinkGuess readLink(String input, Iterable<ShowTitles> shows,
       name = uri.path.split('/').last;
     }
     final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
-    kind = ReleaseName.videoExtensions.contains(ext)
+    kind = videoExtensions.contains(ext)
         ? RequestKind.direct
         : RequestKind.torrent;
   } else if (s.toLowerCase().endsWith('.torrent') && exists(s)) {

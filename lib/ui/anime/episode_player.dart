@@ -12,6 +12,7 @@ import 'package:flutter/gestures.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:go_router/go_router.dart';
 import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -19,25 +20,22 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as paths;
 
 import '../../anime/anime_providers.dart';
-import '../../anime/episode_playback.dart';
-import '../../anime/player_item.dart';
-import '../../anime/start_timing.dart';
 import '../../app/theme.dart';
 import '../../core/device_kind.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../providers.dart';
 import '../../second_screen/bridge.dart';
 import '../../second_screen/remote_state.dart';
+import '../../video/player_item.dart';
+import '../../video/start_timing.dart';
+import '../../video/video_files.dart';
+import '../../video/video_playback.dart';
+import '../../video/video_store.dart' show VideoStore;
 import '../window_frame.dart';
-import '../../anime/episode_copy.dart';
 import 'player_menu.dart';
 import 'subtitle_look.dart';
 
 final _log = Logger('anime.player');
-
-/// Device prefs keeping your track choices per show.
-String subPrefKey(int mediaId) => 'anime_sub_$mediaId';
-String audioPrefKey(int mediaId) => 'anime_audio_$mediaId';
 
 /// Plays one episode inside the app, next to the sidebar, or in full
 /// screen over everything (0.7.8; plan 0.7.1, Task 4; spec §6): English
@@ -110,7 +108,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
 
   /// "Episode 3", or "OP1 · Gurenge".
   late final _label = ValueNotifier<String>(switch (widget.item) {
-    EpisodeItem(:final episode) => 'Episode $episode',
+    VideoItem(:final label) => label,
     ThemeVideoItem() => '',
   });
 
@@ -144,23 +142,39 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
   final _firstItemFocus = FocusNode(debugLabel: 'player menu');
   final _pageFocus = FocusNode(debugLabel: 'episode player');
 
-  int get _id => widget.item.mediaId;
-
-  /// The episode played; null for an opening or ending.
-  int? get _episode => switch (widget.item) {
-        EpisodeItem(:final episode) => episode,
+  /// The video played from this device; null for an opening or ending.
+  VideoItem? get _item => switch (widget.item) {
+        final VideoItem v => v,
         ThemeVideoItem() => null,
+      };
+
+  /// What the item's part keeps of its videos, and its folder here.
+  late final VideoStore _store = switch (widget.item) {
+    EpisodeItem() || ThemeVideoItem() => ref.read(animeVideoStoreProvider),
+  };
+  String get _root => switch (widget.item) {
+        EpisodeItem() ||
+        ThemeVideoItem() =>
+          ref.read(servicesProvider).paths.animeRoot,
+      };
+
+  /// The show's title and cover.
+  ProviderListenable<(String, String?)> get _show => switch (widget.item) {
+        EpisodeItem(:final mediaId) ||
+        ThemeVideoItem(:final mediaId) =>
+          animeShowProvider(mediaId)
+              .select((s) => (s.value?.title ?? '', s.value?.coverUrl)),
       };
 
   @override
   void initState() {
     super.initState();
-    final eps = ref.read(episodeRepoProvider);
-    final episode = _episode;
+    final store = _store;
+    final item = _item;
     _saver = PositionSaver(
       save: (p, l, ended) async {
-        if (episode == null) return;
-        await eps.savePosition(_id, episode,
+        if (item == null) return;
+        await store.savePosition(item.video,
             positionMs: p.inMilliseconds,
             durationMs: l.inMilliseconds,
             ended: ended);
@@ -168,8 +182,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     );
     WindowFrame.fullscreen.addListener(_fullscreenChanged);
     ref.listenManual(
-        animeShowProvider(_id)
-            .select((s) => (s.value?.title ?? '', s.value?.coverUrl)),
+        _show,
         (_, s) {
           _title.value = s.$1;
           _coverUrl = s.$2;
@@ -179,7 +192,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     // Whether music was playing: the start pauses it.
     final music = ref.read(playerProvider).state.playing;
     _timing = StartTiming(
-        log: (l) => _log.info('${_episode == null ? 'theme' : 'episode'} '
+        log: (l) => _log.info('${_item?.what ?? 'theme'} '
             'start${music ? ' (music was playing)' : ''}: $l'));
     unawaited(_openSafely());
   }
@@ -244,7 +257,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       if (p != null) unawaited(p.dispose());
       setState(() {
         _video = null;
-        _error = 'This ${_episode == null ? 'video' : 'episode'} '
+        _error = 'This ${_item?.what ?? 'video'} '
             'couldn’t be played.\n$e';
       });
     }
@@ -256,16 +269,16 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       return;
     }
     switch (widget.item) {
-      case EpisodeItem(:final episode):
-        await _openEpisode(episode);
-      case ThemeVideoItem(:final themeId):
-        await _openTheme(themeId);
+      case final VideoItem item:
+        await _openVideo(item);
+      case ThemeVideoItem(:final mediaId, :final themeId):
+        await _openTheme(mediaId, themeId);
     }
   }
 
   /// An opening or ending, streamed from AnimeThemes.
-  Future<void> _openTheme(int themeId) async {
-    final themes = await ref.read(animeThemesProvider(_id).future);
+  Future<void> _openTheme(int mediaId, int themeId) async {
+    final themes = await ref.read(animeThemesProvider(mediaId).future);
     _timing?.mark('list');
     if (!mounted) return;
     final theme = themes.where((t) => t.id == themeId).firstOrNull;
@@ -377,33 +390,33 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       }));
   }
 
-  Future<void> _openEpisode(int episode) async {
-    final eps = ref.read(episodeRepoProvider);
-    final row = await eps.fileHere(_id, episode);
-    final path = row == null
-        ? null
-        : episodeFileHere(ref.read(servicesProvider).paths.animeRoot, row);
+  /// This device's file of [item], if it is still there.
+  Future<String?> _fileOf(VideoItem item) async {
+    final f = await _store.fileHere(item.video);
+    return f == null || !mounted ? null : fileOnDisk(_root, f);
+  }
+
+  Future<void> _openVideo(VideoItem item) async {
+    final path = await _fileOf(item);
     if (!mounted) return;
     if (path == null) {
       setState(() =>
-          _error = 'This episode isn’t on ${DeviceKind.here} any more.');
+          _error = 'This ${item.what} isn’t on ${DeviceKind.here} any more.');
       return;
     }
     // Starting an episode pauses the music (spec §6).
     final music = ref.read(playerProvider);
     if (music.state.playing) unawaited(music.pause());
 
-    final last = await eps.position(_id, episode);
+    final last = await _store.position(item.video);
     final repo = ref.read(repoProvider);
-    final subChoice = TrackChoice.decode(await repo.pref(subPrefKey(_id)));
-    final audioChoice = TrackChoice.decode(await repo.pref(audioPrefKey(_id)));
+    final subChoice = TrackChoice.decode(await repo.pref(item.subtitlePref));
+    final audioChoice = TrackChoice.decode(await repo.pref(item.audioPref));
     _look = SubtitleLook.decode(await repo.pref(subtitleLookKey));
     _subtitles = _look.configuration();
-    final next = await eps.fileHere(_id, episode + 1);
     // Found the same way as this one, after a folder move too.
-    _hasNext = next != null &&
-        episodeFileHere(ref.read(servicesProvider).paths.animeRoot, next) !=
-            null;
+    final next = item.next;
+    _hasNext = next != null && await _fileOf(next) != null;
     if (!mounted) return;
     _timing?.mark('settings');
     final player = await _startPlayer(episodeMpvOptions);
@@ -504,9 +517,9 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     if (_closing) return;
     _closing = true;
     final len = _player?.state.duration ?? Duration.zero;
-    final episode = _episode;
-    if (episode != null && len > Duration.zero) {
-      await ref.read(episodeRepoProvider).savePosition(_id, episode,
+    final item = _item;
+    if (item != null && len > Duration.zero) {
+      await _store.savePosition(item.video,
           positionMs: len.inMilliseconds,
           durationMs: len.inMilliseconds,
           ended: true);
@@ -551,18 +564,20 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
     await _player?.setSubtitleTrack(t);
     _menuChanged();
     // For an opening, this video only: the episodes keep their choice.
-    if (_episode == null) return;
+    final item = _item;
+    if (item == null) return;
     final c = t.id == 'no'
         ? const TrackChoice(off: true)
         : TrackChoice(language: t.language, title: t.title);
-    await ref.read(repoProvider).setPref(subPrefKey(_id), c.encode());
+    await ref.read(repoProvider).setPref(item.subtitlePref, c.encode());
   }
 
   Future<void> _chooseAudio(mk.AudioTrack t) async {
     await _player?.setAudioTrack(t);
     _menuChanged();
-    if (_episode == null) return;
-    await ref.read(repoProvider).setPref(audioPrefKey(_id),
+    final item = _item;
+    if (item == null) return;
+    await ref.read(repoProvider).setPref(item.audioPref,
         TrackChoice(language: t.language, title: t.title).encode());
   }
 
@@ -792,7 +807,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
       await dir.create(recursive: true);
       final at = p.state.position;
       final name = '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '')} '
-              '${_episode == null ? _label.value.split(' ').first : 'E$_episode'} '
+              '${_item?.shortLabel ?? _label.value.split(' ').first} '
               '${at.inMinutes}m${(at.inSeconds % 60).toString().padLeft(2, '0')}s'
           .trim();
       var file = File(paths.join(dir.path, '$name.png'));
@@ -811,13 +826,13 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
   }
 
   Future<void> _nextEpisode() async {
-    final episode = _episode;
-    if (!_hasNext || _closing || episode == null) return;
+    final next = _item?.next;
+    if (!_hasNext || _closing || next == null) return;
     _closing = true;
     _keepFullscreen = true;
     await _saver.flush();
     if (mounted) {
-      context.pushReplacement(EpisodeItem(_id, episode + 1).route);
+      context.pushReplacement(next.route);
     }
   }
 
@@ -1226,7 +1241,7 @@ class _EpisodePlayerPageState extends ConsumerState<EpisodePlayerPage>
           leadingIcon: const Icon(Icons.skip_next_outlined, size: 18),
           shortcut: const SingleActivator(LogicalKeyboardKey.keyN),
           onPressed: () => unawaited(_nextEpisode()),
-          child: Text('Episode ${(_episode ?? 0) + 1}'),
+          child: Text(_item?.next?.label ?? ''),
         ),
       MenuItemButton(
         leadingIcon:
