@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snyby/anime/anilist.dart';
+import 'package:snyby/core/device_kind.dart';
 import 'package:snyby/data/repo/anime_repository.dart';
 
 import '../anime/anilist_test.dart' show FakeTransport, ok;
@@ -28,15 +29,19 @@ void main() {
     }
   }
 
-  for (final (name, size) in [
-    ('PC', const Size(1280, 900)),
-    ('phone', const Size(390, 844)),
-    ('AYN Thor', const Size(731, 411)),
+  for (final (name, size, os) in [
+    ('PC', const Size(1280, 900), DeviceOs.windows),
+    ('phone', const Size(390, 844), DeviceOs.android),
+    ('AYN Thor', const Size(731, 411), DeviceOs.android),
   ]) {
     testWidgets('finds shows on the list and any other, and opens one ($name)',
         (tester) async {
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      DeviceKind.debugOs = os;
+      addTearDown(() => DeviceKind.debugOs = null);
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final (s, _) = (await tester.runAsync(buildTestServices))!;
       final anime = AnimeRepository(s.repo);
       await tester.runAsync(() async => anime.saveWatching(
