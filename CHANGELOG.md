@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.9 — 31 December 2026
+- Android (phones, AYN Thor): song downloads, episodes and syncs go on when you leave SnyBy or turn the screen off. A quiet notification says what is running.
+- In the background, episodes need Wi-Fi and wait for it to come back. A download that has not moved for 15 minutes ends there and goes on the next time you open SnyBy.
+
 ## 0.9.8 — 28 December 2026
 - PC: a song that can't be read (damaged, empty, or on a disk with errors) is no longer tried again at every start. Settings › Library lists these files, with Try again.
 - Quitting stops the download and anime helpers more reliably, even when a download or a sync is slow to end.
