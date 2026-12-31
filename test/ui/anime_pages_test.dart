@@ -187,6 +187,55 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  testWidgets('its sections fold, and stay so on the other shows',
+      (tester) async {
+    final (s, _) = (await tester.runAsync(buildTestServices))!;
+    await tester.runAsync(() async {
+      final a = AnimeRepository(s.repo);
+      await a.setUserName('kaito');
+      await a.saveWatching(
+          await AniListClient(transport: FakeTransport([ok(_watching)]))
+              .watching('kaito'));
+    });
+    Future<void> settle() async {
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openShow(String title) async {
+      await tester.pumpWidget(const SizedBox());
+      await pumpAnime(tester, s, answers: [ok(_watching)]);
+      await settle();
+      await tester.tap(find.text(title));
+      await settle();
+    }
+
+    await openShow('Tidewater Signal');
+    expect(find.text('Ep 1'), findsOneWidget);
+    await tester.tap(find.text('Episodes'));
+    await settle();
+    expect(find.text('Ep 1'), findsNothing);
+    // The other section is still open, until it is folded too.
+    expect(find.text('Add a link'), findsOneWidget);
+    await tester.ensureVisible(find.text('Getting episodes'));
+    await tester.tap(find.text('Getting episodes'));
+    await settle();
+    expect(find.text('Add a link'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // SnyBy opened again, on another show.
+    await openShow('Garasu no Niwa');
+    expect(find.text('Episodes'), findsOneWidget);
+    expect(find.text('Ep 1'), findsNothing);
+    expect(find.text('Add a link'), findsNothing);
+    await tester.tap(find.text('Episodes'));
+    await settle();
+    expect(find.text('Ep 1'), findsOneWidget);
+    await disposeTestServices(tester, s);
+  });
+
   testWidgets('a show that isn\'t there says so, with the way back',
       (tester) async {
     final (s, _) = (await tester.runAsync(buildTestServices))!;

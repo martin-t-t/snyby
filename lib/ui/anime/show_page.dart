@@ -18,6 +18,7 @@ import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
 import '../../data/repo/episode_repository.dart';
 import '../../providers.dart';
+import '../widgets/fold_title.dart';
 import '../widgets/track_list.dart' show formatDuration;
 import '../widgets/uv_widgets.dart';
 import 'add_link.dart';
@@ -89,6 +90,11 @@ class AnimeShowPage extends ConsumerWidget {
     );
   }
 }
+
+/// The sections of a show's page that fold, the same for every show.
+const _batchesSection = 'anime_batches';
+const _episodesSection = 'anime_episodes';
+const _gettingSection = 'anime_getting';
 
 /// Each show's nyaa.si releases, kept while SnyBy runs (searched again
 /// after half an hour).
@@ -205,6 +211,8 @@ class _ShowState extends ConsumerState<_Show> {
       offers: ref.watch(feedOffersProvider).value?[id] ?? const [],
     );
     final windows = Platform.isWindows;
+    final episodesOpen = FoldTitle.isOpen(ref, _episodesSection);
+    final gettingOpen = FoldTitle.isOpen(ref, _gettingSection);
     return ListView(padding: pagePadding(context), children: [
       Align(
           alignment: Alignment.centerLeft,
@@ -239,13 +247,20 @@ class _ShowState extends ConsumerState<_Show> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_browser.batches.isNotEmpty) ...[
+                _Batches(show: show, batches: _browser.batches),
+                const SizedBox(height: 20),
+              ],
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 16,
                 runSpacing: 4,
                 children: [
-                  const SectionTitle('Episodes'),
+                  FoldTitle(
+                      section: _episodesSection,
+                      title: const SectionTitle('Episodes'),
+                      count: eps.length),
                   if ((show.aired ?? 0) > 0)
                     _ReleasePicker(
                       browser: _browser,
@@ -254,12 +269,10 @@ class _ShowState extends ConsumerState<_Show> {
                     ),
                 ],
               ),
-              if (_browser.batches.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _Batches(show: show, batches: _browser.batches),
-              ],
               const SizedBox(height: 8),
-              if (eps.isEmpty)
+              if (!episodesOpen)
+                const SizedBox.shrink()
+              else if (eps.isEmpty)
                 const MutedText('No episode has aired yet.')
               else
                 for (final v in eps)
@@ -276,22 +289,26 @@ class _ShowState extends ConsumerState<_Show> {
       ),
       const SizedBox(height: 20),
       UvCard(gap: 6, children: [
-        const SectionTitle('Getting episodes'),
-        MutedText(windows
-            ? 'From nyaa.si (pick a group above the episodes), your feeds, '
-                'your folders and links you add. Nothing downloads until you '
-                'click.'
-            : 'Episodes play on your PC for now. A link you add here is '
-                'downloaded by your PC.'),
-        const SizedBox(height: 6),
-        Wrap(spacing: 10, runSpacing: 8, children: [
-          OutlinedButton.icon(
-            icon: const Icon(Icons.add_link_rounded, size: 18),
-            label: const Text('Add a link'),
-            onPressed: () =>
-                unawaited(showAddLinkDialog(context, ref, mediaId: id)),
-          ),
-        ]),
+        const FoldTitle(
+            section: _gettingSection,
+            title: SectionTitle('Getting episodes')),
+        if (gettingOpen) ...[
+          MutedText(windows
+              ? 'From nyaa.si (pick a group above the episodes), your feeds, '
+                  'your folders and links you add. Nothing downloads until you '
+                  'click.'
+              : 'Episodes play on your PC for now. A link you add here is '
+                  'downloaded by your PC.'),
+          const SizedBox(height: 6),
+          Wrap(spacing: 10, runSpacing: 8, children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add_link_rounded, size: 18),
+              label: const Text('Add a link'),
+              onPressed: () =>
+                  unawaited(showAddLinkDialog(context, ref, mediaId: id)),
+            ),
+          ]),
+        ],
       ]),
       const SizedBox(height: 16),
       const MutedText('Progress comes from AniList: change it there. Click '
@@ -557,10 +574,17 @@ class _Batches extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     const small = TextStyle(fontSize: 12, color: Uv.muted);
+    final open = FoldTitle.isOpen(ref, _batchesSection);
     return UvCard(gap: 2, children: [
-      const Text('Batches on nyaa.si',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      for (final b in batches)
+      FoldTitle(
+        section: _batchesSection,
+        title: const Text('Batches on nyaa.si',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        count: batches.length,
+      ),
+      for (final b in open ? batches : const <BatchRelease>[])
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
@@ -648,7 +672,7 @@ class _ReleasePicker extends StatelessWidget {
                 b.problem ??
                     (b.batches.isEmpty
                         ? 'No release on nyaa.si'
-                        : 'No single-episode release · batches below'),
+                        : 'No single-episode release · batches above'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: b.problem != null
