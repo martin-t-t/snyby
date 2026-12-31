@@ -1,14 +1,8 @@
-import 'dart:io';
-
-import 'package:logging/logging.dart';
-
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
+import '../data/repo/anime_video_store.dart';
 import '../data/repo/episode_repository.dart';
-import 'episode_copy.dart';
-import 'release_name.dart';
-
-final _log = Logger('anime.files');
+import '../video/video_files.dart';
 
 /// One show's episode files on this device (the Downloaded page).
 class ShowFiles {
@@ -57,35 +51,15 @@ List<ShowFiles> groupFilesByShow(
 int totalBytes(Iterable<ShowFiles> shows) =>
     shows.fold<int>(0, (a, s) => a + s.bytes);
 
-/// Deletes [files] from this device's disk and forgets them. A file that
-/// is already gone is only forgotten; one that can't be deleted (in use,
-/// say) stays recorded and is returned.
+/// Deletes [files] from this device's disk and forgets them (see
+/// [deleteVideoFiles]); the ones that stay are returned.
 Future<List<AnimeEpisode>> deleteEpisodeFiles(
   EpisodeRepository eps,
   String animeRoot,
   Iterable<AnimeEpisode> files,
-) async {
-  final failed = <AnimeEpisode>[];
-  for (final f in files) {
-    if (f.deviceId != eps.deviceId) continue;
-    // On the iPhone the recorded path may be stale: look again.
-    final path = episodeFileHere(animeRoot, f);
-    if (path != null && !isVideoPath(path)) {
-      // Never a file other than a video, whatever the row says.
-      _log.warning('not deleting $path: not a video');
-      failed.add(f);
-      continue;
-    }
-    if (path != null) {
-      try {
-        await File(path).delete();
-      } on FileSystemException catch (e) {
-        _log.warning('could not delete $path', e);
-        failed.add(f);
-        continue;
-      }
-    }
-    await eps.removeEpisodeFile(f.mediaId, f.episode);
-  }
-  return failed;
-}
+) async =>
+    [
+      for (final f in await deleteVideoFiles(AnimeVideoStore(eps), animeRoot,
+          [for (final f in files) AnimeFile(f)]))
+        f.row
+    ];

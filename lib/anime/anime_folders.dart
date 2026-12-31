@@ -1,20 +1,14 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
+import '../data/repo/anime_video_store.dart';
 import '../data/repo/episode_repository.dart';
-import '../data/repo/library_repository.dart';
+import '../video/video_folders.dart';
 import 'release_name.dart';
 
-/// A video file found in a folder.
-class FoundFile {
-  const FoundFile(this.path, this.size);
-  final String path;
-  final int size;
-}
+export '../video/video_folders.dart'
+    show FoundFile, ListVideos, listVideosOnDisk;
 
 /// A file matched to a show's episode.
 class FolderMatch {
@@ -33,87 +27,35 @@ class FolderScan {
   final List<FoundFile> unmatched;
 }
 
-/// Lists the video files under a folder; tests give their own.
-typedef ListVideos = Future<List<FoundFile>> Function(String folder);
-
-Future<List<FoundFile>> listVideosOnDisk(String folder) async {
-  final dir = Directory(folder);
-  if (!await dir.exists()) return const [];
-  final out = <FoundFile>[];
-  await for (final e in dir.list(recursive: true, followLinks: false)
-      .handleError((Object _) {})) {
-    if (e is! File) continue;
-    final ext = p.extension(e.path).replaceFirst('.', '').toLowerCase();
-    if (!ReleaseName.videoExtensions.contains(ext)) continue;
-    try {
-      out.add(FoundFile(e.path, await e.length()));
-    } on FileSystemException {
-      // Gone or locked: left out of this scan.
-    }
-  }
-  return out;
-}
-
-/// Episodes from folders you already have (plan 0.7.1, Task 5; spec §5.4).
-/// The folders are this device's own (a device pref); files are referenced
-/// where they are, never copied.
-class AnimeFolders {
-  AnimeFolders(this.repo, this.episodes, {ListVideos? list})
-      : _list = list ?? listVideosOnDisk;
-
-  final LibraryRepository repo;
-  final EpisodeRepository episodes;
-  final ListVideos _list;
+/// Anime's folders: files matched to the shows on your list.
+class AnimeFolders extends VideoFolders {
+  AnimeFolders(EpisodeRepository episodes, {super.list})
+      : super(AnimeVideoStore(episodes),
+            foldersPref: foldersKey, matchesPref: matchesKey);
 
   static const foldersKey = 'anime_folders';
 
   /// Files you matched by hand: path → "mediaId|episode".
   static const matchesKey = 'anime_folder_matches';
 
-  Future<List<String>> folders() async => _decodeList(await repo.pref(foldersKey));
-
-  Future<void> addFolder(String folder) async {
-    final l = await folders();
-    if (l.any((f) => p.equals(f, folder))) return;
-    await repo.setPref(foldersKey, jsonEncode([...l, folder]));
-  }
-
-  Future<void> removeFolder(String folder) async {
-    final l = [for (final f in await folders()) if (!p.equals(f, folder)) f];
-    await repo.setPref(foldersKey, jsonEncode(l));
-  }
-
-  Future<Map<String, String>> _byHand() async {
-    final s = await repo.pref(matchesKey);
-    if (s == null || s.isEmpty) return {};
-    try {
-      return {
-        for (final e in (jsonDecode(s) as Map<String, dynamic>).entries)
-          e.key: e.value as String
-      };
-    } on Object {
-      return {};
-    }
-  }
-
   /// Matches a file yourself; it is kept for the next scans.
-  Future<void> matchByHand(String path, int mediaId, int episode) async {
-    final m = await _byHand()..[path] = '$mediaId|$episode';
-    await repo.setPref(matchesKey, jsonEncode(m));
-  }
-
-  static List<String> _decodeList(String? s) {
-    if (s == null || s.isEmpty) return const [];
-    try {
-      return [for (final x in jsonDecode(s) as List<dynamic>) x as String];
-    } on Object {
-      return const [];
-    }
-  }
+  Future<void> matchByHand(String path, int mediaId, int episode) =>
+      rememberMatch(path, animeRef(mediaId, episode));
 
   /// Reads the folders and matches each video file to a show on your list.
   /// A file whose name has no show in it is tried with its folder's name.
-  Future<FolderScan> scan(List<AnimeShow> shows) async {
+  Future<FolderScan> scan(List<AnimeShow> shows) async =>
+      _view(await _scan(shows));
+
+  /// Scans, records what matched, and forgets folder files that are gone
+  /// or no longer in a folder. Returns the scan.
+  Future<FolderScan> rescan(List<AnimeShow> shows) async {
+    final scan = await _scan(shows);
+    await record(scan);
+    return _view(scan);
+  }
+
+  Future<VideoScan> _scan(List<AnimeShow> shows) {
     final titles = [
       for (final s in shows)
         ShowTitles(s.mediaId, [
@@ -123,33 +65,20 @@ class AnimeFolders {
           ...s.synonymList,
         ])
     ];
-    final byHand = await _byHand();
-    final matched = <FolderMatch>[];
-    final unmatched = <FoundFile>[];
-    final seen = <String>{};
-    for (final folder in await folders()) {
-      for (final f in await _list(folder)) {
-        if (!seen.add(p.normalize(f.path))) continue;
-        final hand = byHand[f.path];
-        if (hand != null) {
-          final parts = hand.split('|');
-          final id = int.tryParse(parts.first);
-          final ep = parts.length > 1 ? int.tryParse(parts[1]) : null;
-          if (id != null && ep != null) {
-            matched.add(FolderMatch(f, id, ep, byHand: true));
-            continue;
-          }
-        }
-        final m = _match(f.path, titles);
-        if (m == null) {
-          unmatched.add(f);
-        } else {
-          matched.add(FolderMatch(f, m.$1, m.$2));
-        }
-      }
-    }
-    return FolderScan(matched: matched, unmatched: unmatched);
+    return scanWith((path) {
+      final m = _match(path, titles);
+      return m == null ? null : animeRef(m.$1, m.$2);
+    });
   }
+
+  static FolderScan _view(VideoScan s) => FolderScan(
+        matched: [
+          for (final m in s.matched)
+            FolderMatch(m.file, int.parse(m.ref.showId), m.ref.number,
+                byHand: m.byHand)
+        ],
+        unmatched: s.unmatched,
+      );
 
   /// A folder named for a season: "Season 2", "S02".
   static final _seasonDir =
@@ -182,37 +111,5 @@ class AnimeFolders {
       }
     }
     return id == null ? null : (id, ep);
-  }
-
-  /// Scans, records what matched, and forgets folder files that are gone
-  /// or no longer in a folder. Returns the scan.
-  Future<FolderScan> rescan(List<AnimeShow> shows) async {
-    final scan = await this.scan(shows);
-    final keep = <String>{};
-    for (final m in scan.matched) {
-      keep.add(EpisodeRepository.episodeId(
-          episodes.deviceId, m.mediaId, m.episode));
-      final old = await episodes.fileHere(m.mediaId, m.episode);
-      // A download or link already there stays; a folder file is updated.
-      if (old != null &&
-          (old.source != EpisodeSource.folder.name ||
-              (old.path == m.file.path && old.size == m.file.size))) {
-        continue;
-      }
-      await episodes.addEpisodeFile(
-        mediaId: m.mediaId,
-        episode: m.episode,
-        path: m.file.path,
-        size: m.file.size,
-        source: EpisodeSource.folder,
-        releaseName: p.basename(m.file.path),
-      );
-    }
-    for (final f in await episodes.filesHere(source: EpisodeSource.folder)) {
-      if (!keep.contains(f.id)) {
-        await episodes.removeEpisodeFile(f.mediaId, f.episode);
-      }
-    }
-    return scan;
   }
 }

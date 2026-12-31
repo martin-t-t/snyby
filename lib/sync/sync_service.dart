@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 
-import '../anime/release_name.dart';
 import '../core/hlc.dart';
 import '../data/db/database.dart';
 import '../data/db/tables.dart';
@@ -12,6 +11,7 @@ import '../data/repo/library_repository.dart';
 import '../data/repo/peer_repository.dart';
 import '../library/content_store.dart';
 import '../library/device_library.dart';
+import '../video/video_files.dart' show isVideoPath;
 import 'change_codec.dart';
 import 'clock_repair.dart';
 import 'credentials.dart';

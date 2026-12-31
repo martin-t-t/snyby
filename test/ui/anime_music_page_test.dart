@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/anime/anime_providers.dart';
 import 'package:snyby/anime/anime_themes.dart';
-import 'package:snyby/anime/player_item.dart';
+import 'package:snyby/video/player_item.dart';
 import 'package:snyby/app/part.dart';
 import 'package:snyby/catalog/ytmusic.dart';
 import 'package:snyby/core/device_kind.dart';

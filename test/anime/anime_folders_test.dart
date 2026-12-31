@@ -42,7 +42,7 @@ void main() {
       _show(3, 'Kami no Tsuki-bu', synonyms: ['PMC']),
     ]);
     disk = {};
-    folders = AnimeFolders(repo, eps, list: (f) async => disk[f] ?? const []);
+    folders = AnimeFolders(eps, list: (f) async => disk[f] ?? const []);
   });
   tearDown(() => db.close());
 
