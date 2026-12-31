@@ -78,9 +78,10 @@ void main() {
   });
 
   testWidgets('what is not a picture is not kept', (tester) async {
-    final kept = open();
-    // Outside the test's own clock: reading and saving are real.
+    // Outside the test's own clock, KeptPictures too: a future made inside
+    // it only moves on when the test pumps.
     final error = await tester.runAsync(() {
+      final kept = open();
       final failed = Completer<Object>();
       KeptImage('https://a.test/1', kept)
           .resolve(ImageConfiguration.empty)
