@@ -7,7 +7,6 @@ import 'package:snyby/data/repo/anime_video_store.dart';
 import 'package:snyby/data/repo/episode_repository.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/video/player_item.dart';
-import 'package:snyby/video/video_store.dart';
 
 void main() {
   test('the engine knows no part: nothing in lib/video imports one', () {

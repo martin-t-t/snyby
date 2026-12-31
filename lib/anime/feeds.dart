@@ -120,7 +120,7 @@ class FeedService extends VideoFeeds<int, FeedOffer> {
       Set<VideoRef> have) async {
     final shows = await anime.watchWatching().first;
     final pairs = {for (final v in have) (int.parse(v.showId), v.number)};
-    return (feed, items) => matchItems(
+    return (VideoFeed feed, List<FeedItem> items) => matchItems(
         feedId: feed.id,
         feedName: feed.name,
         items: items,
