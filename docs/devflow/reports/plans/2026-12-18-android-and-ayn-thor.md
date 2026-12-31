@@ -185,6 +185,12 @@ ends. Swiping SnyBy away stops the downloads; they go on at the next start.
 `DeviceLibrary`, the matching (tags plus duration), "already on this phone" in sync and the
 playback cache stay as they are. Their tests run on the fake.
 
+**Done (2026-12-31), with these choices:** `MediaLibrary.kt`, on the iPhone's channel
+(`SystemMusicLibrary` in Dart serves both). A song's id is `<row>-<size>-<modified>`, so a
+renumbered MediaStore never gives another song. Android 12 and older use
+`READ_EXTERNAL_STORAGE`. Access is asked at the first music sync that has songs to download,
+only while SnyBy is on screen. Copies keep their own format.
+
 ## Task 7 — Episodes and the player on Android
 
 - `episode_player.dart`: Android plays episodes, with the touch controls and safe-area insets of

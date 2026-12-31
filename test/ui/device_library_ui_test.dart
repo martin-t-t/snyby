@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snyby/app/services.dart';
+import 'package:snyby/core/device_kind.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/library/device_library.dart';
@@ -28,6 +29,8 @@ Future<void> _settle(WidgetTester tester) async {
 
 void main() {
   late FakeDeviceMusicLibrary music;
+  setUp(() => DeviceKind.debugOs = DeviceOs.ios);
+  tearDown(() => DeviceKind.debugOs = null);
 
   Future<(AppServices, DeviceLibrary, FakeSync)> build(WidgetTester tester,
       {List<String> titles = const []}) async {
@@ -91,6 +94,22 @@ void main() {
             home: Scaffold(body: DeviceLibrarySettings(library: lib)))));
     await _settle(tester);
     expect(find.textContaining('Media & Apple Music'), findsOneWidget);
+    await close(tester, s, sync);
+  });
+
+  testWidgets('Settings on Android: its own words, and its own hint',
+      (tester) async {
+    DeviceKind.debugOs = DeviceOs.android;
+    final (s, lib, sync) = await build(tester);
+    music.access = MusicAccess.denied;
+    await tester.pumpWidget(scoped(
+        s,
+        MaterialApp(
+            home: Scaffold(body: DeviceLibrarySettings(library: lib)))));
+    await _settle(tester);
+    expect(find.text('Use songs already on this device'), findsOneWidget);
+    expect(find.textContaining('Apps › SnyBy › Permissions'), findsOneWidget);
+    expect(find.textContaining('Apple'), findsNothing);
     await close(tester, s, sync);
   });
 

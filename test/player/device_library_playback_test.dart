@@ -136,6 +136,35 @@ void main() {
     expect(music.exported, [id(0)]);
   });
 
+  test('Android: a copy keeps its own format, found again as such', () async {
+    await db.into(db.deviceLibraryMatches).insert(
+        DeviceLibraryMatchesCompanion.insert(
+            trackId: (await repo.createTrack(NewTrack(
+                    contentHash: hashOf(0),
+                    title: 'Song 0',
+                    fileExt: 'mp3',
+                    fileSize: 1000)))
+                .id,
+            contentHash: hashOf(0),
+            persistentId: const Value('7-2000-1700000000'),
+            fileExt: const Value('mp3'),
+            matchedAt: 0));
+    music.songList = [
+      const DeviceSong(persistentId: '7-2000-1700000000', title: 'Song 0'),
+    ];
+    music.formats['7-2000-1700000000'] = 'flac';
+    DeviceLibraryPlayback android() => DeviceLibraryPlayback(
+        library: lib, cacheDir: cacheDir(), maxBytes: 12, ownFormat: true);
+
+    // Not copied yet: the track's own format is the best guess.
+    expect(await android().batchResolver(noFiles)([hashOf(0)]),
+        {hashOf(0): p.join(cacheDir(), '7-2000-1700000000.mp3')});
+    final path = await android().resolver(noFile)(hashOf(0));
+    expect(p.basename(path!), '7-2000-1700000000.flac');
+    expect(await android().resolver(noFile)(hashOf(0)), path);
+    expect(music.exported, hasLength(1));
+  });
+
   test("the device's own file comes first", () async {
     await matched(0);
     final resolve = playback.resolver((h) async => '/own/$h.mp3');

@@ -4,23 +4,25 @@ import 'package:flutter/services.dart';
 
 import 'song_matcher.dart';
 
-/// Whether SnyBy may read the iPhone's Music library.
+/// Whether SnyBy may read the music on this device.
 enum MusicAccess {
   /// Not asked yet.
   unknown,
   allowed,
 
-  /// Refused, or restricted (Screen Time): asked again only from Settings.
+  /// Refused, or restricted (Screen Time): allowed only from the system's
+  /// settings.
   denied,
 
-  /// No such library here (not an iPhone).
+  /// No such library here (a PC).
   unavailable,
 }
 
-/// The iPhone's own Music library (`ios/Runner/AppDelegate.swift`,
-/// `MediaLibraryChannel`): only songs stored on the iPhone without DRM
+/// The device's own music. iPhone: its Music library
+/// (`ios/Runner/AppDelegate.swift`, `MediaLibraryChannel`): only songs stored on the iPhone without DRM
 /// (synced from Finder or iTunes, DRM-free purchases). Apple Music and
-/// cloud songs are never listed nor read.
+/// cloud songs are never listed nor read. Android: the songs of its music
+/// folders (`MediaLibrary.kt`, MediaStore), protected ones left out.
 abstract class DeviceMusicLibrary {
   Future<MusicAccess> status();
 
@@ -37,16 +39,19 @@ abstract class DeviceMusicLibrary {
   /// Copies the song [persistentId] next to [destPath] (`.m4a`), as it is
   /// when possible: [destPath] itself, or the same name with the extension
   /// of the container its audio fits in (`.mov` for an MP3). Returns the
-  /// path written. Throws when it is gone or cannot be read.
+  /// path written. Android: always the song's file as it is, with its own
+  /// extension. Throws when it is gone or cannot be read.
   Future<String> export(String persistentId, String destPath);
 
   /// The artwork of the song [persistentId] (JPEG, at most [maxSize] px on
   /// its longer side), or null when it has none or is gone.
   Future<Uint8List?> artwork(String persistentId, {int maxSize = 512});
 
-  /// The iPhone's library on iOS; nothing elsewhere.
+  /// The phone's library on iOS and Android; nothing elsewhere.
   static DeviceMusicLibrary forPlatform() =>
-      Platform.isIOS ? IosMusicLibrary() : const NoDeviceMusicLibrary();
+      Platform.isIOS || Platform.isAndroid
+          ? SystemMusicLibrary()
+          : const NoDeviceMusicLibrary();
 }
 
 /// No Music library (Windows, tests).
@@ -69,8 +74,8 @@ class NoDeviceMusicLibrary implements DeviceMusicLibrary {
       null;
 }
 
-/// `snyby/media_library` (iOS, `MPMediaLibrary`).
-class IosMusicLibrary implements DeviceMusicLibrary {
+/// `snyby/media_library` (iOS: `MPMediaLibrary`; Android: MediaStore).
+class SystemMusicLibrary implements DeviceMusicLibrary {
   static const _channel = MethodChannel('snyby/media_library');
 
   static MusicAccess _access(String? s) => switch (s) {

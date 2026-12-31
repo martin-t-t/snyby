@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/device_kind.dart';
 import '../../data/db/database.dart';
 import '../../library/missing_covers.dart';
 import '../library/missing_cover_settings.dart'
@@ -108,7 +109,7 @@ class _CoverPickerSheetState extends ConsumerState<CoverPickerSheet> {
                 const SizedBox(height: 4),
                 MutedText(
                     library
-                        ? 'From the Music library, YouTube Music and '
+                        ? 'From ${DeviceKind.ownMusic}, YouTube Music and '
                             'MusicBrainz. For the whole album, on this '
                             'device only; files are not changed.'
                         : 'From YouTube Music and MusicBrainz. For the '

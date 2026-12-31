@@ -8,7 +8,7 @@ import 'song_matcher.dart';
 
 final _log = Logger('device_library');
 
-/// "Use songs already on this iPhone" (a device pref): on unless turned off.
+/// "Use songs already on this iPhone" (or "this device", Android) (a device pref): on unless turned off.
 const kUseDeviceLibraryKey = 'use_device_library';
 
 /// What one [DeviceLibrary.reconcile] did.
@@ -24,8 +24,8 @@ class DeviceLibraryRun {
       'DeviceLibraryRun(matched: $matched, dropped: $dropped)';
 }
 
-/// iPhone only: a track this device has no file of, whose song is already
-/// in the iPhone's own Music library, plays from there instead of being
+/// Phones only: a track this device has no file of, whose song is already
+/// in the phone's own music ([DeviceMusicLibrary]), plays from there instead of being
 /// downloaded. The match is this device's alone
 /// ([DeviceLibraryMatches]: never in the change log, never synced, never
 /// served to a peer, see `FileSync` and `PeerServer`); the track, its
@@ -110,7 +110,7 @@ class DeviceLibrary {
       return run;
     }
     final live = await _live();
-    final unmatched = await _unmatched();
+    var unmatched = await _unmatched();
     // Nothing to check nor to find: the Music library is not read (nor
     // asked for).
     if (live.isEmpty && unmatched.isEmpty) return run;
@@ -131,6 +131,9 @@ class DeviceLibrary {
       run.dropped += await (db.delete(_m)
             ..where((m) => m.trackId.isIn(gone) & m.neverMatch.equals(false)))
           .go();
+      // The same song may be there under another id (Android: its file
+      // was tagged again or moved): found again now, not downloaded.
+      unmatched = await _unmatched();
     }
     final now = _now();
     final found = [

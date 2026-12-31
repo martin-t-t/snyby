@@ -3,14 +3,15 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/device_kind.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../../sync/sync_service.dart';
 import '../widgets/uv_widgets.dart';
 
-/// Sync page (iPhone): how many songs play from the iPhone's own Music
-/// library instead of being downloaded, and the list of them.
+/// Sync page (phones): how many songs play from the phone's own music
+/// instead of being downloaded, and the list of them.
 class DeviceLibraryCard extends StatelessWidget {
   const DeviceLibraryCard({super.key, required this.count});
 
@@ -19,9 +20,9 @@ class DeviceLibraryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => UvCard(gap: 4, children: [
         CardRow(
-          label: '${plural(count, 'song')} already on this iPhone',
-          sub: 'They play from your Music library, so they are not '
-              'downloaded.',
+          label: '${plural(count, 'song')} already on ${DeviceKind.here}',
+          sub: 'They play from ${DeviceKind.isAndroid ? 'its own music' : 'your Music library'}, '
+              'so they are not downloaded.',
           trailing: const Icon(Icons.chevron_right_rounded, color: Uv.muted),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => const DeviceLibrarySongsPage())),
@@ -29,7 +30,7 @@ class DeviceLibraryCard extends StatelessWidget {
       ]);
 }
 
-/// The songs that play from the iPhone's Music library, each with
+/// The songs that play from the phone's own music, each with
 /// "Download anyway".
 class DeviceLibrarySongsPage extends ConsumerWidget {
   const DeviceLibrarySongsPage({super.key});
@@ -38,7 +39,7 @@ class DeviceLibrarySongsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tracks = ref.watch(deviceLibraryTracksProvider).value ?? const [];
     return Scaffold(
-      appBar: AppBar(title: const Text('Already on this iPhone')),
+      appBar: AppBar(title: Text('Already on ${DeviceKind.here}')),
       body: tracks.isEmpty
           ? const Center(child: MutedText('No songs'))
           : ListView.builder(

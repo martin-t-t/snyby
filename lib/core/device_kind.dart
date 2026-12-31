@@ -42,6 +42,10 @@ abstract final class DeviceKind {
   /// "this iPhone", "this device" or "this PC".
   static String get here => 'this $noun';
 
+  /// The music on this device that is not SnyBy's, as its owner knows it.
+  static String get ownMusic =>
+      isAndroid ? 'the music on this device' : 'the Music library';
+
   /// When a phone downloads by itself: Android goes on in the background.
   static String get downloadsWhen =>
       isAndroid ? 'even when you leave SnyBy' : 'while SnyBy is open';
