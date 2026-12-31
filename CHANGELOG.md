@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.13 — 31 December 2026
+- Anime: a new Search button finds any anime, on your AniList list or not, by its English, romaji or Japanese title. A show that isn't on your list opens like the others, with its episodes and music. AniList isn't told.
+- Anime › Downloads shows the right title for shows that aren't on your list any more.
+
 ## 0.9.12 — 31 December 2026
 - Android (phones, AYN Thor): songs of your library that are already in the device's own music folders play from there instead of being downloaded again. SnyBy asks to read your music at the first music sync that needs it, and never changes those files. Settings › Library turns it off.
 - Android: SnyBy no longer forgets to ask about notifications when another question is on screen.
