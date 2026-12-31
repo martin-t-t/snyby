@@ -45,8 +45,9 @@ void main() {
     addTearDown(tester.view.reset);
     final bytes = (await tester.runAsync(_cover))!;
 
-    /// How far neighbouring lines of the picture on screen are apart.
-    Future<double> contrast(ImageProvider<Object> image) async {
+    /// How crisp the picture on screen is: the steps between neighbouring
+    /// rows, squared, as a blurred edge is several smaller steps.
+    Future<double> crispness(ImageProvider<Object> image) async {
       final key = GlobalKey();
       await tester.pumpWidget(RepaintBoundary(
           key: key,
@@ -63,16 +64,16 @@ void main() {
       }))!;
       var sum = 0;
       for (var y = 10; y < 128; y++) {
-        sum += (data.getUint8((y * 92 + 46) * 4) -
-                data.getUint8(((y - 1) * 92 + 46) * 4))
-            .abs();
+        final step = data.getUint8((y * 92 + 46) * 4) -
+            data.getUint8(((y - 1) * 92 + 46) * 4);
+        sum += step * step;
       }
       return sum / 118;
     }
 
     final before =
-        await contrast(ResizeImage(MemoryImage(bytes), width: 92));
-    final after = await contrast(
+        await crispness(ResizeImage(MemoryImage(bytes), width: 92));
+    final after = await crispness(
         FillImage(MemoryImage(bytes), width: 92, height: 138));
     printOnFailure('cacheWidth $before, FillImage $after');
     expect(after, greaterThan(before * 1.1));
