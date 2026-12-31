@@ -13,7 +13,6 @@ import '../../anime/episode_views.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
-import '../../providers.dart';
 import '../ink/motion.dart';
 import '../ink/page_header.dart';
 import '../widgets/uv_widgets.dart';

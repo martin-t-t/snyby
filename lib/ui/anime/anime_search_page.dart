@@ -89,6 +89,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     final pad = pagePadding(context);
     final all = ref.watch(allShowsProvider).value ?? const <int, AnimeShow>{};
     final query = _text.text.trim();
+    // Watched here, not while the list is laid out.
+    final found = query.length < _shortest || _asked.length < _shortest
+        ? null
+        : ref.watch(animeSearchProvider(_asked));
     return Scaffold(
       body: LayoutBuilder(builder: (context, c) {
         final width = c.maxWidth - pad.horizontal;
@@ -100,7 +104,7 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
               if (query.isEmpty)
                 ..._before(all, width)
               else
-                ..._results(all, query, width),
+                ..._results(all, query, found, width),
             ]),
           ),
         ]);
@@ -167,8 +171,8 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     ];
   }
 
-  List<Widget> _results(
-      Map<int, AnimeShow> all, String query, double width) {
+  List<Widget> _results(Map<int, AnimeShow> all, String query,
+      AsyncValue<List<AniListEntry>>? asked, double width) {
     final mine = [
       for (final s in all.values)
         if (s.onList && titleHas(s, query)) s,
@@ -181,10 +185,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
       ],
       if (query.length >= _shortest) ...[
         _title('On AniList'),
-        if (_asked.length < _shortest)
+        if (asked == null)
           _box(const MutedText('Searching…'))
         else
-          ref.watch(animeSearchProvider(_asked)).when(
+          asked.when(
                 loading: () => _box(const MutedText('Searching…')),
                 error: (_, _) => _unreachable(all, query, width),
                 data: (found) {
