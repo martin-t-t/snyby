@@ -3,6 +3,13 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.11 — 31 December 2026
+- Even volume: quiet and loud songs play at about the same level. The PC measures your songs once, in the background, and sync brings the result to your other devices. On by default, in Settings › Sound.
+- Three automatic playlists, first in Library › Playlists: Most played this month, Not heard in 6 months, and Added recently.
+- Equalizer: presets no longer make songs much quieter than they should.
+- Crossfade: the volume no longer dips in the middle of a fade.
+- The first music sync after this update takes longer than usual, once.
+
 ## 0.9.10 — 31 December 2026
 - Anime: openings and endings show again on every show's Music page. AnimeThemes, where they come from, had changed how it is asked.
 
