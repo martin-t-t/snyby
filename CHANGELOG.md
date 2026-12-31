@@ -3,6 +3,14 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.15 — 31 December 2026
+- Anime: covers are sharp. They were made a little too small, then stretched.
+- Anime: covers stay on this device once you have seen them, up to 100 MB. They show at once at the next start, and offline.
+- Anime: your list, the search and long shows build only what is on screen, so they open and scroll with less work.
+- Anime: on a show's page, click Batches, Episodes or Getting episodes to fold them. SnyBy remembers it for every show.
+- Anime: releases that are only subtitle files are no longer offered as episodes.
+- Downloading and playing episodes now runs on a part shared with TV & Movies, which is still being built. Nothing should look different.
+
 ## 0.9.14 — 31 December 2026
 - Anime: an episode nobody released on its own, but that a full-season download has, now says "only in a full season" instead of "aired". Its Download is in the batches above the episodes.
 
