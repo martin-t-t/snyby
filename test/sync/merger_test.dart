@@ -3,6 +3,7 @@ import 'package:snyby/core/hlc.dart';
 import 'package:snyby/data/db/database.dart';
 import 'package:snyby/data/repo/library_repository.dart';
 import 'package:snyby/sync/change_codec.dart';
+import 'package:snyby/player/loudness.dart';
 import 'package:snyby/sync/merger.dart';
 
 /// One simulated device: its own DB, clock, repository and merger.
@@ -360,6 +361,43 @@ void main() {
     final r = await b.pull(a);
     expect(r.skipped, 1);
     expect(await b.db.select(b.db.trustedDevices).get(), isEmpty);
+  });
+
+  test('how loud a song is syncs apart from its tags', () async {
+    final t = await a.repo.createTrack(_sample());
+    await b.pull(a);
+    a.now = 2000;
+    await a.repo.setLoudness({t.id: Loudness(-8, 0, t.contentHash)});
+    b.now = 3000;
+    await b.repo.updateTrackTags(t.id, title: 'From B');
+    await b.pull(a);
+    await a.pull(b);
+    for (final d in [a, b]) {
+      final row = await d.track(t.id);
+      expect(row.title, 'From B', reason: d.id);
+      expect(row.loudness, '-8.0|0.0|${t.contentHash}', reason: d.id);
+    }
+    // A row from a device on 0.9.10 or older doesn't erase it.
+    final old = ChangeRow.fromChange(await a.changeFor('tracks', t.id));
+    await b.merger.apply([
+      ChangeRow(
+        seq: 99,
+        entity: 'tracks',
+        entityId: t.id,
+        hlc: Hlc(9000, 0, 'dev-c').toString(),
+        originDevice: 'dev-c',
+        payload: {
+          ...old.payload,
+          'tagsHlc': Hlc(9000, 0, 'dev-c').toString(),
+          'title': 'From an old device',
+        }
+          ..remove('loudnessHlc')
+          ..remove('loudness'),
+      )
+    ], fromPeer: 'dev-c');
+    final row = await b.track(t.id);
+    expect(row.title, 'From an old device');
+    expect(row.loudness, isNotNull);
   });
 
   test('playlist cover colours sync apart from the name', () async {

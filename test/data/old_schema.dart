@@ -1,8 +1,17 @@
 import 'package:snyby/data/db/database.dart';
 
+/// Turns a database built with today's schema back into the 0.9.10 (v11)
+/// layout: songs not measured. Rows are kept.
+Future<void> downgradeToV11(AppDatabase db) async {
+  await db.customStatement('ALTER TABLE tracks DROP COLUMN loudness_hlc');
+  await db.customStatement('ALTER TABLE tracks DROP COLUMN loudness');
+  await db.customStatement('PRAGMA user_version = 11');
+}
+
 /// Turns a database built with today's schema back into the 0.8.4 (v10)
 /// layout: no iPhone Music library matches. Rows are kept.
 Future<void> downgradeToV10(AppDatabase db) async {
+  await downgradeToV11(db);
   await db.customStatement('DROP TABLE device_library_matches');
   await db.customStatement('PRAGMA user_version = 10');
 }

@@ -71,7 +71,7 @@ void main() {
       raw.execute('ALTER TABLE peers_away RENAME TO peers');
     }));
     try {
-      expect(await PeerRepository(db).seqFromThem('dev-b', 'music'), 42);
+      expect(await PeerRepository(db).seqFromThem('dev-b', 'anime'), 42);
       // The failed upgrade was rolled back as a whole.
       expect(syncLogColumns, isNot(contains('domain')));
       expect(hasPeerDomains, isFalse);

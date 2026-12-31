@@ -517,6 +517,8 @@ final Map<String, _Entity> _entities = {
         'genre',
       ],
       'mbHlc': ['mbRecordingId'],
+      // Even volume (v12). Null on rows from older devices.
+      'loudnessHlc': ['loudness'],
     },
     load: (db, p) async => (await (db.select(db.tracks)
               ..where((t) => t.id.equals(p['id'] as String)))

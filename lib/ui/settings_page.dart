@@ -26,6 +26,7 @@ import 'library/unreadable_songs_row.dart';
 import 'sound/crossfade_rows.dart';
 import 'update/update_banner.dart';
 import 'sound/equalizer_panel.dart';
+import 'sound/even_volume_row.dart';
 import 'sync/sync_prompts.dart';
 import 'widgets/uv_widgets.dart';
 import 'ink/motion.dart';
@@ -176,6 +177,7 @@ class SettingsPage extends ConsumerWidget {
         : const UvCard(gap: 10, children: [
             SectionTitle('Sound'),
             EqualizerPanel(),
+            EvenVolumeRow(),
             CrossfadeRows(),
           ]);
     final d = s.downloads;

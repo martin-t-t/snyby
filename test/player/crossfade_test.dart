@@ -65,6 +65,9 @@ class FakeVoice implements Voice {
   Future<void> seek(Duration d) async => seeks.add(d);
   @override
   Future<void> setVolume(double v) async => volume = v;
+  double gain = 0;
+  @override
+  Future<void> setGain(double db) async => gain = db;
   @override
   Future<void> setAudioFilter(String? lavfi) async => filter = lavfi;
   @override
@@ -129,7 +132,9 @@ void main() {
     await flush();
   }
 
-  double cosAt(double x) => math.cos(x * math.pi / 2);
+  // mpv cubes the volume it is given.
+  double cosAt(double x) =>
+      math.pow(math.cos(x * math.pi / 2), 1 / 3).toDouble();
 
   test('the next song starts 4 s before the end, with equal-power ramps',
       () async {
@@ -152,8 +157,9 @@ void main() {
 
     await advance(2000);
     expect(a.volume, closeTo(cosAt(0.5), 1e-9));
-    expect(b.volume, closeTo(math.sin(math.pi / 4), 1e-9));
-    expect(a.volume * a.volume + b.volume * b.volume, closeTo(1, 1e-9));
+    expect(b.volume, closeTo(cosAt(0.5), 1e-9));
+    expect(math.pow(a.volume, 6) + math.pow(b.volume, 6), closeTo(1, 1e-9),
+        reason: 'the same power all along');
 
     await advance(2000);
     expect(engine.fading, isFalse);
@@ -519,7 +525,7 @@ void main() {
       expect(b.path, '3.mp3');
       expect(b.playing, isTrue);
       await advance(2000);
-      expect(b.volume, closeTo(math.sin(math.pi / 4), 1e-9));
+      expect(b.volume, closeTo(cosAt(0.5), 1e-9));
       await advance(2000);
       expect(engine.fading, isFalse);
       expect(a.stopped, isTrue);
@@ -637,6 +643,17 @@ void main() {
     expect(timers.where((t) => t.isActive), isEmpty);
     expect(timers, hasLength(2));
     await e.dispose();
+  });
+
+  test('each voice plays its file with its own gain (even volume)', () async {
+    await engine.setGains({'1.mp3': -6, '2.mp3': 3});
+    await engine.setPlaylist(['1.mp3', '2.mp3', '3.mp3']);
+    expect(a.gain, -6);
+    a.at(196);
+    await advance(2000);
+    expect((a.gain, b.gain), (-6, 3), reason: 'both heard during the fade');
+    await engine.setGains({});
+    expect((a.gain, b.gain), (0, 0));
   });
 
   test('settings are kept per device', () async {
