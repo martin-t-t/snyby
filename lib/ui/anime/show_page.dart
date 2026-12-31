@@ -63,9 +63,13 @@ Future<void> openInBrowser(Uri url) async {
 /// Anime › a show (spec §7.2): where you are, and its episodes; in 0.7.1
 /// where each one is, with Play, Download or its progress.
 class AnimeShowPage extends ConsumerWidget {
-  const AnimeShowPage({super.key, required this.mediaId});
+  const AnimeShowPage(
+      {super.key, required this.mediaId, this.fromSearch = false});
 
   final int mediaId;
+
+  /// Opened from the search: the way back says so.
+  final bool fromSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,7 +78,7 @@ class AnimeShowPage extends ConsumerWidget {
     void back() => backTo(context, '/anime');
     return Scaffold(
       body: show != null
-          ? _Show(show: show)
+          ? _Show(show: show, back: fromSearch ? 'Search' : 'Watching')
           // Loaded and not there: an old link, or removed by a sync.
           : found.hasValue || found.hasError
               ? NotFoundView('This show isn’t in your list any more.',
@@ -91,9 +95,10 @@ class AnimeShowPage extends ConsumerWidget {
 final _browsers = <int, ReleaseBrowser>{};
 
 class _Show extends ConsumerStatefulWidget {
-  const _Show({required this.show});
+  const _Show({required this.show, required this.back});
 
   final AnimeShow show;
+  final String back;
 
   @override
   ConsumerState<_Show> createState() => _ShowState();
@@ -107,6 +112,11 @@ class _ShowState extends ConsumerState<_Show> {
     super.initState();
     _browser = _browserFor(widget.show);
     unawaited(_autoSearch());
+    if (!widget.show.onList) {
+      unawaited(ref
+          .read(animeServiceProvider)
+          .refreshOffList(widget.show.mediaId));
+    }
   }
 
   // An AniList refresh while the page is open (more episodes aired): the
@@ -198,7 +208,8 @@ class _ShowState extends ConsumerState<_Show> {
     return ListView(padding: pagePadding(context), children: [
       Align(
           alignment: Alignment.centerLeft,
-          child: BackLink('Watching', onTap: () => backTo(context, '/anime'))),
+          child: BackLink(widget.back,
+              onTap: () => backTo(context, '/anime'))),
       const SizedBox(height: 12),
       DetailHero(
         cover: (size) =>

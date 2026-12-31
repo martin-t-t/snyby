@@ -93,8 +93,15 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
           ])
       ];
 
+  /// Your list, and the show you came from when it is not on it.
+  List<AnimeShow> _shows(List<AnimeShow>? list, Map<int, AnimeShow>? all) => [
+        ...?list,
+        if (all?[widget.mediaId] case final s? when !s.onList) s,
+      ];
+
   void _read(String text) {
-    final shows = ref.read(watchingProvider).value ?? const [];
+    final shows = _shows(
+        ref.read(watchingProvider).value, ref.read(allShowsProvider).value);
     if (text.trim().isEmpty) {
       setState(() {
         _guess = null;
@@ -145,7 +152,8 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
       _adding = true;
       _addError = null;
     });
-    final shows = ref.read(watchingProvider).value ?? const [];
+    final shows = _shows(
+        ref.read(watchingProvider).value, ref.read(allShowsProvider).value);
     final show = shows.where((s) => s.mediaId == _show).firstOrNull;
     try {
       await ref.read(episodeRepoProvider).addRequest(
@@ -172,7 +180,8 @@ class _AddLinkDialogState extends ConsumerState<AddLinkDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final shows = ref.watch(watchingProvider).value ?? const [];
+    final shows = _shows(
+        ref.watch(watchingProvider).value, ref.watch(allShowsProvider).value);
     final g = _guess;
     final eps = parseEpisodes(_episodes.text);
     final ready = g != null && _show != null && eps != null;

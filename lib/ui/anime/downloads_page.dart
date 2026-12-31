@@ -27,10 +27,8 @@ class AnimeDownloadsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final requests = ref.watch(animeRequestsProvider).value ?? const [];
     final live = ref.watch(liveDownloadsProvider).value ?? const {};
-    final shows = {
-      for (final s in ref.watch(watchingProvider).value ?? const <AnimeShow>[])
-        s.mediaId: s
-    };
+    // Shows off your list too: found by a search, or finished since.
+    final shows = ref.watch(allShowsProvider).value ?? const {};
     final torrents = ref.watch(animeTorrentsProvider);
     final running = [
       for (final r in requests)

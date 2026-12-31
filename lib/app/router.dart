@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../anime/player_item.dart';
 import '../data/repo/auto_playlists.dart';
 import '../ui/anime/anime_music_page.dart';
+import '../ui/anime/anime_search_page.dart';
 import '../ui/anime/episode_player.dart';
 import '../ui/anime/downloads_page.dart';
 import '../ui/anime/files_page.dart';
@@ -163,9 +164,13 @@ GoRouter buildRouter() => GoRouter(
               builder: (_, _) => const WatchingPage(),
               routes: [
                 GoRoute(
+                    path: 'search',
+                    builder: (_, _) => const AnimeSearchPage()),
+                GoRoute(
                   path: 'show/:id',
                   builder: (_, s) => AnimeShowPage(
-                      mediaId: int.tryParse(s.pathParameters['id']!) ?? 0),
+                      mediaId: int.tryParse(s.pathParameters['id']!) ?? 0,
+                      fromSearch: s.uri.queryParameters['from'] == 'search'),
                   routes: [
                     GoRoute(
                       path: 'music',
