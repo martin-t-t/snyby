@@ -2,9 +2,9 @@
 
 > **Status: DRAFT, to be approved by the user.** No issue is created and nothing is built before that.
 
-**Goal.** The third part of SnyBy, the orange circle, opens. You search for a series or a movie,
-keep your own list (to watch, watching, watched), play the files you have or download from links
-and feeds you add, and pick up where you stopped on any of your devices.
+**Goal.** The third part of SnyBy, the orange circle, opens, and **works the way Anime does**: you
+find a series or a movie, download it from its page, and watch it inside SnyBy, on any of your
+devices, from where you stopped.
 
 **Decisions taken with the user (2026-12-31).**
 
@@ -12,8 +12,9 @@ and feeds you add, and pick up where you stopped on any of your devices.
 |---|---|---|
 | T1 | Titles, posters, episodes | **Cinemeta**, Stremio's public catalog. No account, no key. |
 | T2 | Your list | **Kept in SnyBy** and synced between your devices. No Trakt. |
-| T3 | Getting files | **Folders you have, links you paste, RSS feeds you add.** No torrent site is built in, named or searched in this part. |
+| T3 | Getting files | **Folders you have, links you paste, RSS feeds you add.** No torrent site is built in or named in this part. |
 | T4 | Languages | **Original audio, English subtitles.** You can change both in the player; the choice is remembered per title. |
+| T5 | How it works | **Exactly as Anime: download, then watch inside.** Same pages, same buttons, same player. |
 
 **Proposed here, to confirm with the plan.**
 
@@ -24,9 +25,31 @@ and feeds you add, and pick up where you stopped on any of your devices.
 | P3 | End of an episode | Stop and go back to the title's page, as for Anime. No autoplay. |
 | P4 | Watched | At 90 %, or by hand. In this part SnyBy is the only record, so what you mark here is your progress. |
 
-**Out of scope for 1.0.0.** Trakt, IMDb or Letterboxd import; a built-in torrent search; new-episode
+**Out of scope for 1.0.0.** Trakt, IMDb or Letterboxd import; a built-in site of current films and series; new-episode
 notifications; automatic downloads; subtitles fetched from a site (a subtitle file can be added by
 hand, as in Anime); casting; trailers; recommendations.
+
+## The same as Anime, step by step
+
+| In Anime | In TV & Movies |
+|---|---|
+| Sections: Watching, Downloads, Downloaded, Sync, Settings | The same |
+| Your AniList list | Your list in SnyBy: *Add to my list* on any title |
+| Search finds any anime | Search finds any series or movie |
+| Cards with *Watch ep 6* / *Get ep 6* | The same: *Watch S2 E5*, *Get S2 E5*, *Watch* for a movie |
+| A show's page: release picker, one row per episode, *Download*, progress, *Play* | The same, with seasons. A movie has one row. |
+| Batches above the episodes | Season packs above the episodes |
+| *Only in a full season* | The same |
+| Player: subtitles, audio, speed, resume, next episode, Thor controls | The same player |
+| PC downloads for the iPhone, phones download by themselves, copy from the PC | The same |
+| Releases come from **nyaa.si**, built in | Releases come from the **Internet Archive's free films**, built in, and from **the sources you add** |
+
+**The last line is the one difference.** SnyBy does not ship a site full of current films and
+series, nor suggest one. A source you add yourself fills the same release picker, with the same
+*Download* buttons. It is one of:
+- an **RSS feed**, as in Anime;
+- a **search address**: a feed address with `{search}` in it. SnyBy puts the title there when you
+  open its page, as it does with nyaa.si.
 
 ---
 
@@ -43,6 +66,8 @@ hand, as in Anime); casting; trailers; recommendations.
   - No published terms for use by other apps were found. See Risks.
 - **Ids are IMDb's** (`tt…`). TMDB and TVmaze can both be asked by IMDb id, so another source can
   replace Cinemeta without losing the list, the files or the positions.
+- **The Internet Archive** can be searched without an account (tried on 2026-12-31) and says each
+  item's licence. Only items marked public domain or Creative Commons are shown.
 - **What Anime already has and can serve both:** the player, the aria2 engine (PC), the built-in
   torrent engine (phones), the copy from PC to phone, the folder scan, the RSS reader, the links
   reader, the Thor's bottom screen.
@@ -115,30 +140,41 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
   and set-up edited.
 - The riskiest task: on its own, before anything depends on it.
 
-# Phase B — Your list and your files
+# Phase B — Download, then watch
 
-## Task 4 — The pages
-- **Home:** *Continue* (what you started), *Watching* (next episode, "2 to watch"), *To watch*,
-  *Watched*; series, movies or both.
-- **Search:** your list first, then Cinemeta, after typing pauses. As Anime's search does.
-- **A series:** poster, summary, seasons as tabs, episodes with their state and date, specials last,
-  *mark the season watched*. **A movie:** the same page without episodes.
+## Task 4 — The pages, as Anime's
+- **Watching:** the cards of your list, next episode first, with *Watch* / *Get* and their state.
+  *To watch* and *Watched* are two filters of the same page; so are series and movies.
+- **Search:** your list first, then Cinemeta once typing pauses, as Anime's search.
+- **A title's page:** the poster, the summary, the seasons, one row per episode with the states
+  Anime uses (watched, up next, here, on your PC, downloading, available, only in a full season,
+  not aired yet). Specials come last. A movie has one row.
 - **Your status** moves by itself: playing puts a title in *Watching*; the last episode of an ended
   series, or a movie watched, puts it in *Watched*. You can always set it.
-- Phone, PC and Thor layouts, D-pad included. Routes `/tv`, `/tv/title/:id`, `/tv/play/…`.
+- Anime's widgets are shared, not copied: rows, release picker, cards, poster tiles.
+- PC, phone and Thor layouts, D-pad included. Routes `/tv`, `/tv/search`, `/tv/title/:id`,
+  `/tv/play/…`, `/tv/downloads`, `/tv/files`, `/tv/sync`.
 - **Tests:** each page in the three sizes; status rules; offline; no result.
 
-## Task 5 — Folders you have
-- `tv_names.dart` reads `S02E05`, `S02E05E06`, `2x05`, `Season 2/05 - Name.mkv`, and
-  `Title (2010)`. The year tells two movies or series of the same name apart.
-- Files are matched to your list first. Others are listed under *Not matched*: SnyBy proposes a
-  title from the search, and you confirm it or pick another. Files are never moved or renamed.
-- **Tests:** a table of at least 60 real-looking names, wrong matches included ("1917", "2012",
-  "24", "The 100", a show with a year in its name).
+## Task 5 — Names, sources and downloads
+- `tv_names.dart` reads `S02E05`, `S02E05E06`, `2x05`, `Season 2/05 - Name.mkv`, `S02` (a pack) and
+  `Title (2010)`. The year tells two titles of the same name apart.
+- **Release picker** on a title's page, fed by the Internet Archive (free films) and your search
+  addresses. Same groups, qualities, sizes and *Download* as Anime.
+- **Settings › TV & Movies › Sources:** add a search address, try it, turn it off, remove it.
+- *Add a link* (magnet, `.torrent`, direct video): SnyBy guesses the title, season and episodes; you
+  confirm.
+- A season pack: the right files are picked by season and number. Samples and extras are left out.
+- Files go to `<folder>/<Title>/Season 02/` and `<folder>/<Movie> (2010)/`. The folder is chosen in
+  Settings. The one-time notice is shown before the first download.
+- A search address must be https, or http on your own network. Answers are capped in size and read
+  as RSS only.
+- **Tests:** a table of at least 60 names, traps included ("1917", "2012", "24", "The 100"); packs
+  with several seasons; a movie with a sample; the shared queue (limit, order, stop, retry); a
+  source that fails or answers nonsense; an Archive item without a free licence is not shown.
 
-## Task 6 — The player
-- Plays a TV file with the anime player: seeking, speed, subtitles, Thor controls, *next episode*
-  across seasons.
+## Task 6 — Watch inside
+- The anime player plays a TV file: seeking, speed, subtitles, *next episode* across seasons.
 - **Subtitles:** full English first, then the file's default. Signs-only and forced ones are not
   chosen.
 - **Original audio:** a track the file marks as original (by flag or name), else one in the
@@ -147,21 +183,15 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
 - **Tests:** track choice on lists of tracks (MULTI, VFF + VO, commentary, no language); next
   episode at the end of a season; resume on the other device.
 
-# Phase C — Getting files
+# Phase C — The rest of Anime's sources
 
-## Task 7 — Links and the queue
-- *Add a link* on a title's page or in Downloads: magnet, `.torrent`, direct video. SnyBy guesses
-  the title, season and episodes; you confirm.
-- A season pack: the right files are picked by season and number. Samples and extras are left out.
-- Files go to `<folder>/<Title>/Season 02/` and `<folder>/<Movie> (2010)/`. The folder is chosen in
-  Settings. The one-time notice is shown before the first source.
-- **Tests:** packs with several seasons; a movie with a sample; one queue shared with Anime (limit,
-  order, stop, retry); the disk is full.
+## Task 7 — Folders you have
+- Files are matched to your list first. Others are listed under *Not matched*: SnyBy proposes a
+  title from the search, and you confirm it or pick another. Files are never moved or renamed.
 
-## Task 8 — Feeds you add
-- RSS feeds of this part, checked every 30 minutes by the PC. Items that match a title on your list,
-  not watched and not already here, are offered. **Nothing downloads without your click.**
-- SnyBy suggests no feed.
+## Task 8 — RSS feeds you add
+- Checked every 30 minutes by the PC. Items that match a title on your list, not watched and not
+  already here, are offered on its card and page. **Nothing downloads without your click.**
 - **Tests:** matching by season and year; two series of the same name; a feed that fails.
 
 # Phase D — Phones and 1.0.0
@@ -184,12 +214,11 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
 ## Order
 
 ```
-1 ──► 4
-2 ──► 4 ──► 5 ──► 6 ──► 9 ──► 10
-3 ──► 5     7 needs 3, 4, 5      8 needs 7      9 needs 6, 7
+1, 2 ──► 4 ──► 5 ──► 6 ──► 9 ──► 10
+3 ───────────► 5     7 and 8 need 5      10 needs all
 ```
 
-1, 2 and 3 can be done at the same time. After Task 6 the part is already usable with your own files.
+1, 2 and 3 can be done at the same time. After Task 6 you can download and watch.
 
 ## Risks
 
@@ -200,12 +229,13 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
 | Task 3 breaks Anime | Done alone, no change of behaviour, today's tests, then tried by the user on an anime episode before Phase B builds on it. |
 | A file is put on the wrong title | You confirm anything not already on your list; a match can be changed; files are never renamed. |
 | The original language is wrong | The player's menu; the choice is remembered per title. |
-| Copyright | No source built in, named or suggested; the notice; tests only with free films (Sintel, Tears of Steel, Big Buck Bunny). |
+| Copyright | Only the Archive's free films are built in; no other source is named or suggested; the notice; tests only with free films (Sintel, Tears of Steel, Big Buck Bunny). |
 
 ## Done when
 
-- A new user, without any account, adds a series and a movie, plays both from a folder on the PC,
-  and resumes them on the phone.
-- A season pack of free videos added by a link lands on the right episodes.
+- A new user, without any account, finds a free film, presses *Download* on its page, watches it in
+  SnyBy on the PC, and resumes it on the phone.
+- Someone who knows Anime finds every button in the same place.
+- A season pack of free videos from an added source lands on the right episodes.
 - Anime and Music behave as in 0.9.14, and a device still on 0.9 keeps syncing with one on 1.0.0.
 - `flutter analyze` and every test pass; Windows, iPhone and Android build.
