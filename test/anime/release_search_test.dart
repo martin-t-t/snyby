@@ -33,6 +33,31 @@ const _empty = '<rss><channel></channel></rss>';
 void main() {
   final xml = File('test/fixtures/feeds/nyaa_groups.xml').readAsStringSync();
 
+  test('releases that are only subtitles are not offered', () async {
+    String item(String title, String size) => '<item><title>$title</title>'
+        '<link>https://nyaa.si/download/${title.hashCode}.torrent</link>'
+        '<nyaa:size>$size</nyaa:size></item>';
+    final b = ReleaseBrowser(
+      show: _show(title: 'Tidewater Signal'),
+      pause: Duration.zero,
+      fetch: (_) async => '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa">'
+          '<channel>'
+          '${item('[Kelp] Tidewater Signal - 01 [BDRip 1080p].ass', '435 KiB')}'
+          '${item('[Kelp] Tidewater Signal - 02 [1080p]', '817 KiB')}'
+          '${item('[Kelp] Tidewater Signal 01-04 (Subs).srt', '2.0 GiB')}'
+          '${item('[Reef] Tidewater Signal - 03 (1080p).mkv', '1.4 GiB')}'
+          '</channel></rss>',
+    );
+    addTearDown(b.dispose);
+    await b.start();
+    expect([for (final g in b.groups) g.name], ['Reef']);
+    expect(b.current!.episodes.keys, [3]);
+    expect(b.batches, isEmpty);
+    // A size the site doesn't give says nothing.
+    expect(isSubtitlesOnly('[Reef] Tidewater Signal - 03.mkv', null), isFalse);
+    expect(isSubtitlesOnly('[Reef] Tidewater Signal - 03', 20 << 20), isFalse);
+  });
+
   test('search words leave out season words and punctuation', () {
     expect(searchWords('Tidewater Signal: Harbor Lights - 2nd & 3rd STAGE'),
         'Tidewater Signal Harbor Lights');

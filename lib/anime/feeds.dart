@@ -180,6 +180,7 @@ List<FeedOffer> matchItems({
   final byId = {for (final s in shows) s.mediaId: s};
   final out = <FeedOffer>[];
   for (final it in items) {
+    if (isSubtitlesOnly(it.title, it.size)) continue;
     final r = ReleaseName.parse(it.title);
     if (r.episodes.isEmpty) continue;
     final id = matchShow(r, titles);

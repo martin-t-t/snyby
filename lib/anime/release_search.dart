@@ -306,7 +306,7 @@ class ReleaseBrowser extends ChangeNotifier {
 
   void _take(List<FeedItem> items) {
     for (final it in items) {
-      _items[it.link] = it;
+      if (!isSubtitlesOnly(it.title, it.size)) _items[it.link] = it;
     }
     groups =
         groupReleases(show: show, items: _items.values, resolution: resolution);
