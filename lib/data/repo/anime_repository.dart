@@ -86,6 +86,31 @@ class AnimeRepository {
         }
       });
 
+  /// Saves a show found by a search, or read again: off your list, unless
+  /// it is on it (what your list says of it stays).
+  Future<void> keepFound(AniListEntry e) => db.transaction(() async {
+        final before = await (db.select(db.animeShows)
+              ..where((s) => s.id.equals('${e.mediaId}')))
+            .getSingleOrNull();
+        final now = found(e, before);
+        if (before != null && _same(before, now)) return;
+        await _write(before != null
+            ? now
+            : now.copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch));
+      });
+
+  /// The show of a search result, with what is known of it here ([before]).
+  static AnimeShow found(AniListEntry e, AnimeShow? before) {
+    final s = _fromEntry(e);
+    return before == null
+        ? s.copyWith(onList: false)
+        : s.copyWith(
+            progress: before.progress,
+            listStatus: before.listStatus,
+            updatedAt: before.updatedAt,
+            onList: before.onList);
+  }
+
   Future<void> _dropAllFromList() async {
     for (final r in await (db.select(db.animeShows)
           ..where((s) => s.onList.equals(true)))

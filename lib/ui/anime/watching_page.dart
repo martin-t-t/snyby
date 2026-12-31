@@ -60,6 +60,15 @@ class _WatchingPageState extends ConsumerState<WatchingPage> {
     return Scaffold(
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PageHeader(title: 'Anime', subtitle: sub, actions: [
+          wide
+              ? OutlinedButton.icon(
+                  onPressed: () => context.go('/anime/search'),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text('Search'))
+              : IconButton(
+                  tooltip: 'Search',
+                  onPressed: () => context.go('/anime/search'),
+                  icon: const Icon(Icons.search_rounded)),
           if (hasUser)
             wide
                 ? OutlinedButton.icon(
@@ -97,8 +106,6 @@ class _List extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = isWide(context);
-    final ordered = watchOrder(shows);
-    final now = DateTime.now();
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: pagePadding(context),
@@ -120,31 +127,9 @@ class _List extends StatelessWidget {
                       'SnyBy has read it.'
                   : 'Nothing on your Watching list. Shows you mark '
                       'Watching on AniList appear here.'),
-        // A small screen held sideways (the AYN Thor): covers, several to a
-        // row.
-        if (isCompactWide(context))
-          LayoutBuilder(builder: (context, c) {
-            const gap = 12.0;
-            final cols = ((c.maxWidth + gap) / (92 + gap)).floor().clamp(3, 12);
-            // Rounded down: a rounding error must not push the last cover
-            // of a row onto the next.
-            final w = ((c.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
-            return Wrap(spacing: gap, runSpacing: 14, children: [
-              for (final s in ordered)
-                AnimePosterTile(key: ValueKey(s.mediaId), show: s, width: w),
-            ]);
-          })
-        else if (wide)
-          Wrap(spacing: 16, runSpacing: 16, children: [
-            for (final s in ordered)
-              SizedBox(width: 310, child: AnimeShowCard(show: s, now: now)),
-          ])
-        else
-          for (final s in ordered)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: AnimeShowCard(show: s, now: now),
-            ),
+        AnimeShowGrid(
+            shows: watchOrder(shows),
+            onOpen: (s) => context.go('/anime/show/${s.mediaId}')),
         if (wide && !isCompactWide(context) && shows.isNotEmpty) ...[
           const SizedBox(height: 20),
           const MutedText('Sorted: episodes to watch first, then by last '
@@ -152,6 +137,54 @@ class _List extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+/// Shows as cards, in columns when there is room; as covers on a small
+/// screen held sideways.
+class AnimeShowGrid extends StatelessWidget {
+  const AnimeShowGrid({super.key, required this.shows, required this.onOpen});
+
+  final List<AnimeShow> shows;
+  final void Function(AnimeShow show) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    // A small screen held sideways (the AYN Thor): covers, several to a
+    // row.
+    if (isCompactWide(context)) {
+      return LayoutBuilder(builder: (context, c) {
+        const gap = 12.0;
+        final cols = ((c.maxWidth + gap) / (92 + gap)).floor().clamp(3, 12);
+        // Rounded down: a rounding error must not push the last cover
+        // of a row onto the next.
+        final w = ((c.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
+        return Wrap(spacing: gap, runSpacing: 14, children: [
+          for (final s in shows)
+            AnimePosterTile(
+                key: ValueKey(s.mediaId),
+                show: s,
+                width: w,
+                onOpen: () => onOpen(s)),
+        ]);
+      });
+    }
+    if (isWide(context)) {
+      return Wrap(spacing: 16, runSpacing: 16, children: [
+        for (final s in shows)
+          SizedBox(
+              width: 310,
+              child: AnimeShowCard(show: s, now: now, onOpen: () => onOpen(s))),
+      ]);
+    }
+    return Column(children: [
+      for (final s in shows)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: AnimeShowCard(show: s, now: now, onOpen: () => onOpen(s)),
+        ),
+    ]);
   }
 }
 
@@ -169,10 +202,15 @@ NextEpisode? _nextOf(WidgetRef ref, AnimeShow show) => nextEpisode(
 /// title and one line of state: several fit in a row of the AYN Thor's
 /// screen.
 class AnimePosterTile extends ConsumerWidget {
-  const AnimePosterTile({super.key, required this.show, required this.width});
+  const AnimePosterTile(
+      {super.key,
+      required this.show,
+      required this.width,
+      required this.onOpen});
 
   final AnimeShow show;
   final double width;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -186,7 +224,7 @@ class AnimePosterTile extends ConsumerWidget {
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: BorderRadius.circular(Uv.radiusRow),
-          onTap: () => context.go('/anime/show/${show.mediaId}'),
+          onTap: onOpen,
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -233,10 +271,15 @@ class AnimePosterTile extends ConsumerWidget {
 /// in 0.7.1 its next episode (ready, downloading, available) and Watch /
 /// Get.
 class AnimeShowCard extends ConsumerWidget {
-  const AnimeShowCard({super.key, required this.show, required this.now});
+  const AnimeShowCard(
+      {super.key,
+      required this.show,
+      required this.now,
+      required this.onOpen});
 
   final AnimeShow show;
   final DateTime now;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -250,7 +293,7 @@ class AnimeShowCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(Uv.radiusCard)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.go('/anime/show/${show.mediaId}'),
+        onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: SizedBox(

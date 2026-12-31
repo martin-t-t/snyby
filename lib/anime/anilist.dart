@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// AniList, read only (spec §4.1): a user's public Watching list, by
-/// username. No key, no login: one GraphQL POST per refresh.
+/// username, and its search. No key, no login: one GraphQL POST each.
 
 /// The list is private, or no user has this name.
 class AniListPrivateOrUnknown implements Exception {
@@ -193,9 +193,26 @@ class AniListClient {
   /// The longest SnyBy waits on a 429 (AniList asks for about a minute).
   static const maxWait = Duration(seconds: 90);
 
-  static const watchingQuery = r'''
-query ($userName: String) {
-  MediaListCollection(userName: $userName, type: ANIME, status_in: [CURRENT, REPEATING]) {
+  static const _showFields = '''
+fragment show on Media {
+  id
+  idMal
+  title { romaji english native }
+  synonyms
+  episodes
+  status
+  nextAiringEpisode { episode airingAt }
+  coverImage { extraLarge color }
+  bannerImage
+  season
+  seasonYear
+  format
+  duration
+}''';
+
+  static const watchingQuery = '''
+query (\$userName: String) {
+  MediaListCollection(userName: \$userName, type: ANIME, status_in: [CURRENT, REPEATING]) {
     lists {
       entries {
         progress
@@ -203,24 +220,77 @@ query ($userName: String) {
         status
         updatedAt
         media {
-          id
-          idMal
-          title { romaji english native }
-          synonyms
-          episodes
-          status
-          nextAiringEpisode { episode airingAt }
-          coverImage { extraLarge color }
-          bannerImage
-          season
-          seasonYear
-          format
-          duration
+          ...show
         }
       }
     }
   }
-}''';
+}
+$_showFields''';
+
+  /// The best matches first; adult shows are left out.
+  static const searchQuery = '''
+query (\$search: String) {
+  Page(perPage: 24) {
+    media(search: \$search, type: ANIME, isAdult: false, sort: SEARCH_MATCH) {
+      ...show
+    }
+  }
+}
+$_showFields''';
+
+  static const showQuery = '''
+query (\$id: Int) {
+  Page(perPage: 1) {
+    media(id: \$id, type: ANIME) {
+      ...show
+    }
+  }
+}
+$_showFields''';
+
+  /// Every anime called something like [words], on a list or not: nobody's
+  /// progress in it. Throws [AniListUnavailable]; a 429 is not waited for,
+  /// someone is looking at the page.
+  Future<List<AniListEntry>> search(String words) =>
+      _shows(searchQuery, {'search': words.trim()});
+
+  /// The show [mediaId] as AniList has it now, or null. Throws
+  /// [AniListUnavailable].
+  Future<AniListEntry?> show(int mediaId) async =>
+      (await _shows(showQuery, {'id': mediaId})).firstOrNull;
+
+  Future<List<AniListEntry>> _shows(
+      String query, Map<String, Object> variables) async {
+    final res =
+        await _post(jsonEncode({'query': query, 'variables': variables}));
+    try {
+      if (res.status == 200) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        final page = (json['data'] as Map<String, dynamic>)['Page']
+            as Map<String, dynamic>;
+        return [
+          for (final m in page['media'] as List<dynamic>)
+            AniListEntry.fromJson({'media': m}),
+        ];
+      }
+    } on Object {
+      // Not an answer SnyBy knows: below.
+    }
+    throw AniListUnavailable('AniList answered ${res.status}');
+  }
+
+  Future<AniListResponse> _post(String body) async {
+    try {
+      return await _transport.post(body);
+    } on SocketException catch (e) {
+      throw AniListUnavailable('offline (${e.message})');
+    } on TimeoutException {
+      throw const AniListUnavailable('timed out');
+    } on HttpException catch (e) {
+      throw AniListUnavailable(e.message);
+    }
+  }
 
   /// The user's Watching list (and shows being rewatched), most recently
   /// updated first.
@@ -234,16 +304,7 @@ query ($userName: String) {
     final body = jsonEncode(
         {'query': watchingQuery, 'variables': {'userName': name}});
     for (var attempt = 1;; attempt++) {
-      final AniListResponse res;
-      try {
-        res = await _transport.post(body);
-      } on SocketException catch (e) {
-        throw AniListUnavailable('offline (${e.message})');
-      } on TimeoutException {
-        throw const AniListUnavailable('timed out');
-      } on HttpException catch (e) {
-        throw AniListUnavailable(e.message);
-      }
+      final res = await _post(body);
       if (res.status == 429) {
         if (attempt >= maxTries) {
           throw const AniListUnavailable('too many requests');

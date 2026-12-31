@@ -108,6 +108,12 @@ final animeServiceProvider = Provider<AnimeService>((ref) {
 final animeStatusProvider = StreamProvider<AnimeStatus>(
     (ref) => ref.watch(animeServiceProvider).watchStatus());
 
+/// What AniList finds for some words, any anime.
+final animeSearchProvider = FutureProvider.autoDispose
+    .family<List<AniListEntry>, String>(
+        (ref, words) => ref.watch(aniListClientProvider).search(words),
+        retry: (_, _) => null);
+
 /// The AniList username, null when none is set.
 final aniListUserProvider = StreamProvider<String?>(
     (ref) => ref.watch(animeRepoProvider).watchUserName());

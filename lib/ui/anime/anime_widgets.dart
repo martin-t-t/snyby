@@ -55,7 +55,8 @@ class AnimeCover extends StatelessWidget {
   }
 }
 
-/// "2 to watch", "caught up" or "finished", with its dot.
+/// "2 to watch", "caught up", "finished" or "not on your list", with its
+/// dot.
 class AnimeStateChip extends StatelessWidget {
   const AnimeStateChip(this.show, {super.key});
 
@@ -65,6 +66,7 @@ class AnimeStateChip extends StatelessWidget {
   static (String, Color) of(AnimeShow show) {
     final eps = show.episodes;
     if (eps != null && show.progress >= eps) return ('finished', Uv.muted);
+    if (!show.onList) return ('not on your list', Uv.muted);
     final n = show.toWatch;
     if (n > 0) return ('$n to watch', Inks.blue);
     return ('caught up', Uv.success);
@@ -79,9 +81,13 @@ class AnimeStateChip extends StatelessWidget {
           height: 6,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
       const SizedBox(width: 6),
-      Text(text,
-          style: TextStyle(
-              fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+      Flexible(
+        child: Text(text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+      ),
     ]);
   }
 }

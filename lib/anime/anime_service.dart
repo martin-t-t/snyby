@@ -135,6 +135,30 @@ class AnimeService {
     }
   }
 
+  /// When each show off the list was last read from AniList.
+  final _read = <int, DateTime>{};
+
+  /// Keeps a show found by a search, to open its page.
+  Future<void> keep(AniListEntry found) async {
+    _read[found.mediaId] = _now();
+    await anime.keepFound(found);
+  }
+
+  /// Reads a show that is not on the list again, [every] at most: the
+  /// list's refresh leaves it out, and its next episodes would never show.
+  /// Never throws: the saved one stays.
+  Future<void> refreshOffList(int mediaId) async {
+    final last = _read[mediaId];
+    if (last != null && _now().difference(last) < every) return;
+    _read[mediaId] = _now();
+    try {
+      final s = await client.show(mediaId);
+      if (s != null) await anime.keepFound(s);
+    } on Object {
+      _read.remove(mediaId);
+    }
+  }
+
   void dispose() {
     _timer?.cancel();
     unawaited(_status.close());

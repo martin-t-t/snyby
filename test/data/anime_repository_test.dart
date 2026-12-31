@@ -115,6 +115,29 @@ void main() {
     expect(await a.anime.watchWatching().first, isEmpty);
   });
 
+  test('a show found by a search is kept off the list; one on it keeps its '
+      'progress', () async {
+    await a.anime.saveWatching([entry(1, 'A', progress: 3)]);
+    await a.anime.keepFound(entry(2, 'B'));
+    await a.anime.keepFound(entry(1, 'A', episodes: 13));
+    final list = await a.anime.watchWatching().first;
+    expect(list.map((s) => (s.mediaId, s.progress, s.episodes)), [(1, 3, 13)]);
+    final b = (await a.anime.watchShow(2).first)!;
+    expect(b.onList, isFalse);
+
+    // Nothing new: nothing written, nothing to sync.
+    final before = (await a.changes()).length;
+    final seq = (await a.changes()).last.seq;
+    await a.anime.keepFound(entry(2, 'B'));
+    expect((await a.changes()).length, before);
+    expect((await a.changes()).last.seq, seq);
+
+    // Added to the list on AniList: on it at the next refresh.
+    await a.anime.saveWatching([entry(1, 'A', progress: 3), entry(2, 'B')]);
+    expect((await a.anime.watchWatching().first).map((s) => s.mediaId),
+        unorderedEquals([1, 2]));
+  });
+
   test('two devices share the username and the list through sync',
       () async {
     final b = Device('dev-b');

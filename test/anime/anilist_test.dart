@@ -61,6 +61,36 @@ void main() {
     expect(glass.toWatch, 2);
   });
 
+  const found = '{"data":{"Page":{"media":[{"id":5,"title":'
+      '{"romaji":"Kaze no Oto"},"episodes":12,"status":"FINISHED"}]}}}';
+
+  test('a search finds shows nobody has progress in', () async {
+    final t = FakeTransport([ok(found), ok(found)]);
+    final client = AniListClient(transport: t);
+    final e = (await client.search(' kaze ')).single;
+    expect(t.sent.single['variables'], {'search': 'kaze'});
+    expect(t.sent.single['query'], contains('isAdult: false'));
+    expect((e.mediaId, e.title, e.progress, e.aired), (5, 'Kaze no Oto', 0, 12));
+    expect((await client.show(5))!.mediaId, 5);
+    expect(t.sent.last['variables'], {'id': 5});
+  });
+
+  test('a search AniList refuses or answers oddly is unavailable, at once',
+      () async {
+    for (final r in <Object>[
+      (status: 429, body: '', retryAfter: const Duration(seconds: 60)),
+      ok('{"data":null}'),
+      ok('<html>'),
+      const SocketException('no network'),
+    ]) {
+      await expectLater(
+          AniListClient(
+              transport: FakeTransport([r]),
+              wait: (_) async => fail('waited')).search('kaze'),
+          throwsA(isA<AniListUnavailable>()));
+    }
+  });
+
   test('an unknown user or a private list says so', () async {
     for (final body in [
       '{"errors":[{"message":"User not found","status":404}],"data":{"MediaListCollection":null}}',
