@@ -8,6 +8,7 @@ import 'app/updates.dart';
 import 'app/tray.dart';
 import 'catalog/ytmusic.dart';
 import 'data/db/database.dart';
+import 'data/repo/auto_playlists.dart';
 import 'data/repo/library_repository.dart';
 import 'data/repo/stats_repository.dart';
 import 'download/download_queue.dart';
@@ -83,6 +84,11 @@ final artistTracksProvider = StreamProvider.autoDispose.family<List<Track>, Stri
 
 final playlistsProvider = StreamProvider.autoDispose<List<Playlist>>(
     (ref) => ref.watch(repoProvider).watchPlaylists());
+
+/// The songs of a playlist SnyBy fills by itself.
+final autoPlaylistProvider =
+    StreamProvider.autoDispose.family<List<Track>, AutoPlaylist>((ref, list) =>
+        AutoPlaylists(ref.watch(servicesProvider).db).watch(list));
 
 final playlistTracksProvider =
     StreamProvider.autoDispose.family<List<PlaylistEntry>, String>(

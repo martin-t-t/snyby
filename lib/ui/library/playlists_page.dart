@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/db/tables.dart';
+import '../../data/repo/auto_playlists.dart';
 import '../../data/repo/library_repository.dart';
 import '../../import/sources.dart';
 import '../../providers.dart';
@@ -117,8 +118,20 @@ class PlaylistsPage extends ConsumerWidget {
     return ref.watch(playlistsProvider).when(
           data: (pls) => CoverGrid(
             padding: EdgeInsets.fromLTRB(pad.left, 20, pad.right, pad.bottom),
-            itemCount: pls.length + 1,
-            itemBuilder: (context, i, size) {
+            itemCount: AutoPlaylist.values.length + pls.length + 1,
+            itemBuilder: (context, index, size) {
+              // The ones SnyBy fills by itself come first.
+              if (index < AutoPlaylist.values.length) {
+                final auto = AutoPlaylist.values[index];
+                return CoverTile(
+                  cover: PlaylistCover(
+                      name: auto.title, style: auto.coverStyle, size: size),
+                  title: auto.title,
+                  subtitle: 'Automatic',
+                  onTap: () => context.push('/library/auto/${auto.name}'),
+                );
+              }
+              final i = index - AutoPlaylist.values.length;
               if (i == pls.length) {
                 return _NewPlaylistTile(
                     size: size, onTap: () => _createPlaylist(context, ref));

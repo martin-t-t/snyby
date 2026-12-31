@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../anime/player_item.dart';
+import '../data/repo/auto_playlists.dart';
 import '../ui/anime/anime_music_page.dart';
 import '../ui/anime/episode_player.dart';
 import '../ui/anime/downloads_page.dart';
@@ -13,6 +14,7 @@ import '../ui/import/import_link_page.dart';
 import '../ui/import_page.dart';
 import '../ui/library/albums_page.dart';
 import '../ui/library/artists_page.dart';
+import '../ui/library/auto_playlist_page.dart';
 import '../ui/library/library_page.dart';
 import '../ui/library/playlists_page.dart';
 import '../ui/now_playing_page.dart';
@@ -64,6 +66,11 @@ GoRouter buildRouter() => GoRouter(
                   path: 'playlist/:id',
                   builder: (_, s) =>
                       PlaylistDetailPage(playlistId: s.pathParameters['id']!),
+                ),
+                GoRoute(
+                  path: 'auto/:name',
+                  builder: (_, s) => AutoPlaylistPage(
+                      list: AutoPlaylist.byName(s.pathParameters['name'])),
                 ),
               ],
             ),
