@@ -1,6 +1,6 @@
 # Plan — TV & Movies, for SnyBy 1.0.0
 
-> **Status: DRAFT, to be approved by the user.** No issue is created and nothing is built before that.
+> **Status: APPROVED by the user on 2026-12-31**, with search programs added through Torznab (T3).
 
 **Goal.** The third part of SnyBy, the orange circle, opens, and **works the way Anime does**: you
 find a series or a movie, download it from its page, and watch it inside SnyBy, on any of your
@@ -12,11 +12,11 @@ devices, from where you stopped.
 |---|---|---|
 | T1 | Titles, posters, episodes | **Cinemeta**, Stremio's public catalog. No account, no key. |
 | T2 | Your list | **Kept in SnyBy** and synced between your devices. No Trakt. |
-| T3 | Getting files | **Folders you have, links you paste, RSS feeds you add.** No torrent site is built in or named in this part. |
+| T3 | Getting files | **Folders you have, links you paste, RSS feeds and Torznab addresses you add.** No torrent site is built in or named in this part. |
 | T4 | Languages | **Original audio, English subtitles.** You can change both in the player; the choice is remembered per title. |
 | T5 | How it works | **Exactly as Anime: download, then watch inside.** Same pages, same buttons, same player. |
 
-**Proposed here, to confirm with the plan.**
+**Proposed with the plan, approved with it.**
 
 | # | Topic | Proposal |
 |---|---|---|
