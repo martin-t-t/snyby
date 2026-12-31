@@ -5,7 +5,6 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:logging/logging.dart';
 
-import '../data/db/database.dart';
 import '../data/repo/library_repository.dart';
 import '../download/process_runner.dart';
 import '../player/even_volume.dart';
