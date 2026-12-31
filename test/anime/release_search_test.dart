@@ -172,6 +172,35 @@ void main() {
     expect(asked.length, 1);
   });
 
+  test('an episode nobody released alone: only in a batch', () async {
+    String feed(List<String> titles) => '<rss version="2.0"><channel>'
+        '${[
+          for (final (i, t) in titles.indexed)
+            '<item><title>$t</title><link>https://nyaa.si/download/$i.torrent'
+                '</link></item>',
+        ].join()}</channel></rss>';
+    Future<ReleaseBrowser> browse(List<String> titles) async {
+      final b = ReleaseBrowser(
+          show: _show(),
+          fetch: (_) async => feed(titles),
+          pause: Duration.zero);
+      expect(b.onlyIn(1), isNull, reason: 'not searched yet');
+      await b.start();
+      return b;
+    }
+
+    const name = 'Tidewater Signal Harbor Lights';
+    final pack = await browse(['[Kelp] $name S01 (BD 1080p)', '[A] $name - 03']);
+    expect(pack.onlyIn(1), 'only in a full season');
+    expect(pack.onlyIn(3), isNull, reason: 'released alone');
+    final whole = await browse(['[Tidal] $name (01-04) [1080p]']);
+    expect(whole.onlyIn(2), 'only in a full season');
+    final part = await browse(['[Tidal] $name (01-02) [1080p]']);
+    expect(part.onlyIn(2), 'only in a batch');
+    expect(part.onlyIn(3), isNull);
+    expect((await browse([])).onlyIn(1), isNull);
+  });
+
   test('nothing under the romaji title: the English one is tried', () async {
     final asked = <String>[];
     final b = ReleaseBrowser(

@@ -268,6 +268,7 @@ class _ShowState extends ConsumerState<_Show> {
                     view: v,
                     group: group,
                     release: group?.episodes[v.episode],
+                    onlyIn: _browser.onlyIn(v.episode),
                   ),
             ],
           );
@@ -357,10 +358,14 @@ class EpisodeRow extends ConsumerWidget {
       required this.show,
       required this.view,
       this.group,
-      this.release});
+      this.release,
+      this.onlyIn});
 
   final AnimeShow show;
   final EpisodeView view;
+
+  /// "only in a full season": nobody released this episode alone.
+  final String? onlyIn;
 
   /// The nyaa.si group picked above the episodes, and its release of this
   /// episode.
@@ -426,11 +431,12 @@ class EpisodeRow extends ConsumerWidget {
       EpisodeWhere.none => _label(
           watched
               ? (v.watchedOnAniList ? 'watched' : 'watched here')
-              : v.next
-                  ? 'up next'
-                  : v.aired
-                      ? 'aired'
-                      : 'not aired yet',
+              : !v.aired
+                  ? (v.next ? 'up next' : 'not aired yet')
+                  : [
+                      if (v.next) 'up next',
+                      onlyIn ?? (v.next ? null : 'aired'),
+                    ].nonNulls.join(' · '),
           v.next ? Inks.blue : Uv.muted),
     };
     return Container(
