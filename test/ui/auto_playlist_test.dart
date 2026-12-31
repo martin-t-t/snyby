@@ -56,7 +56,7 @@ void main() {
 
       await tester.tap(find.text('Added recently').first);
       await settle(tester);
-      expect(find.text('Automatic playlist'), findsOneWidget);
+      expect(find.text('AUTOMATIC PLAYLIST'), findsOneWidget);
       expect(find.text('One'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('One'));
