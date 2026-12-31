@@ -3,6 +3,10 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.12 — 31 December 2026
+- Android (phones, AYN Thor): songs of your library that are already in the device's own music folders play from there instead of being downloaded again. SnyBy asks to read your music at the first music sync that needs it, and never changes those files. Settings › Library turns it off.
+- Android: SnyBy no longer forgets to ask about notifications when another question is on screen.
+
 ## 0.9.11 — 31 December 2026
 - Even volume: quiet and loud songs play at about the same level. The PC measures your songs once, in the background, and sync brings the result to your other devices. On by default, in Settings › Sound.
 - Three automatic playlists, first in Library › Playlists: Most played this month, Not heard in 6 months, and Added recently.
