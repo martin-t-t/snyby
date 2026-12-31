@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.14 — 31 December 2026
+- Anime: an episode nobody released on its own, but that a full-season download has, now says "only in a full season" instead of "aired". Its Download is in the batches above the episodes.
+
 ## 0.9.13 — 31 December 2026
 - Anime: a new Search button finds any anime, on your AniList list or not, by its English, romaji or Japanese title. A show that isn't on your list opens like the others, with its episodes and music. AniList isn't told.
 - Anime › Downloads shows the right title for shows that aren't on your list any more.
