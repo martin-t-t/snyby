@@ -233,6 +233,8 @@ void main() {
       expect(cards.evaluate().length, lessThan(46));
       expect(tester.takeException(), isNull);
 
+      await tester.ensureVisible(find.text('Long 90'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Long 90'));
       await tester.pumpAndSettle();
       await settle();

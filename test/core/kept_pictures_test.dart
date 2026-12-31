@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -78,18 +79,17 @@ void main() {
 
   testWidgets('what is not a picture is not kept', (tester) async {
     final kept = open();
-    Object? error;
-    await tester.pumpWidget(Image(
-        image: KeptImage('https://a.test/1', kept),
-        errorBuilder: (_, e, _) {
-          error = e;
-          return const SizedBox();
-        }));
-    for (var i = 0; i < 10 && error == null; i++) {
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-    }
+    // Outside the test's own clock: reading and saving are real.
+    final error = await tester.runAsync(() {
+      final failed = Completer<Object>();
+      KeptImage('https://a.test/1', kept)
+          .resolve(ImageConfiguration.empty)
+          .addListener(ImageStreamListener(
+              (_, _) => failed.completeError('it was drawn'),
+              onError: (e, _) => failed.complete(e)));
+      return failed.future.timeout(const Duration(seconds: 20));
+    });
+    expect(asked, ['/1']);
     expect(error, isNotNull);
     expect(files(), isEmpty);
   });
