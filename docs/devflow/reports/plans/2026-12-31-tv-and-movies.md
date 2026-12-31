@@ -169,8 +169,8 @@ On PC, iPhone and Thor: the home page, the search, a series, a movie, the downlo
 ## Task 9 — iPhone, Android and Thor
 - Copy an episode or a movie from the PC, or download it on the phone, with Anime's rules (Wi-Fi,
   in the background on Android).
-- Movies are large: the free space is checked before a copy or a download starts. The largest
-  file accepted from the PC is raised if 4K movies need it.
+- Movies are large: the free space is checked before a copy or a download starts. (A copy
+  from the PC accepts files up to 40 GB today: enough.)
 - **Expected: no Swift change.** If one is needed, the user is asked before it is merged.
 
 ## Task 10 — Opening the part
