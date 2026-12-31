@@ -281,6 +281,26 @@ class ReleaseBrowser extends ChangeNotifier {
     return null;
   }
 
+  /// "only in a full season" or "only in a batch" when nobody released
+  /// [episode] alone and a batch has it; null otherwise, and while the
+  /// search goes on.
+  String? onlyIn(int episode) {
+    if (searching || groups.any((g) => g.episodes.containsKey(episode))) {
+      return null;
+    }
+    final total = show.episodes;
+    var some = false;
+    for (final b in batches) {
+      final held = b.episodes;
+      if (held.isEmpty ||
+          (total != null && held.first <= 1 && held.last >= total)) {
+        return 'only in a full season';
+      }
+      some = some || held.contains(episode);
+    }
+    return some ? 'only in a batch' : null;
+  }
+
   Future<List<FeedItem>> _search(String words, {bool bySeeders = false}) async =>
       parseFeed(await fetch(nyaaSearchUrl(words, bySeeders: bySeeders)));
 
