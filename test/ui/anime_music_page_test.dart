@@ -123,9 +123,9 @@ void main() {
       animeThemesReaderProvider.overrideWithValue(AnimeThemesReader(
           post: (b) async => asked++ == 0
               ? throw ThemesUnavailable('AnimeThemes answered 503')
-              : b.contains('findAnimeByExternalSite')
+              : b.contains('filterAnimeByExternalSite')
                   ? themesFixture('unknown')
-                  : '{"data":{"animePagination":{"data":[]}}}')),
+                  : '{"data":{"animeConnection":{"nodes":[]}}}')),
     ], child: const MaterialApp(home: AnimeMusicPage(mediaId: 1))));
     Future<void> settle() async {
       for (var i = 0; i < 5; i++) {
