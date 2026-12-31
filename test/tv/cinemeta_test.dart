@@ -58,10 +58,32 @@ Map<String, Object?> _ep(Object? season, Object? number, [String name = '']) =>
       'thumbnail': 'https://episodes.metahub.space/tt11111111/1/1/w780.jpg',
     };
 
+/// What a search for "sintel" gives, with the film added where a wider
+/// catalog would have it: Cinemeta's own answer leaves it out.
+final _sintelResults = jsonEncode({
+  'metas': [
+    for (final (id, name, year) in [
+      ('tt30094508', 'SinÉl', '2024'),
+      ('tt9638668', 'Single Street', '2019'),
+      ('tt1985949', 'The Angry Birds Movie', '2016'),
+      ('tt1727587', 'Sintel', '2010'),
+    ])
+      {
+        'id': id,
+        'imdb_id': id,
+        'type': 'movie',
+        'name': name,
+        'releaseInfo': year,
+        'poster': 'https://images.metahub.space/poster/small/$id/img',
+        'links': <Object>[],
+      },
+  ],
+});
+
 void main() {
   group('search', () {
     test('the title with exactly that name comes first', () async {
-      final fake = _Fake({'/movie/': fixture('search_sintel.json')});
+      final fake = _Fake({'/movie/': _sintelResults});
       final r = await CinemetaCatalog(transport: fake).search(' Sintel ');
       expect(r.first.id, 'tt1727587');
       expect(r.first.name, 'Sintel');
@@ -85,6 +107,27 @@ void main() {
       final fake = _Fake({});
       expect(await CinemetaCatalog(transport: fake).search('  '), isEmpty);
       expect(fake.asked, isEmpty);
+    });
+
+    test('an IMDb link or number finds a title the search misses', () async {
+      for (final words in [
+        'tt1727587',
+        'https://www.imdb.com/title/tt1727587/?ref_=nv_sr_srsg_0',
+      ]) {
+        final fake = _Fake(
+            {'/meta/series/': '{"meta":{}}', '/meta/movie/': fixture('sintel.json')});
+        final r = await CinemetaCatalog(transport: fake).search(words);
+        expect((r.single.id, r.single.kind, r.single.name),
+            ('tt1727587', TvKind.movie, 'Sintel'));
+        expect(fake.asked.where((u) => u.contains('/catalog/')), isEmpty);
+      }
+      // The film's page answered to a question about a series.
+      final both = _Fake({'/meta/': fixture('sintel.json')});
+      expect((await CinemetaCatalog(transport: both).search('tt1727587'))
+          .single.kind, TvKind.movie);
+      final none = _Fake({'/meta/': 404});
+      expect(await CinemetaCatalog(transport: none).search('tt1727587'),
+          isEmpty);
     });
 
     test('nothing found', () async {
@@ -117,7 +160,7 @@ void main() {
     test('one half failing leaves the other; both failing says so', () async {
       final half = _Fake({
         '/series/': const SocketException('no route'),
-        '/movie/': fixture('search_sintel.json'),
+        '/movie/': _sintelResults,
       });
       expect(await CinemetaCatalog(transport: half).search('sintel'),
           isNotEmpty);

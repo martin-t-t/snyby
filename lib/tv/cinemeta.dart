@@ -94,6 +94,10 @@ class CinemetaCatalog implements TvCatalog {
   Future<List<TvFound>> search(String words) async {
     final w = words.trim();
     if (w.isEmpty) return const [];
+    // An IMDb link or number: that title, which the search may well miss
+    // (short and small films).
+    final id = RegExp(r'\btt[0-9]{5,12}\b').stringMatch(w);
+    if (id != null) return _byId(id);
     // One of the two failing leaves the other's results.
     final answers = await Future.wait([
       for (final k in TvKind.values)
@@ -102,6 +106,23 @@ class CinemetaCatalog implements TvCatalog {
     final lists = answers.whereType<List<TvFound>>().toList();
     if (lists.isEmpty) throw answers.first;
     return rank(w, lists);
+  }
+
+  Future<List<TvFound>> _byId(String id) async {
+    for (final k in TvKind.values) {
+      final t = await title(k, id);
+      if (t == null) continue;
+      return [
+        TvFound(
+            id: id,
+            kind: k,
+            name: t.name,
+            year: t.year,
+            posterUrl: t.posterUrl,
+            backgroundUrl: t.backgroundUrl),
+      ];
+    }
+    return const [];
   }
 
   Future<List<TvFound>> _search(TvKind kind, String words) async {
@@ -166,6 +187,8 @@ class CinemetaCatalog implements TvCatalog {
     if (m is! Map<String, dynamic>) {
       throw const TvCatalogUnavailable('no title in it');
     }
+    // A movie asked for as a series, or the reverse.
+    if (m['type'] is String && m['type'] != kind.name) return null;
     final name = _text(m['name'], maxName);
     if (name.isEmpty || (m['id'] ?? m['imdb_id']) != id) {
       throw const TvCatalogUnavailable('another title in it');
