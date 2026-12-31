@@ -208,7 +208,7 @@ void main() {
                   titleRomaji: 'Long $i',
                   progress: 0,
                   listStatus: 'CURRENT',
-                  updatedAt: 1000 - i,
+                  updatedAt: DateTime(2026).subtract(Duration(days: i)),
                   episodes: 1000,
                   mediaStatus: 'FINISHED'),
           ]));
