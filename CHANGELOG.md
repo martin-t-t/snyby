@@ -3,6 +3,9 @@
 Each version, newest first. SnyBy shows this file when you click its version.
 Every release adds its section here (CI checks it).
 
+## 0.9.10 — 31 December 2026
+- Anime: openings and endings show again on every show's Music page. AnimeThemes, where they come from, had changed how it is asked.
+
 ## 0.9.9 — 31 December 2026
 - Android (phones, AYN Thor): song downloads, episodes and syncs go on when you leave SnyBy or turn the screen off. A quiet notification says what is running.
 - In the background, episodes need Wi-Fi and wait for it to come back. A download that has not moved for 15 minutes ends there and goes on the next time you open SnyBy.
