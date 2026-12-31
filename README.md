@@ -37,7 +37,7 @@ See [docs/install-windows.md](docs/install-windows.md#downloads-m3) for the tool
 
 ## Sound, tags and stats
 
-- **Sound:** a 10-band equalizer with presets and your own curves, and crossfade (1–12 s, albums stay gapless), in *Settings › Sound* or from Now Playing. Both are per device.
+- **Sound:** a 10-band equalizer with presets and your own curves, and crossfade (1–12 s, albums stay gapless), in *Settings › Sound* or from Now Playing. *Even volume* (on by default) plays quiet and loud songs at about the same level: the PC measures them, sync brings the result to the other devices. All are per device.
 - **Edit tags:** *Edit tags* on a song, several songs or an album. Edits sync to every device; on the PC they are also written into the music file (files in your own folders only if you turn that on). *Find on MusicBrainz* fills in the details, and the PC can change covers.
 - **Stats:** top songs, artists and albums for this week, month, year and all time, listening time and recently played, from every device.
 

@@ -24,6 +24,9 @@ abstract class Voice {
 
   /// 0..1.
   Future<void> setVolume(double v);
+
+  /// The file's own gain (dB, even volume), on top of the volume.
+  Future<void> setGain(double db);
   Future<void> setAudioFilter(String? lavfi);
   Future<void> dispose();
 }
@@ -151,6 +154,10 @@ class CrossfadeEngine implements AudioEngine {
   Voice _cur;
   List<String> _paths = const [];
   List<String?> _albums = const [];
+  Map<String, double> _gains = const {};
+
+  /// The file each voice holds.
+  final _files = <Voice, String>{};
   int _index = -1;
   RepeatMode _repeat = RepeatMode.off;
   double _volume = 1;
@@ -207,6 +214,8 @@ class CrossfadeEngine implements AudioEngine {
   Future<bool> _open(Voice v, String path,
       {Duration start = Duration.zero}) async {
     try {
+      _files[v] = path;
+      unawaited(v.setGain(_gains[path] ?? 0));
       await v.open(path, start: start);
       return true;
     } on Object catch (e) {
@@ -304,8 +313,11 @@ class CrossfadeEngine implements AudioEngine {
 
   Future<void> _applyFade(_Fade f) async {
     final t = (f.elapsed.inMicroseconds / f.length.inMicroseconds).clamp(0.0, 1.0);
-    await f.from.setVolume(_volume * math.cos(t * math.pi / 2));
-    await f.to.setVolume(_volume * math.sin(t * math.pi / 2));
+    // mpv cubes its volume: the cube root makes the two songs add up to an
+    // even level, with no dip in the middle.
+    double ramp(double x) => math.pow(math.max(x, 0), 1 / 3).toDouble();
+    await f.from.setVolume(_volume * ramp(math.cos(t * math.pi / 2)));
+    await f.to.setVolume(_volume * ramp(math.sin(t * math.pi / 2)));
   }
 
   /// The incoming track takes over at once: it is the current track for
@@ -509,6 +521,14 @@ class CrossfadeEngine implements AudioEngine {
   }
 
   @override
+  Future<void> setGains(Map<String, double> gains) async {
+    _gains = gains;
+    for (final MapEntry(key: v, value: file) in _files.entries.toList()) {
+      await v.setGain(gains[file] ?? 0);
+    }
+  }
+
+  @override
   Future<void> setAudioFilter(String? lavfi) async {
     await _a.setAudioFilter(lavfi);
     await _b.setAudioFilter(lavfi);
@@ -658,6 +678,12 @@ class SwitchingEngine implements AudioEngine {
   Future<void> setVolume(double v) async {
     await gapless.setVolume(v);
     await crossfade.setVolume(v);
+  }
+
+  @override
+  Future<void> setGains(Map<String, double> gains) async {
+    await gapless.setGains(gains);
+    await crossfade.setGains(gains);
   }
 
   @override

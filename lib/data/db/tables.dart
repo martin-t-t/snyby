@@ -46,6 +46,10 @@ class Tracks extends Table with Synced {
   // --- group "mb" (written by the M3 MusicBrainz lookup) ---
   TextColumn get mbHlc => text().nullable()();
   TextColumn get mbRecordingId => text().nullable()();
+
+  // --- group "loudness" (v12): measured by the PC, see `Loudness`.
+  TextColumn get loudnessHlc => text().nullable()();
+  TextColumn get loudness => text().nullable()();
 }
 
 class Playlists extends Table with Synced {

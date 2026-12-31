@@ -143,6 +143,9 @@ Future<void> main() async {
     }());
   }
 
+  // Even volume: the PC measures the songs, for every device.
+  services.loudness?.start();
+
   final downloads = services.downloads;
   if (downloads != null) {
     unawaited(downloads.start().catchError((Object e, StackTrace st) {
@@ -160,6 +163,8 @@ Future<void> main() async {
       await DesktopTray.start(repo: services.repo, downloads: downloads);
   // Quitting saves the queue first.
   tray?.beforeQuit['player'] = services.player.dispose;
+  final loudness = services.loudness;
+  if (loudness != null) tray?.beforeQuit['loudness'] = loudness.stop;
   if (Platform.isWindows) await WindowFrame.hideSystemTitleBar();
 
   if (Platform.isWindows) {

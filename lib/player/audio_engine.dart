@@ -34,6 +34,10 @@ abstract class AudioEngine {
   /// keep albums gapless (M4). Engines that never fade ignore it.
   Future<void> setAlbumKeys(List<String?> keys);
 
+  /// What to add to each file when it plays, in dB (even volume), by its
+  /// path; nothing for the others. Applies to the playing one at once.
+  Future<void> setGains(Map<String, double> gains);
+
   /// lavfi audio filter chain (equalizer, M4). `null` clears it.
   Future<void> setAudioFilter(String? lavfi);
   Future<void> dispose();

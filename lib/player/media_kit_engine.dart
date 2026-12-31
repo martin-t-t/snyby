@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'audio_engine.dart';
 import 'crossfade.dart';
 import 'equalizer.dart';
+import 'loudness.dart';
 import 'play_queue.dart';
 import 'playlist_edit.dart';
 
@@ -21,6 +22,10 @@ class MediaKitEngine implements AudioEngine {
   late final StreamSubscription<mk.Playlist> _sub;
   double _volume = 1;
   double _preamp = 1;
+  Map<String, double> _gains = const {};
+
+  /// The gain of the file now playing (dB).
+  double _gain = 0;
   final _indexC = StreamController<int>.broadcast();
   int? _lastIndex;
 
@@ -43,7 +48,17 @@ class MediaKitEngine implements AudioEngine {
     }
     if (i == _lastIndex) return;
     _lastIndex = i;
+    _useGainOf(i);
     _indexC.add(i);
+  }
+
+  /// Entry [i] is the playing one: its own gain applies.
+  void _useGainOf(int? i) {
+    if (i == null || i < 0 || i >= _list.length) return;
+    final gain = _gains[_list[i]] ?? 0;
+    if (gain == _gain) return;
+    _gain = gain;
+    unawaited(setVolume(_volume));
   }
 
   void _endEdit() {
@@ -75,6 +90,8 @@ class MediaKitEngine implements AudioEngine {
       mk.Playlist(filePaths.map(mk.Media.new).toList(), index: startIndex),
       play: false,
     );
+    // Its index may be the last song's: no change is reported then.
+    _useGainOf(startIndex);
     if (start > Duration.zero) {
       // Wait until the file is loaded before seeking.
       await _player.stream.duration.firstWhere((d) => d > Duration.zero)
@@ -159,7 +176,14 @@ class MediaKitEngine implements AudioEngine {
   @override
   Future<void> setVolume(double v) {
     _volume = v;
-    return _player.setVolume((_volume * _preamp * 100).clamp(0, 100));
+    return _player
+        .setVolume(mpvVolume(_volume, preamp: _preamp, gainDb: _gain));
+  }
+
+  @override
+  Future<void> setGains(Map<String, double> gains) async {
+    _gains = gains;
+    _useGainOf(_lastIndex);
   }
 
   /// Gapless already: albums need nothing more.
@@ -192,6 +216,7 @@ class MediaKitVoice implements Voice {
   final mk.Player _player;
   double _volume = 1;
   double _preamp = 1;
+  double _gain = 0;
 
   mk.NativePlayer? get _native =>
       _player.platform is mk.NativePlayer ? _player.platform as mk.NativePlayer : null;
@@ -231,8 +256,17 @@ class MediaKitVoice implements Voice {
   @override
   Future<void> setVolume(double v) {
     _volume = v;
-    return _player.setVolume((_volume * _preamp * 100).clamp(0, 100));
+    return _player
+        .setVolume(mpvVolume(_volume, preamp: _preamp, gainDb: _gain));
   }
+
+  @override
+  Future<void> setGain(double db) async {
+    if (db == _gain) return;
+    _gain = db;
+    await setVolume(_volume);
+  }
+
   @override
   Future<void> setAudioFilter(String? lavfi) async {
     // The EQ's preamp goes through the volume: libmpv has no volume filter.

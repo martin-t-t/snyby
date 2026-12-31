@@ -16,15 +16,19 @@ import '../data/repo/device_identity.dart';
 import '../data/repo/library_repository.dart';
 import '../download/downloads.dart';
 import '../download/fetcher.dart';
+import '../download/process_runner.dart';
+import '../download/tool_manager.dart';
 import '../library/content_store.dart';
 import '../library/device_library.dart';
 import '../library/device_music_library.dart';
 import '../library/importer.dart';
+import '../library/loudness_service.dart';
 import '../library/tag_reader.dart';
 import '../player/audio_engine.dart';
 import '../player/crossfade.dart';
 import '../player/device_library_playback.dart';
 import '../player/equalizer.dart';
+import '../player/even_volume.dart';
 import '../player/player_service.dart';
 import '../player/system_volume.dart';
 import '../sync/credentials.dart';
@@ -54,6 +58,8 @@ class AppServices {
     this.downloads,
     this.eq,
     this.crossfade,
+    this.evenVolume,
+    this.loudness,
     this.updates,
     this.deviceLibrary,
   });
@@ -82,6 +88,12 @@ class AppServices {
   /// Crossfade settings (M4); null in tests that don't need them.
   final CrossfadeSettings? crossfade;
 
+  /// Even volume's switch; null in tests that don't need it.
+  final EvenVolume? evenVolume;
+
+  /// Measures the songs for it (PC only).
+  final LoudnessService? loudness;
+
   /// Update check and install (Windows, M4); null elsewhere and in tests.
   final UpdateService? updates;
 
@@ -104,6 +116,7 @@ class AppServices {
     await stopAll({
       'player': player.dispose,
       if (d != null) 'downloads': d.dispose,
+      'loudness': ?loudness?.stop,
       // A sync still running does not keep its server up past the quit.
       if (s != null) 'sync': () => s.stop(patience: const Duration(seconds: 1)),
       ...quitSteps,
@@ -148,6 +161,8 @@ class AppServices {
             library: deviceLibrary,
             cacheDir: p.join(
                 (await getApplicationCacheDirectory()).path, 'library-cache'));
+    final evenVolume = EvenVolume();
+    await evenVolume.load(repo);
     final player = PlayerService(
         repo: repo,
         engine: engine,
@@ -158,7 +173,8 @@ class AppServices {
         resolveAhead: playback?.aheadResolver(library.resolvePath),
         warm: playback == null ? null : (h) => unawaited(playback.warm(h)),
         // iPhone: the app's volume is the iPhone's media volume.
-        systemVolume: SystemVolume.forPlatform());
+        systemVolume: SystemVolume.forPlatform(),
+        evenVolume: evenVolume);
     await crossfade?.load(repo);
     final eq = EqualizerService(repo, engine);
     await eq.load();
@@ -187,6 +203,15 @@ class AppServices {
                 optOut: sync.optOut)
             // Elsewhere: search and add; a PC downloads.
             : Downloads(repo: repo, catalog: YtMusicCatalog(), mobile: true);
+    final tools = downloads.tools;
+    final loudness = Platform.isWindows && tools != null
+        ? LoudnessService(
+            repo: repo,
+            evenVolume: evenVolume,
+            resolvePath: library.resolvePath,
+            runner: const IoProcessRunner(),
+            ffmpeg: () => tools.ensure(ToolId.ffmpeg))
+        : null;
     late final AppServices services;
     final updates = Platform.isWindows
         ? UpdateService(
@@ -231,6 +256,8 @@ class AppServices {
       downloads: downloads,
       eq: eq,
       crossfade: crossfade,
+      evenVolume: evenVolume,
+      loudness: loudness,
       updates: updates,
       deviceLibrary: deviceLibrary,
     );

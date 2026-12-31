@@ -49,7 +49,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   /// Adds [column] to [table] unless it is there already (an upgrade that
   /// was cut short before the schema version was saved).
@@ -165,6 +165,15 @@ class AppDatabase extends _$AppDatabase {
             if (from < 11) {
               // 0.8.5: songs of the iPhone's own Music library (local only).
               await m.createTable(deviceLibraryMatches);
+            }
+            if (from < 12) {
+              // Even volume: how loud each song is.
+              await _addColumn(m, tracks, tracks.loudnessHlc);
+              await _addColumn(m, tracks, tracks.loudness);
+              // An updated PC may have sent measures this device dropped as
+              // unknown: pull the music again (the merge is idempotent).
+              await customStatement('UPDATE peer_domains '
+                  "SET seq_from_them = 0 WHERE domain = 'music'");
             }
           }),
         beforeOpen: (details) async {

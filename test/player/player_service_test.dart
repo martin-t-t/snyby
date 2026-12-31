@@ -81,6 +81,9 @@ class FakeEngine implements AudioEngine {
   List<String?> albumKeys = [];
   @override
   Future<void> setAlbumKeys(List<String?> keys) async => albumKeys = keys;
+  Map<String, double> gains = {};
+  @override
+  Future<void> setGains(Map<String, double> g) async => gains = g;
   @override
   Future<void> setAudioFilter(String? lavfi) async {}
   @override

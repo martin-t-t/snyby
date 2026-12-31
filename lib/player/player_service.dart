@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, listEquals;
+import 'package:flutter/foundation.dart' show ValueNotifier, listEquals, mapEquals;
 import 'package:logging/logging.dart';
 
 import '../data/db/database.dart';
 import '../data/repo/library_repository.dart';
 import 'audio_engine.dart';
+import 'even_volume.dart';
 import 'play_queue.dart';
 import 'stats_recorder.dart';
 import 'system_volume.dart';
@@ -71,6 +72,7 @@ class PlayerService {
     PathResolver? resolveAhead,
     this.warm,
     this.systemVolume,
+    this.evenVolume,
     StatsRecorder? stats,
   })  : resolveAhead = resolveAhead ?? resolvePath,
         stats = stats ?? StatsRecorder(repo) {
@@ -82,6 +84,7 @@ class PlayerService {
       engine.completed.listen((_) => _onCompleted()),
       ?systemVolume?.changes.listen(_onSystemVolume),
     ];
+    evenVolume?.addListener(_onEvenVolume);
   }
 
   final LibraryRepository repo;
@@ -104,6 +107,10 @@ class PlayerService {
   /// buttons, Control Center); the player itself stays at 100 %. Null:
   /// the app has a volume of its own (Windows).
   final SystemVolume? systemVolume;
+
+  /// Quiet and loud songs at about the same level; null in tests that
+  /// don't need it.
+  final EvenVolume? evenVolume;
 
   /// Many paths in one go ("Play all", a big append); without it, each
   /// path is read with [resolvePath].
@@ -310,10 +317,37 @@ class PlayerService {
   /// The playlist the engine was given last.
   List<String> _given = const [];
 
+  /// The gains the engine was given last (path → dB).
+  Map<String, double> _gains = const {};
+
+  /// Gives the engine the gain of each song of [q], before their paths (in
+  /// a [_serial] turn). The songs queued before keep theirs: one of them
+  /// may still be fading out.
+  Future<void> _giveGains(PlayQueue q) async {
+    final even = evenVolume;
+    if (even == null) return;
+    final gains = even.value ? {..._gains} : <String, double>{};
+    if (even.value) {
+      for (final id in q.order) {
+        final t = _tracks[id];
+        final path = _paths[id];
+        if (t != null && path != null) gains[path] = even.gainOf(t);
+      }
+    }
+    if (mapEquals(gains, _gains)) return;
+    _gains = gains;
+    await engine.setGains(gains);
+  }
+
+  /// Turned on or off: heard at once.
+  void _onEvenVolume() =>
+      unawaited(_serial(() => _giveGains(_current.queue)));
+
   /// Gives the engine the paths of [q] as they are now, if they changed
   /// (in a [_serial] turn).
   Future<void> _give(PlayQueue q) async {
     final paths = await _pathsOf(q);
+    await _giveGains(q);
     if (listEquals(paths, _given)) return;
     _given = paths;
     await engine.updatePlaylist(paths, q.index);
@@ -343,6 +377,10 @@ class PlayerService {
           if (identical(_current.queue, q)) await _give(q);
         });
       }
+      // The next song may have been measured since it was queued.
+      await _serial(() async {
+        if (identical(_current.queue, q)) await _giveGains(q);
+      });
     } on Object catch (e) {
       _log.warning('could not look up the songs around this one: $e');
     }
@@ -386,6 +424,7 @@ class PlayerService {
     await engine.setAlbumKeys([for (final id in q.order) albumKey(_tracks[id])]);
     await _serial(() async {
       final paths = _given = await _pathsOf(q);
+      await _giveGains(q);
       await engine.setPlaylist(paths,
           startIndex: q.index, start: from, autoplay: autoplay);
     });
@@ -511,6 +550,7 @@ class PlayerService {
           [for (final id in q.order) albumKey(_tracks[id])]);
       await _serial(() async {
         final paths = _given = await _pathsOf(q);
+        await _giveGains(q);
         await engine.updatePlaylist(paths, q.index);
       });
       await _persist();
@@ -707,6 +747,7 @@ class PlayerService {
   Future<void> dispose() => _disposing ??= _dispose();
 
   Future<void> _dispose() async {
+    evenVolume?.removeListener(_onEvenVolume);
     await stats.stop();
     await _persist();
     for (final s in _subs) {

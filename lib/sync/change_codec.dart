@@ -425,6 +425,9 @@ const Map<String, Map<String, _T>> _schemas = {
     'genre': _str,
     'mbHlc': _hlcN,
     'mbRecordingId': _strN,
+    // v12: even volume (dropped by older devices, as unknown fields).
+    'loudnessHlc': _hlcN,
+    'loudness': _strN,
   },
   SyncEntity.playlists: {
     'id': _id,

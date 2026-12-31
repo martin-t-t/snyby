@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/fractional_index.dart';
 import '../../core/hlc.dart';
 import '../../core/ids.dart';
+import '../../player/loudness.dart';
 import '../db/database.dart';
 import '../db/tables.dart';
 
@@ -221,7 +222,7 @@ class LibraryRepository {
       _recordChange(entity, id, hlc, json);
 
   Future<void> _recordTrack(Track t) => _recordChange(
-      'tracks', t.id, _max([t.hlc, t.tagsHlc, t.mbHlc]), t.toJson());
+      'tracks', t.id, _max([t.hlc, t.tagsHlc, t.mbHlc, t.loudnessHlc]), t.toJson());
 
   Future<void> _recordItem(PlaylistItem i) => _recordChange(
       'playlist_items', i.id, _max([i.hlc, i.targetHlc]), i.toJson());
@@ -427,6 +428,23 @@ class LibraryRepository {
         final row = (await trackById(id))!;
         await _recordTrack(row);
         return row;
+      });
+
+  /// Saves how loud songs are (track id → measure), in one go. A song
+  /// deleted or given another file meanwhile is left out.
+  Future<void> setLoudness(Map<String, Loudness> byId) =>
+      db.transaction(() async {
+        for (final MapEntry(key: id, value: l) in byId.entries) {
+          final t = await trackById(id);
+          if (t == null || t.deleted || t.contentHash != l.contentHash) {
+            continue;
+          }
+          await (db.update(db.tracks)..where((x) => x.id.equals(id))).write(
+              TracksCompanion(
+                  loudness: Value(l.encode()),
+                  loudnessHlc: Value(clock.send().toString())));
+          await _recordTrack((await trackById(id))!);
+        }
       });
 
   /// Tombstones the track. File cleanup is `LibraryService.deleteTrack`'s job.

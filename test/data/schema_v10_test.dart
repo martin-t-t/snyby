@@ -13,8 +13,8 @@ void main() {
   setUp(() async => tmp = await Directory.systemTemp.createTemp('snyby_v10_'));
   tearDown(() => tmp.delete(recursive: true));
 
-  test('upgrading a 0.7.x (v9) database starts Music and Anime sync where '
-      'the one sync was', () async {
+  test('upgrading a 0.7.x (v9) database starts Anime sync where the one '
+      'sync was; Music starts over (v12)', () async {
     final file = File('${tmp.path}/library.db');
     var db = AppDatabase.file(file);
     final peers = PeerRepository(db);
@@ -32,7 +32,7 @@ void main() {
     db = AppDatabase.file(file);
     try {
       final repo = PeerRepository(db);
-      expect(await repo.seqFromThem('dev-b', 'music'), 42);
+      expect(await repo.seqFromThem('dev-b', 'music'), 0);
       expect(await repo.seqFromThem('dev-b', 'anime'), 42);
       expect((await repo.domainState('dev-b', 'music'))!.seqSent, 0);
       final log = await repo.watchLog(domain: 'anime').first;
