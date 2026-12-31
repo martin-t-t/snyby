@@ -187,6 +187,67 @@ void main() {
     await disposeTestServices(tester, s);
   });
 
+  for (final (name, size, os) in [
+    ('PC', const Size(1280, 900), DeviceOs.windows),
+    ('phone', const Size(390, 844), DeviceOs.android),
+    ('AYN Thor', const Size(731, 411), DeviceOs.android),
+  ]) {
+    testWidgets('a long list and a long show build only what shows ($name)',
+        (tester) async {
+      DeviceKind.debugOs = os;
+      addTearDown(() => DeviceKind.debugOs = null);
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (s, _) = (await tester.runAsync(buildTestServices))!;
+      await tester.runAsync(() => AnimeRepository(s.repo).saveWatching([
+            for (var i = 1; i <= 90; i++)
+              AniListEntry(
+                  mediaId: i,
+                  titleRomaji: 'Long $i',
+                  progress: 0,
+                  listStatus: 'CURRENT',
+                  updatedAt: DateTime(2026).subtract(Duration(days: i)),
+                  episodes: 1000,
+                  mediaStatus: 'FINISHED'),
+          ]));
+      await tester.runAsync(() => AnimeRepository(s.repo).setUserName('kaito'));
+      await pumpAnime(tester, s,
+          answers: [const SocketException('no network')]);
+      Future<void> settle() async {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await tester.pumpAndSettle();
+      }
+
+      await settle();
+      final cards = find.byWidgetPredicate(
+          (w) => w is AnimeShowCard || w is AnimePosterTile,
+          skipOffstage: false);
+      expect(cards.evaluate().length, inInclusiveRange(3, 45));
+      expect(find.text('Long 1'), findsOneWidget);
+      expect(find.text('Long 90', skipOffstage: false), findsNothing);
+      await tester.scrollUntilVisible(find.text('Long 90'), 300,
+          scrollable: find.byType(Scrollable).last, maxScrolls: 200);
+      expect(cards.evaluate().length, lessThan(46));
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.text('Long 90'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Long 90'));
+      await tester.pumpAndSettle();
+      await settle();
+      final rows = find.byType(EpisodeRow, skipOffstage: false);
+      final list = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(find.text('Ep 40'), 200,
+          scrollable: list);
+      expect(rows.evaluate().length, inInclusiveRange(3, 60));
+      expect(tester.takeException(), isNull);
+      await disposeTestServices(tester, s);
+    });
+  }
+
   testWidgets('its sections fold, and stay so on the other shows',
       (tester) async {
     final (s, _) = (await tester.runAsync(buildTestServices))!;
@@ -298,8 +359,7 @@ void main() {
     final list = find.byType(Scrollable).last;
     await tester.scrollUntilVisible(find.text('Ep 6'), 100, scrollable: list);
     const mark = 'Mark as watched (in SnyBy only)';
-    final marks = find.byTooltip(mark).evaluate().length;
-    expect(marks, greaterThan(0));
+    expect(find.byTooltip(mark), findsAtLeastNWidgets(1));
     expect(find.byTooltip('Mark as not watched'), findsNothing);
 
     final ep6 = find.ancestor(
@@ -324,7 +384,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Mark as not watched'), findsNothing);
-    expect(find.byTooltip(mark).evaluate().length, marks);
+    expect(toggle, findsOneWidget);
     await disposeTestServices(tester, s);
   });
 

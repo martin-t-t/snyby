@@ -213,7 +213,9 @@ class _ShowState extends ConsumerState<_Show> {
     final windows = Platform.isWindows;
     final episodesOpen = FoldTitle.isOpen(ref, _episodesSection);
     final gettingOpen = FoldTitle.isOpen(ref, _gettingSection);
-    return ListView(padding: pagePadding(context), children: [
+    // Slivers: only the episodes in view are built, whatever the show's
+    // length.
+    final top = <Widget>[
       Align(
           alignment: Alignment.centerLeft,
           child: BackLink(widget.back,
@@ -240,53 +242,59 @@ class _ShowState extends ConsumerState<_Show> {
         ],
       ),
       const SizedBox(height: 28),
-      ListenableBuilder(
-        listenable: _browser,
-        builder: (context, _) {
-          final group = _browser.current;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_browser.batches.isNotEmpty) ...[
-                _Batches(show: show, batches: _browser.batches),
-                const SizedBox(height: 20),
-              ],
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  FoldTitle(
-                      section: _episodesSection,
-                      title: const SectionTitle('Episodes'),
-                      count: eps.length),
-                  if ((show.aired ?? 0) > 0)
-                    _ReleasePicker(
-                      browser: _browser,
-                      onSearch: () => unawaited(_searchAsked()),
-                      onPick: (k) => unawaited(_pick(k)),
-                    ),
+    ];
+    final list = ListenableBuilder(
+      listenable: _browser,
+      builder: (context, _) {
+        final group = _browser.current;
+        return SliverMainAxisGroup(slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_browser.batches.isNotEmpty) ...[
+                  _Batches(show: show, batches: _browser.batches),
+                  const SizedBox(height: 20),
                 ],
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    FoldTitle(
+                        section: _episodesSection,
+                        title: const SectionTitle('Episodes'),
+                        count: eps.length),
+                    if ((show.aired ?? 0) > 0)
+                      _ReleasePicker(
+                        browser: _browser,
+                        onSearch: () => unawaited(_searchAsked()),
+                        onPick: (k) => unawaited(_pick(k)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (episodesOpen && eps.isEmpty)
+                  const MutedText('No episode has aired yet.'),
+              ],
+            ),
+          ),
+          if (episodesOpen)
+            SliverList.builder(
+              itemCount: eps.length,
+              itemBuilder: (_, i) => EpisodeRow(
+                show: show,
+                view: eps[i],
+                group: group,
+                release: group?.episodes[eps[i].episode],
+                onlyIn: _browser.onlyIn(eps[i].episode),
               ),
-              const SizedBox(height: 8),
-              if (!episodesOpen)
-                const SizedBox.shrink()
-              else if (eps.isEmpty)
-                const MutedText('No episode has aired yet.')
-              else
-                for (final v in eps)
-                  EpisodeRow(
-                    show: show,
-                    view: v,
-                    group: group,
-                    release: group?.episodes[v.episode],
-                    onlyIn: _browser.onlyIn(v.episode),
-                  ),
-            ],
-          );
-        },
-      ),
+            ),
+        ]);
+      },
+    );
+    final bottom = <Widget>[
       const SizedBox(height: 20),
       UvCard(gap: 6, children: [
         const FoldTitle(
@@ -314,6 +322,17 @@ class _ShowState extends ConsumerState<_Show> {
       const MutedText('Progress comes from AniList: change it there. Click '
           "an episode's circle to mark it watched in SnyBy only: AniList "
           "isn't told."),
+    ];
+    Widget column(List<Widget> children) => SliverToBoxAdapter(
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children));
+    return CustomScrollView(slivers: [
+      SliverPadding(
+        padding: pagePadding(context),
+        sliver: SliverMainAxisGroup(
+            slivers: [column(top), list, column(bottom)]),
+      ),
     ]);
   }
 }
