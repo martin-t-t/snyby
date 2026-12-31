@@ -16,9 +16,10 @@ Map<String, Object?> _theme(int id, String type, String title,
       'sequence': sequence,
       'song': {
         'title': {'romaji': title, 'native': native},
-        'performances': [
+        'staff': [
           if (artist != null)
             {
+              'role': 'Performance',
               'relevance': 1,
               'artist': {
                 'name': {'main': artist}
@@ -26,7 +27,7 @@ Map<String, Object?> _theme(int id, String type, String title,
             },
         ],
       },
-      'animethemeentries': [
+      'entries': [
         if (link != null)
           {
             'version': 1,
@@ -41,8 +42,8 @@ Map<String, Object?> _theme(int id, String type, String title,
 
 String _answer(List<Object?> themes) => jsonEncode({
       'data': {
-        'findAnimeByExternalSite': [
-          {'animethemes': themes}
+        'filterAnimeByExternalSite': [
+          {'themes': themes}
         ]
       }
     });
@@ -78,11 +79,11 @@ void main() {
         AnimeThemesReader(post: (b) async {
           sent.add(jsonDecode(b) as Map<String, Object?>);
           return themesFixture(
-              b.contains('findAnimeByExternalSite') ? 'unknown' : 'fool_night');
+              b.contains('filterAnimeByExternalSite') ? 'unknown' : 'fool_night');
         }).themes(213457, titles: titles, year: year);
 
     final themes = await read(['Fool Night', 'フールナイト'], 2026);
-    expect(sent.last['variables'], {'title': 'Fool Night'});
+    expect(sent.last['variables'], {'title': '%Fool Night%'});
     expect(themes.map((t) => '${t.label} ${t.title} – ${t.artist}'),
         ['OP1 Shake! spit out – Tempalay', 'ED1 Iki – Nowlu']);
     expect(themes.last.altTitle, '息');
@@ -91,6 +92,24 @@ void main() {
     // Another year, or only part of the name: another show.
     expect(await read(['Fool Night'], 2019), isEmpty);
     expect(await read(['Fool'], 2026), isEmpty);
+  });
+
+  test('the performers only, in their order', () {
+    final fate = parseThemes(themesFixture('fate_strange_fake'));
+    expect(fate.map((t) => '${t.label} ${t.title} – ${t.artist}'), [
+      'OP1 PROVANT – SawanoHiroyuki[nZk], Jean-Ken Johnny, TAKUMA',
+      'ED1 FAKEit – SawanoHiroyuki[nZk], Laco',
+      'ED2 Senzaiteki na Ai – 13.3g',
+    ]);
+    expect(fate.every((t) => t.video != null), isTrue);
+  });
+
+  test('a question AnimeThemes refuses: its reason is kept for the log', () {
+    expect(
+        () => parseThemes('{"data":null,"errors":[{"message":"Unknown field '
+            'themes"}]}'),
+        throwsA(isA<ThemesUnavailable>().having((e) => e.message, 'message',
+            contains('Unknown field themes'))));
   });
 
   test('no artist listed, and a show AnimeThemes lacks', () {
