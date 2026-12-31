@@ -4,6 +4,7 @@ import '../../app/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/anime_repository.dart';
 import '../ink/figures.dart';
+import '../widgets/fill_image.dart';
 
 /// A show's cover: AniList's picture when there is one (D11), else ink
 /// figures seeded by the title. A picture that fails to load falls back
@@ -30,6 +31,7 @@ class AnimeCover extends StatelessWidget {
               painter: FigureCoverPainter(show.title)),
         );
     final url = show.coverUrl;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(
@@ -37,10 +39,11 @@ class AnimeCover extends StatelessWidget {
         height: height,
         child: url == null
             ? figures()
-            : Image.network(url,
+            : Image(
+                image: FillImage(NetworkImage(url),
+                    width: (width * dpr).round(),
+                    height: (height * dpr).round()),
                 fit: BoxFit.cover,
-                cacheWidth:
-                    (width * MediaQuery.devicePixelRatioOf(context)).round(),
                 errorBuilder: (_, _, _) => figures(),
                 frameBuilder: (_, child, frame, sync) =>
                     frame == null && !sync ? ColoredBox(color: ground) : child),

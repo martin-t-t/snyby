@@ -5,6 +5,18 @@ library;
 
 import '../video/video_files.dart' show videoExtensions;
 
+final _subtitleFile =
+    RegExp(r'\.(?:ass|ssa|srt|vtt|sub|idx|sup)$', caseSensitive: false);
+
+/// Below this no release holds an episode, however short.
+const _smallestVideo = 3 << 20;
+
+/// Whether a release called [title] is only subtitles: named as a
+/// subtitle file, or too small ([size], when known) for a video.
+bool isSubtitlesOnly(String title, int? size) =>
+    _subtitleFile.hasMatch(title.trim()) ||
+    (size != null && size < _smallestVideo);
+
 /// What a release name tells.
 class ReleaseName {
   const ReleaseName({
