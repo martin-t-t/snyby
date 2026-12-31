@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../anime/anime_music.dart';
 import '../../anime/anime_providers.dart';
 import '../../anime/anime_themes.dart';
-import '../../anime/player_item.dart';
+import '../../video/player_item.dart';
 import '../../app/part.dart';
 import '../../app/theme.dart';
 import '../../catalog/ytmusic.dart';

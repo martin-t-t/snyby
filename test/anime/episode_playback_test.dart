@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snyby/anime/episode_playback.dart';
+import 'package:snyby/video/video_playback.dart';
 
 void main() {
   group('subtitles', () {

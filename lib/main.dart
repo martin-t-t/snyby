@@ -12,11 +12,11 @@ import 'package:smtc_windows/smtc_windows.dart';
 
 import 'anime/anime_downloads.dart';
 import 'anime/anime_providers.dart';
-import 'anime/aria2.dart';
+import 'video/aria2.dart';
 import 'anime/episodes_folder.dart';
 import 'anime/feeds.dart';
-import 'anime/phone_background.dart';
-import 'anime/phone_torrent_engine.dart';
+import 'video/phone_background.dart';
+import 'video/phone_torrent_engine.dart';
 import 'app/part.dart';
 import 'app/app.dart';
 import 'app/background_work.dart';

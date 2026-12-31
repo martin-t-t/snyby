@@ -3,6 +3,8 @@
 /// them to shows on your list.
 library;
 
+import '../video/video_files.dart' show videoExtensions;
+
 /// What a release name tells.
 class ReleaseName {
   const ReleaseName({
@@ -46,7 +48,6 @@ class ReleaseName {
       ? const []
       : [for (var e = episode!; e <= (episodeEnd ?? episode!); e++) e];
 
-  static const videoExtensions = {'mkv', 'mp4', 'webm', 'avi'};
   static const _strip = {...videoExtensions, 'torrent'};
 
   static final _brackets = RegExp(r'\[([^\]]*)\]|\(([^)]*)\)|【([^】]*)】');
@@ -237,13 +238,4 @@ int? matchShow(ReleaseName r, Iterable<ShowTitles> shows) {
     }
   }
   return hits.length == 1 ? hits.single : null;
-}
-
-/// Whether [path] names a video file SnyBy plays (by its extension).
-bool isVideoPath(String path) {
-  final name = path.split(RegExp(r'[/\\]')).last;
-  final dot = name.lastIndexOf('.');
-  return dot > 0 &&
-      ReleaseName.videoExtensions
-          .contains(name.substring(dot + 1).toLowerCase());
 }

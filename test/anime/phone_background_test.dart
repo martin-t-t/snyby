@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snyby/anime/phone_background.dart';
+import 'package:snyby/video/phone_background.dart';
 import 'package:snyby/app/background_work.dart';
 
 import '../app/fake_background_host.dart';

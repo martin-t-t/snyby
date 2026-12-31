@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../anime/anime_downloads.dart';
 import '../../anime/anime_providers.dart';
-import '../../anime/aria2.dart';
+import '../../video/aria2.dart';
 import '../../anime/anime_service.dart';
 import '../../app/theme.dart';
 import '../../core/device_kind.dart';
