@@ -3,17 +3,12 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/ids.dart';
+import '../../video/video_store.dart';
 import '../db/database.dart';
 import 'library_repository.dart';
 
-/// Where an episode came from (plan 0.7.1).
-/// `copy`: copied from another device, to play it here (0.7.8).
-enum EpisodeSource { folder, link, feed, copy }
-
-/// What a download is (plan 0.7.1, E4).
-enum RequestKind { magnet, torrent, direct }
-
-enum RequestState { waiting, downloading, done, failed, stopped }
+export '../../video/video_store.dart'
+    show EpisodeSource, RequestKind, RequestState;
 
 /// Share of an episode that counts as watched (spec §6).
 const kWatchedShare = 0.9;

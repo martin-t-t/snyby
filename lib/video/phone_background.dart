@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 
 import '../app/background_work.dart';
-import 'anime_downloads.dart';
+import 'video_downloads.dart';
 
 final _log = Logger('anime.phone');
 
@@ -96,7 +96,7 @@ class PhoneEpisodesInBackground {
 
   /// Tells [work] what [queue] does, after each of its passes.
   static StreamSubscription<Object?> report(
-          AnimeDownloads queue, BackgroundWork work) =>
+          VideoDownloads queue, BackgroundWork work) =>
       queue.live.listen((live) {
         var done = 0, total = 0;
         for (final d in live.values) {

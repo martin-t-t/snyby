@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snyby/anime/phone_torrent_engine.dart';
-import 'package:snyby/anime/release_name.dart';
+import 'package:snyby/video/phone_torrent_engine.dart';
+import 'package:snyby/video/video_files.dart';
 import 'package:snyby/core/ids.dart';
 
 /// Names that come from other devices or from torrents, used as paths.

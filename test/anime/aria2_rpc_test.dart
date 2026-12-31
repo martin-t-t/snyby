@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snyby/anime/aria2.dart';
+import 'package:snyby/video/aria2.dart';
 
 void main() {
   test('RPC calls carry their length: aria2 cannot read a chunked body',

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snyby/anime/tracker_announce.dart';
+import 'package:snyby/video/tracker_announce.dart';
 
 final _hash = Uint8List.fromList(List.generate(20, (i) => i * 11 % 256));
 final _id = newPeerId();

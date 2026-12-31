@@ -7,7 +7,9 @@ import 'package:path/path.dart' as p;
 import '../core/kept_pictures.dart';
 import '../data/db/database.dart';
 import '../data/repo/anime_repository.dart';
+import '../data/repo/anime_video_store.dart';
 import '../data/repo/episode_repository.dart';
+import '../video/video_store.dart' show VideoStore;
 import '../providers.dart';
 import '../catalog/ytmusic.dart';
 import 'anilist.dart';
@@ -27,6 +29,10 @@ final animeRepoProvider =
 /// Episode files, positions, feeds and downloads (0.7.1).
 final episodeRepoProvider = Provider<EpisodeRepository>(
     (ref) => EpisodeRepository(ref.watch(repoProvider)));
+
+/// The same, as the player asks for them.
+final animeVideoStoreProvider = Provider<VideoStore>(
+    (ref) => AnimeVideoStore(ref.watch(episodeRepoProvider)));
 
 /// Copies of episodes from the PC (0.7.8). Null without sync.
 final episodeCopierProvider = Provider<EpisodeCopier?>((ref) {
@@ -57,8 +63,8 @@ class EpisodesFolderNotifier extends Notifier<String> {
   Future<void> set(String folder) async {
     await ref.read(repoProvider).setPref(EpisodesFolder.prefKey, folder);
     ref.read(servicesProvider).paths.animeRoot = folder;
-    ref.read(animeTorrentsProvider)?.downloads.animeRoot = folder;
-    ref.read(episodeCopierProvider)?.animeRoot = folder;
+    ref.read(animeTorrentsProvider)?.downloads.root = folder;
+    ref.read(episodeCopierProvider)?.root = folder;
     state = folder;
   }
 }
@@ -190,7 +196,7 @@ final animeShowProvider = StreamProvider.autoDispose.family<AnimeShow?, int>(
 
 /// Folders you already have (0.7.1), this device's own.
 final animeFoldersProvider = Provider<AnimeFolders>((ref) =>
-    AnimeFolders(ref.watch(repoProvider), ref.watch(episodeRepoProvider)));
+    AnimeFolders(ref.watch(episodeRepoProvider)));
 
 class FolderScanState {
   const FolderScanState({this.folders = const [], this.scan, this.scanning = false});
